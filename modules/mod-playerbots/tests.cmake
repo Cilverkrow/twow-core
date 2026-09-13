@@ -270,6 +270,27 @@ add_test(NAME persistent_roster_starter_outfit_policy
   COMMAND persistent_roster_starter_outfit_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
+# A real-player master must remain a live movement target beyond SightDistance.
+# This prevents the long-travel path from chasing a stale coordinate after the
+# player reverses direction while preserving taxi/map/flying fallbacks.
+add_executable(player_master_follow_policy_tests
+  "${PB_MODULE_DIR}/t/player_master_follow_policy_tests.cpp")
+
+target_include_directories(player_master_follow_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(player_master_follow_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME player_master_follow_policy
+  COMMAND player_master_follow_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME player_master_follow_source_contract
+  COMMAND "${CMAKE_COMMAND}"
+    "-DPB_MODULE_DIR=${PB_MODULE_DIR}"
+    -P "${PB_MODULE_DIR}/t/player_master_follow_source_contract_tests.cmake")
+
 # The remaining PR-1 trainer boundaries depend on game objects and cannot be
 # exercised without a running world. Keep a narrow source-contract regression
 # beside the policy unit test: it fails if a future generic trainer, autolearn

@@ -7,6 +7,7 @@
 #include "playerbot/FleeManager.h"
 #include "playerbot/LootObjectStack.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/PlayerMasterFollowPolicy.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/strategy/values/Stances.h"
@@ -2389,7 +2390,14 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
 
     float tDist = botPos.fDist(tarPos);
 
-    if (tDist > sPlayerbotAIConfig.sightDistance || (target->IsFlying() && !bot->IsFreeFlying()) || target->IsTaxiFlying())
+    const bool useDynamicMasterFollow = ai::follow::UseDynamicMasterFollow(
+        ai->HasRealPlayerMaster(), target == ai->GetMaster(), bot->IsInWorld(),
+        target->IsInWorld(), bot->GetMapId() == target->GetMapId(),
+        target->IsTaxiFlying(), target->IsFlying(), bot->IsFreeFlying());
+
+    if (!useDynamicMasterFollow &&
+        (tDist > sPlayerbotAIConfig.sightDistance ||
+         (target->IsFlying() && !bot->IsFreeFlying()) || target->IsTaxiFlying()))
     {
         if (target->GetObjectGuid().IsPlayer())
         {
