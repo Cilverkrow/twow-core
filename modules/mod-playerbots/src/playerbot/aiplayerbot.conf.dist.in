@@ -323,6 +323,96 @@ AiPlayerbot.DeadWaitForRealMasterInstanceSeconds = 600
 # Randombots will form guilds by buying a charter, getting signatures and handing it in.
 # AiPlayerbot.RandomBotFormGuild = 1
 
+# Guilds of persistent roster bots (twow-repo#485). 0 = off (default): the stock charter behaviour
+# stays unchanged. N > 0 (needs RandomBotFormGuild = 1) applies to roster bots without a real master:
+# per faction ceil(roster bots / N) bot guilds, counted from the configured roster, not the online
+# bots. Roster bots buy a charter only while bot guilds + open bot charters of their faction stay
+# below that target, offer and sign only below it (a signature moves only to a fuller charter, real
+# players' charters are always signed), and found a guild only below it, with an approved name (a
+# charter with another name is renamed first: UPDATE petition SET name). With N > 0 roster bots no
+# longer invite nearby players into guilds, are not invited that way, and never leave a guild by
+# themselves. N sets the number of guilds only: a founded guild has its leader and the signers of the
+# charter (MinPetitionSigns), nothing fills it up to N yet. Proposal 45 (2 guilds per faction at 180
+# roster bots), alternative 30.
+AiPlayerbot.RosterGuild.BotsPerGuild = 0
+
+# Approved guild names per faction, comma separated, in quotes. At most 24 letters and spaces each;
+# the core also checks them (StrictCharterNames, reserved names). Empty list = roster bots neither
+# buy charters nor found guilds in the new path. Example (proposal of 02.10., not approved yet):
+# AiPlayerbot.RosterGuild.NamesAlliance = "Wardens of Elwynn, Northshire Vigil, Lakeshire Bannermen, Westfall Harvestguard, Thelsamar Stoneguard, Ironforge Hearthguard, Gnomeregan Gearwrights, Menethil Tidewatch, Stromgarde Shieldbearers, Auberdine Moonwatch, Sentinels of Astranaar, Thalassian Spellwardens"
+# AiPlayerbot.RosterGuild.NamesHorde = "Razor Hill Bladeguard, Durotar Dustriders, Bloodhoof Drummers, Mulgore Hornbearers, Sun Rock Trailwardens, Crossroads Wayguard, Echo Isles Shadowhunters, Brill Lanternwatch, Sepulcher Gravewardens, Hammerfall Warbanner, Stonard Swampblades, Kezan Sparkwrights"
+AiPlayerbot.RosterGuild.NamesAlliance = ""
+AiPlayerbot.RosterGuild.NamesHorde = ""
+
+# Seconds between two recounts of roster bots, bot guilds, open charters and used names per faction
+# (10-3600, other values are clamped; in memory, no database query; also recounted after each founding).
+AiPlayerbot.RosterGuild.SnapshotSeconds = 60
+
+# Guild note of roster bots (twow-repo#485, owner 04.10.). 0 = off (default): guild notes stay as they
+# are. 1: every persistent roster bot in a guild keeps its public guild note as
+# "<Class> <Tank|talent tree> iLvl <average item level of the worn items>", e.g. "Priest Holy iLvl 23"
+# or "Warrior Tank iLvl 31" (at most 31 characters, no name). Bots without talents yet show no tree.
+# Independent of BotsPerGuild. Takes precedence over TalentsInPublicNote for roster bots.
+AiPlayerbot.RosterGuild.GuildNote = 0
+
+# Seconds between two note checks per bot (60-3600, other values are clamped). The note is computed
+# from the bot's own items and talents (no database query) and written only when it changed; the
+# write runs on the world thread (GuildMgr), no roster broadcast.
+AiPlayerbot.RosterGuild.NoteRefreshSeconds = 300
+
+# Fill roster guilds by role (twow-repo#485 / #518). Active only with BotsPerGuild > 0 (default 0 = the
+# whole roster guild path is off). Tanks, healers and DPS per guild; the defaults are the owner's split
+# of 04.10. (7 tanks, 10 healers, 28 DPS in a guild of 45). 0/0/0 = no role quota: roster guilds stay
+# as they are (leader and charter signers, nobody is invited). With a quota, a roster bot without a
+# guild is dealt to one roster guild of its faction, as OB-40's planner guild_plan.py does it (per
+# role, class by class with the rarest class first, then level band; members keep their guild),
+# recounted every SnapshotSeconds in memory. A guild officer or leader invites a nearby roster bot only
+# into the guild it is dealt to, the bot accepts only that guild, and signs a bot charter only while
+# the charter has a free slot of its role. A role at 0 gets no slot. Role: the plan file's role, else
+# the bot's own talents (bots without talents are not dealt).
+AiPlayerbot.RosterGuild.Tanks = 7
+AiPlayerbot.RosterGuild.Healers = 10
+AiPlayerbot.RosterGuild.Dps = 28
+
+# Spread rules of the role fill. The deal is class by class as guild_plan.py in any case; these keys
+# only add hard limits. While guilds of the target are still missing, a bot that fits no guild waits
+# for the next one; once all exist the deal steps back to the role slot alone when no guild fits.
+# Charters always apply the rules.
+# HealerClassMin (owner, default 1): healer slots stay free for every healer class of the faction the
+# guild still lacks (at least one healer of each healer class per guild: buffs, dispels).
+# TankClassMix (owner default): per tank class "<class>:<min>" or "<class>:<min>-<max>" per guild, comma
+# separated (class ids 1 warrior, 2 paladin, 4 rogue, 7 shaman, 11 druid/bear). Default: 2-3 warrior
+# tanks and one bear, rogue, paladin and shaman tank each; a minimum keeps tank slots free only while
+# the faction still has an unplaced tank of that class ("as far as the faction has them"). "" = off.
+# RarePairs / RarePairMaxShare (owner default): listed rare race x class pairs "<race>:<class>"
+# (3:7 dwarf shaman, 3:9 dwarf warlock, 5:2 undead paladin, as OB-40's --rare-pairs) at most
+# round(share x guild size), at least 1, per guild (0.025 x 45 = 1): spread over the guilds. "" or 0 = off.
+# TankClassSpread and RareComboSpread (default 0, owner profile 1): generic caps, ceil(count / guilds) per guild for
+# every tank class resp. every race x class pair.
+AiPlayerbot.RosterGuild.HealerClassMin = 1
+AiPlayerbot.RosterGuild.TankClassMix = "1:2-3,11:1,4:1,2:1,7:1"
+AiPlayerbot.RosterGuild.RarePairs = "3:7,3:9,5:2"
+AiPlayerbot.RosterGuild.RarePairMaxShare = 0.025
+AiPlayerbot.RosterGuild.TankClassSpread = 0
+AiPlayerbot.RosterGuild.RareComboSpread = 0
+
+# OB-40's guild plan roster-guilds.tsv (twow-repo#518, spec 04.10.): TAB separated, LF, exactly one
+# header line "ordinal<TAB>guid<TAB>faction<TAB>guild<TAB>role<TAB>class<TAB>race", one row per roster
+# member, key = guid; faction A/H; guild = stable plan id A1..An / H1..Hn (no guild names: the name comes
+# from NamesAlliance/NamesHorde); role TANK/HEALER/DPS; class and race numeric. Mounted read-only; the
+# server never writes it. "" (default) = no plan. Set: read at startup and on a config reload (swapped
+# as a whole) and authoritative for every bot it lists: the first bot of plan guild X that founds a guild
+# links that guild to X (kept while the guild exists, whoever leads it later); a listed bot buys, founds,
+# signs, is invited into and accepts only its plan guild and is never dealt by the quotas or the spread
+# switches; its plan role counts. Bots the file does not list follow Tanks/Healers/Dps and the switches.
+# Fail-closed: an unreadable file, a wrong header, a malformed row or a guid listed twice rejects the
+# whole file (error line "[RosterGuild] event=plan_rows result=rejected reason=..."); then no roster bot
+# is dealt, buys, signs or founds until a reload brings a valid file. Existing guilds stay.
+# Owner profile of 04.10. (profile PR after the train-9 pin, together with BotsPerGuild > 0):
+#   Tanks = 7, Healers = 10, Dps = 28, HealerClassMin = 1, TankClassSpread = 1, RareComboSpread = 1,
+#   PlanFile = "/opt/turtle/etc/roster-guilds.tsv"
+AiPlayerbot.RosterGuild.PlanFile = ""
+
 # Bots will chat in say/guild when they invite other bots to groups/raids/guilds
 AiPlayerbot.InviteChat = 1
 
