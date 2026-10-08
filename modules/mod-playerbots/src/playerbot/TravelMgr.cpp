@@ -1,6 +1,5 @@
 #include "playerbot/TravelMgr.h"
 #include "playerbot/GatherNodePolicy.h"
-#include "playerbot/LockWaitTrace.h"
 #include <numeric>
 #include "playerbot/QuestAreaLevelPolicy.h"
 #include <iomanip>
@@ -1581,7 +1580,7 @@ int32 TravelMgr::GetAreaLevel(uint32 area_id)
             return frozenLevel;
     }
 
-    ai::lock_wait::TimedLock<std::recursive_mutex> lock(areaLevelMutex, ai::lock_wait::AreaLevel);
+    std::lock_guard<std::recursive_mutex> lock(areaLevelMutex);
 
     // #307: configured levels for areas the generated table misses (Turtle
     // zones such as the high elf start 5225 Thalassian Highlands).
