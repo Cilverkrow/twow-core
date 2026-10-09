@@ -1792,6 +1792,10 @@ AiPlayerbot.BotUpdateTrace = 0
 # start offset after login and a spread of the parked bots' 10 s rhythm. Bots that came into phase
 # (login wave, park, shared fight) then no longer run their AI in the same tick. Mean unchanged.
 AiPlayerbot.AiDelayJitterPct = 0
+# twow-repo#541 (audit A01): 1 = the flee point search (find corpse, flee, random bot flee teleport) evaluates
+# each candidate angle once per search and reuses that result when a later distance ring repeats the
+# same angle. Same candidate points, same chosen point, fewer height/water/LOS checks. 0 = off (default).
+AiPlayerbot.Perf.FleeMemo = 0
 AiPlayerbot.RandomBotsMaxLoginsPerInterval = 30
 AiPlayerbot.RandomBotCountChangeMinInterval = 1800
 AiPlayerbot.RandomBotCountChangeMaxInterval = 7200
