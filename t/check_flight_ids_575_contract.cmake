@@ -90,12 +90,15 @@ endforeach()
 # 3. M2
 require_text("${m2_body}" "SET @ps_ship := (SELECT COUNT(*) FROM `transports` WHERE `entry` = 176310);" "M2 ship guard")
 require_text("${m2_body}" "SET @ps_do := (@ps_tables = 3 AND @ps_ship = 0);" "M2 do flag")
-require_order("${m2_body}" "INSERT IGNORE INTO `ai_playerbot_travelnode_link_bak_575`" "DELETE p FROM `ai_playerbot_travelnode_path` p" "M2 backup before delete")
-require_order("${m2_body}" "INSERT IGNORE INTO `ai_playerbot_travelnode_path_bak_575`" "DELETE p FROM `ai_playerbot_travelnode_path` p" "M2 path backup before delete")
+require_order("${m2_body}" "INSERT IGNORE INTO `ai_playerbot_travelnode_link_bak_439`" "DELETE p FROM `ai_playerbot_travelnode_path` p" "M2 backup before delete")
+require_order("${m2_body}" "INSERT IGNORE INTO `ai_playerbot_travelnode_path_bak_439`" "DELETE p FROM `ai_playerbot_travelnode_path` p" "M2 path backup before delete")
 require_text("${m2_body}" "WHERE l.`type` = 3 AND l.`object` = 176310
       AND ((l.`node_id` = 1196 AND l.`to_node_id` = 1197) OR (l.`node_id` = 1197 AND l.`to_node_id` = 1196))" "M2 exact target")
-require_text("${m2_body}" "JOIN `ai_playerbot_travelnode_link_bak_575` k ON k.`node_id` = l.`node_id` AND k.`to_node_id` = l.`to_node_id`
+require_text("${m2_body}" "JOIN `ai_playerbot_travelnode_link_bak_439` k ON k.`node_id` = l.`node_id` AND k.`to_node_id` = l.`to_node_id`
     WHERE l.`type` = 3 AND l.`object` = 176310" "M2 deletes only backed-up 176310 links")
+if (m2_body MATCHES "_bak_575")
+  message(FATAL_ERROR "#575 M2: backup tables must be *_bak_439 - *_bak_575 is the wave-0 delta v3.1 rollback snapshot")
+endif()
 string(REGEX MATCHALL "DELETE [a-z] FROM" deletes "${m2_body}")
 list(LENGTH deletes n_deletes)
 if (NOT n_deletes EQUAL 2)
