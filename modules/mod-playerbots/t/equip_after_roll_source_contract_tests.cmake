@@ -38,9 +38,12 @@ read_source("aiplayerbot.conf.dist.in" config_template)
 require_text("${config_cpp}" "equipAfterRollWon = config.GetBoolDefault(\"AiPlayerbot.Equip.AfterRollWon\", false);" "key, default 0")
 require_text("${config_h}" "bool equipAfterRollWon = false;" "member default 0")
 require_text("${config_template}" "AiPlayerbot.Equip.AfterRollWon = 0" "key documented")
+# ConfigEcho (#710: the switch's own contract pins its entry; config_echo checks the block's order generically).
+require_text("${config_cpp}" "            {\"Equip.AfterRollWon\", Value(equipAfterRollWon)}," "echo entry")
 
 # Packet -> trigger -> "equip upgrades".
-require_text("${ai_cpp}" "botOutgoingPacketHandlers.AddHandler(SMSG_LOOT_ROLL_WON, \"loot roll won\", true);" "packet handler")
+require_text("${ai_cpp}" "    if (sPlayerbotAIConfig.equipAfterRollWon)
+        botOutgoingPacketHandlers.AddHandler(SMSG_LOOT_ROLL_WON, \"loot roll won\", true);" "packet handler, registered only with the switch (0 = every roll as before)")
 require_text("${triggers}" "creators[\"loot roll won\"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, \"loot roll won\"); };" "packet trigger")
 require_text("${strategy}" "        \"loot roll won\",
         NextAction::array(0, new NextAction(\"equip upgrades\", relevance), NULL)));" "trigger node runs equip upgrades")
