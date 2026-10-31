@@ -462,8 +462,18 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount, uint32& round0Gap
 
     // twow-repo#656: the risk-ordered pick (applied: the lowest-risk candidate, or no target while the bot is not ready for a risky
     // one; shadow: only counted). Before the neighbour rule, on the same candidates (a null pick stays null there).
+    bool safeWaited = false;
     if (safeScored)
+    {
+        Unit* const distancePick = result;
         result = SafePick(result, safeCandidates, targets, ai::safe_pull::Applies(safeMode, bot->GetGUIDLow()));
+        // A wait (no target although the pass had one) is a rest, not an idle or empty quest pass: [SafePull] waits= counts it,
+        // the GrindMode 2 / decision-order / R4 notes below do not see this pass's skips, and grind_target.csv gets no "no grind target
+        // found" line (OB-10 review 31.10.2026).
+        safeWaited = distancePick && !result;
+        if (safeWaited)
+            noGrindSkipped = questOrderSkipped = gapSkipped = 0;
+    }
 
     // twow-repo#602 #2: the distance pick above is final unless the neighbour rule finds a candidate with fewer neighbours and a lower
     // score (applied: replaced; shadow: only counted). Demote only - a pass with a pick keeps a pick.
@@ -481,7 +491,7 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount, uint32& round0Gap
             PlayerbotAI::NoteQuestOrder(uint8(ai::quest_first_order::PickEvent(cached != needForQuestCache.end() && cached->second)));
         }
     }
-    else if (sPlayerbotAIConfig.hasLog("grind_target.csv"))
+    else if (!safeWaited && sPlayerbotAIConfig.hasLog("grind_target.csv"))
     {
         std::ostringstream out;
         out << sPlayerbotAIConfig.GetTimestampStr() << "+00,";
