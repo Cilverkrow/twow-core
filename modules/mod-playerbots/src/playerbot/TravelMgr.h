@@ -9,6 +9,7 @@
 #include "AreaLevelPolicy.h"
 #include "PosStuckPolicy.h"
 #include "QuestSearchPolicy.h"   // twow-repo#601 quest acceptance step 1b: GiverDropCounts
+#include "QuestSourcePolicy.h"   // A3 step 2 QB-S: the static facts of a quest objective source
 #include <mutex>
 
 #include "strategy/AiObject.h"
@@ -300,6 +301,13 @@ namespace ai
 		virtual std::string GetTitle() const override;
 
 		virtual uint8 GetObjective() const;
+
+		// A3 step 2 QB-S (AiPlayerbot.QuestBook.SourceChoice): spawns, respawn, drop chance, spacing and named flag of this source,
+		// set once at load (LoadQuestTravelTable, world thread) and read only afterwards, also by the async travel search.
+		ai::questsource::Stats const& GetSourceStats() const { return sourceStats; }
+		void SetSourceStats(ai::questsource::Stats const& stats) { sourceStats = stats; }
+	private:
+		ai::questsource::Stats sourceStats;
 	};
 
 	//A location with rpg target(s) based on race and level

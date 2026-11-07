@@ -60,6 +60,12 @@ int main()
         Params noKill;
         noKill.killSec = -5.0f;
         Require(Near(WorkSec(1, s, 7.0f, noKill), 5.0f), "a negative kill time counts as 0");
+        Stats vendor;
+        vendor.spawns = 1;
+        vendor.respawnSec = 300;
+        vendor.vendor = true;
+        Require(Near(WorkSec(10, vendor, 7.0f, p), 12.0f) && WorkSec(0, vendor, 7.0f, p) == 0.0f,
+            "a vendor is one visit: no kills, no respawn bound");
     }
 
     // 3) Route.
