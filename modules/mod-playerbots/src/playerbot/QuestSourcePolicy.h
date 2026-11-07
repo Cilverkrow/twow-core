@@ -35,6 +35,7 @@ struct Stats
     bool named = false;             // at most two spawns, or rank rare and up
     bool killTarget = false;        // the entry is the objective's kill / use target (not an item source)
     bool vendor = false;            // an item objective bought from this vendor: one visit, no kills
+    std::uint8_t mobLevel = 0;      // creature template level (mean of min and max); 0 = a game object, no kill XP
 };
 
 inline float NonNegative(float v)
