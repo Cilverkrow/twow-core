@@ -239,6 +239,10 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount, uint32& round0Gap
         grind_cap::LeverComputes(leverMode, sPlayerbotAIConfig.grindAvoidLeverMaxDeaths);
     bool const leverApplies = leverScored && grind_cap::LeverApplies(leverMode, bot->GetGUIDLow());
     uint32 leverSkipped = 0, leverWould = 0, leverReached = 0, leverWouldReached = 0;
+    // twow-repo#575 A3 step 4 S4-4 (AiPlayerbot.Danger.Memory): a roster bot on its own skips a mob standing in a place DangerAt
+    // calls "avoid" (own deaths there, or a shared cell by the real killer). The shared answer is kept per cell for this pass.
+    bool const dangerMemoryGrind = rosterOnItsOwn && ai::cohort::Applies(sPlayerbotAIConfig.dangerMemory, bot->GetGUIDLow());
+    ai::danger_memory::SharedCellCache dangerCells;
 
     for (std::list<ObjectGuid>::iterator tIter = targets.begin(); tIter != targets.end(); tIter++)
     {
@@ -372,6 +376,17 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount, uint32& round0Gap
                 ++leverWould;
                 leverWouldThis = true;
             }
+        }
+
+        // S4-4 after Lever 2, so the lever's shadow counts do not depend on Danger.Memory. The skip books the avoid reason like the
+        // two GrindAvoid rules above.
+        if (dangerMemoryGrind && !unit->GetObjectGuid().IsPlayer() &&
+            ai->DangerAt(unit->GetMapId(), unit->GetPositionX(), unit->GetPositionY(), ai::danger_memory::Query::Grind, &dangerCells) ==
+                ai::danger_memory::Level::Avoid)
+        {
+            skip(ai::grind_idle::Skip::Avoided);
+            logGrind(unit, "ignored (danger memory: avoided place).");
+            continue;
         }
 
         Creature* creature = dynamic_cast<Creature*>(unit);

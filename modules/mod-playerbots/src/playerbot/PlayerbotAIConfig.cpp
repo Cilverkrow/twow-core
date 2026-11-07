@@ -9,6 +9,7 @@
 #include "playerbot/GroupDeadQuestPolicy.h"   // twow-repo#627 GRP2030: QuestGroups.Manager.DeadQuestHours clamp
 #include "playerbot/KeepTogetherPolicy.h"     // twow-repo#627 keep-together: QuestGroups.Manager.KeepTogether mode check
 #include "playerbot/RepopDeadOnlyPolicy.h"    // twow-repo#575 A3 step 4 S4-2: Rescue.RepopDeadOnly loader clamp
+#include "playerbot/DangerMemoryPolicy.h"     // twow-repo#575 A3 step 4 S4-4: Danger.Memory loader clamp
 #include "playerbot/PosStuckPolicy.h"
 #include "playerbot/CombatRulePolicy.h"   // A3 step 5: CombatRule.RestStartHp / RestStartMana loader clamps
 #include "playerbot/TankTargetTracePolicy.h"   // twow-repo#602 T3 (CombatRule.TankTargetTrace): 1 = on, every other value = off
@@ -1011,6 +1012,8 @@ bool PlayerbotAIConfig::Initialize()
         dangerMapCountAddDeaths = 0;
     }
     dangerMapAddDeathMinAttackers = std::min<uint32>(16, std::max<uint32>(2, config.GetIntDefault("AiPlayerbot.DangerMap.AddDeathMinAttackers", 3)));
+    // twow-repo#575 A3 step 4 S4-4 (Danger.Memory): an unknown mode is off (DangerMemoryPolicy.h).
+    dangerMemory = ai::danger_memory::ClampMode(config.GetIntDefault("AiPlayerbot.Danger.Memory", 0));
     grindCapLowLevelBelow = config.GetIntDefault("AiPlayerbot.GrindCap.LowLevelBelow", 0);
     grindCapLowLevelMargin = config.GetIntDefault("AiPlayerbot.GrindCap.LowLevelMargin", 2);
     questRescueIdleMinutes = config.GetIntDefault("AiPlayerbot.QuestRescue.IdleMinutes", 30);
@@ -2768,6 +2771,7 @@ bool PlayerbotAIConfig::Initialize()
             {"Crafting.Fishing", Value(craftingFishing)},
             {"Crafting.Survival", Value(craftingSurvival)},
             {"CustomRaceStartZones", Value(customRaceStartZones)},
+            {"Danger.Memory", Value(dangerMemory)},
             {"DangerMap.CountAddDeaths", Value(dangerMapCountAddDeaths)},
             {"Death.AcceptResurrectFirst", Value(deathAcceptResurrectFirst)},
             {"DeathLoop.Escape", Value(deathLoopEscape)},
