@@ -154,6 +154,37 @@ PlayerTravelInfo::PlayerTravelInfo(Player* player, bool gapGrind)
     questBookGreyLevel = questBook ? MaNGOS::XP::GetGrayLevel(level) : 0;
     questBookGuid = questBook ? player->GetGUIDLow() : 0;
 
+    // A3 step 2 QB-S (AiPlayerbot.QuestBook.SourceChoice, default 0): the needs and XP of the quests in the log, here on the bot
+    // thread; the async quest fetch ranks the sources by them. Every other bot: false / empty, nothing is read.
+    questSourceChoice = questBook && sPlayerbotAIConfig.questBookSourceChoice &&
+        ai::questbook::Applies(sPlayerbotAIConfig.questBookSourceChoice, player->GetGUIDLow());
+    if (questSourceChoice)
+    {
+        runSpeed = player->GetSpeed(MOVE_RUN);
+        for (auto const& [questId, status] : player->getQuestStatusMap())
+        {
+            if (status.m_rewarded || status.m_status != QUEST_STATUS_INCOMPLETE)
+                continue;
+            Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+            if (!quest)
+                continue;
+            QuestSourceNeed need;
+            need.questId = questId;
+            for (int i = 0; i < QUEST_OBJECTIVES_COUNT; ++i)
+            {
+                if (quest->ReqCreatureOrGOCount[i] > status.m_creatureOrGOcount[i])
+                    need.needKill[i] = uint16(std::min<uint32>(quest->ReqCreatureOrGOCount[i] - status.m_creatureOrGOcount[i], 0xFFFF));
+                if (quest->ReqItemCount[i] > status.m_itemcount[i])
+                    need.needItem[i] = uint16(std::min<uint32>(quest->ReqItemCount[i] - status.m_itemcount[i], 0xFFFF));
+            }
+            need.xp = quest->XPValue(player);
+            if (uint32 const next = quest->GetNextQuestInChain())
+                if (Quest const* followUp = sObjectMgr.GetQuestTemplate(next))
+                    need.followUpXp = followUp->XPValue(player);
+            questSourceNeeds.push_back(need);
+        }
+    }
+
     // twow-repo#333 P1-v (AiPlayerbot.Travel.RpgAreaLevelFromSpawn): the RPG area level bit, here on the bot thread; read by
     // RpgTravelDestination::IsPossible only as a value. Mode 0: false for every bot, as before.
     rpgAreaFromSpawn = ai::cohort::Applies(sPlayerbotAIConfig.travelRpgAreaLevelFromSpawn, player->GetGUIDLow());
@@ -1997,8 +2028,11 @@ static ai::questsource::Stats SourceStatsOf(int32 entry, QuestObjectiveTravelDes
         s.named = points.size() <= 2;
         if (entry > 0)
             if (CreatureInfo const* info = sObjectMgr.GetCreatureTemplate(uint32(entry)))
+            {
                 s.named = s.named || info->rank == CREATURE_ELITE_RARE || info->rank == CREATURE_ELITE_RAREELITE ||
                     info->rank == CREATURE_ELITE_WORLDBOSS;
+                s.mobLevel = uint8(std::min<uint32>((info->level_min + info->level_max) / 2, 255));
+            }
         it = spawnCache.emplace(entry, s).first;
     }
 
