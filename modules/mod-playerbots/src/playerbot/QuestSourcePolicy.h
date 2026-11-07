@@ -33,6 +33,8 @@ struct Stats
     std::uint8_t chancePct = 100;   // drop chance of the quest item; a kill objective has 100; 0 = unknown -> 100
     std::uint16_t spacingYd = 0;    // mean nearest-neighbour distance of the spawns
     bool named = false;             // at most two spawns, or rank rare and up
+    bool killTarget = false;        // the entry is the objective's kill / use target (not an item source)
+    bool vendor = false;            // an item objective bought from this vendor: one visit, no kills
 };
 
 inline float NonNegative(float v)
@@ -58,6 +60,8 @@ inline float Speed(float speed, Params const& p)
 // Expected work at the source in seconds (the approach excluded).
 inline float WorkSec(std::uint32_t needed, Stats const& s, float speed, Params const& p)
 {
+    if (s.vendor)
+        return needed ? NonNegative(p.killSec) : 0.0f;   // one visit buys them all
     std::uint32_t const kills = Kills(needed, s.chancePct);
     if (!kills)
         return 0.0f;
