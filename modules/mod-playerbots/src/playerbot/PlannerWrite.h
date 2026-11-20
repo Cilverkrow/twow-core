@@ -86,6 +86,17 @@ inline void CommitBuffered(std::atomic<N>& shared, std::atomic<N> const& buffer)
         shared.fetch_add(n, std::memory_order_relaxed);
 }
 
+// class P outside this action: the quest feasibility counters of PlayerbotAI.cpp (SkipInfeasibleQuest, reached through the
+// destinations' IsActive). SetFeasibilitySink points the calling thread's counting at a buffer (nullptr = the shared counters);
+// CommitFeasibility adds a buffer to the shared counters. Both are defined in PlayerbotAI.cpp, where the counters live.
+struct FeasibilityCounts
+{
+    std::atomic<std::uint32_t> skips{0};
+    std::atomic<std::uint32_t> giverInactive{0};
+};
+void SetFeasibilitySink(FeasibilityCounts* sink);
+void CommitFeasibility(FeasibilityCounts const& buffer);
+
 enum class FeedEnd : std::uint8_t
 {
     Fed = 0,         // the plan attempt chose: fed

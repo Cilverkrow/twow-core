@@ -1066,9 +1066,10 @@ bool ChooseTravelTargetAction::Execute(Event& event)
     // changed is undone and the full list runs as before. Class B (this bot's / this action's state: lastRejects,
     // lastSuppressSources, lastSkillLocked, lastStaleObjective, chooseBudgetExceeded, chooseResume) is saved and restored; checked
     // is buffered (planFeed_->checked). Class P (the process-wide level guard atomics: checked, skip, skipB, zFiltered,
-    // eventFiltered) goes to a local buffer (t_planGuardSink) that is added on success and dropped on failure - never a restore or
-    // a fetch_sub. Shared, not restored: the [FarMoveGuard] cap of the choice (levelGuardLogged) and the [TravelChoose] budget line
-    // time (lastChooseBudgetLog). #416: an attempt out of time ends the pass (return false), no second call; the next pass runs
+    // eventFiltered; the quest feasibility atomics of PlayerbotAI.cpp: skips, giverInactive) goes to local buffers
+    // (t_planGuardSink, SetFeasibilitySink) that are added on success and dropped on failure - never a restore or a fetch_sub.
+    // Shared, not restored: the [FarMoveGuard] cap of the choice (levelGuardLogged), the [TravelChoose] budget line time
+    // (lastChooseBudgetLog) and the per-bot feasibility skip log ring (questFeasibilityLog). #416: an attempt out of time ends the pass (return false), no second call; the next pass runs
     // the full list (feedBudgetKey). Planner 0 / 1, WriteCohort 0, other bots: one config read, nothing else.
     ai::planner_write::Feed planFeed;
     struct PlanFeedScope
@@ -1098,12 +1099,16 @@ bool ChooseTravelTargetAction::Execute(Event& event)
             ai::planner_write::AttemptRestore<ai::quest_search::RejectCounts, ai::contested_objective::SourceCounts, uint32, uint32,
                 bool, ai::travel_choose::Resume> classB(lastRejects, lastSuppressSources, lastSkillLocked, lastStaleObjective,
                 chooseBudgetExceeded, chooseResume);
-            // Class P (Nachtrag 3): the attempt's own buffer of the level guard counters.
+            // Class P (Nachtrag 3): the attempt's own buffers of the level guard counters and of the quest feasibility counters
+            // (PlayerbotAI::SkipInfeasibleQuest, reached through IsActive).
             ai::level_guard::Counters planGuard;
+            ai::planner_write::FeasibilityCounts planFeasibility;
             t_planGuardSink = &planGuard;
+            ai::planner_write::SetFeasibilitySink(&planFeasibility);
             planFeed.attempt = true;
             bool const planChosen = SetBestTarget(requester, &newTarget, planList, true, travelTarget);
             planFeed.attempt = false;
+            ai::planner_write::SetFeasibilitySink(nullptr);
             t_planGuardSink = nullptr;
             bool const planBudget = chooseBudgetExceeded;
             if (planChosen)
@@ -1117,11 +1122,12 @@ bool ChooseTravelTargetAction::Execute(Event& event)
                 ai::planner_write::CommitBuffered(shared.skipB, planGuard.skipB);
                 ai::planner_write::CommitBuffered(shared.zFiltered, planGuard.zFiltered);
                 ai::planner_write::CommitBuffered(shared.eventFiltered, planGuard.eventFiltered);
+                ai::planner_write::CommitFeasibility(planFeasibility);
                 ai::planner_write::FeedResult(ai, planFeed, ai::planner_write::FeedEnd::Fed);
             }
             else
             {
-                classB.Restore();   // planGuard is dropped (class P)
+                classB.Restore();   // planGuard and planFeasibility are dropped (class P)
                 ai::planner_write::FeedResult(ai, planFeed,
                     planBudget ? ai::planner_write::FeedEnd::Budget : ai::planner_write::FeedEnd::Reject);
                 if (planBudget)
