@@ -15,13 +15,13 @@
 // A3 step 3 planner P-3a (P3-ENTWURF-v0.2, frozen d45c4961, Nachtraege 1-3; AiPlayerbot.Planner = 2 with
 // AiPlayerbot.Planner.WriteCohort, default 0): the planner's one door for writes (design section 7.1; the contract
 // a3s3_planner_write pins it). One status write - the expire of the live target, the pattern of TravelValues.cpp (profession
-// trip close): ExpireCheck, then the bot's own map thread, LaneFree(Questbook, "planner") and the group copy, then
+// trip close): ExpireCheck, then the bot's own map thread, the lane check (Questbook, site "planner") and the group copy, then
 // WriterScope(WriterId::Planner), SetStatus EXPIRED and ClearValues. Never a new target here: the choice
 // (ChooseTravelTargetAction::Execute) writes it, fed with the plan pick first (section 2.4); never a packet.
 //
 // The group copy (condition 7, P3-2): a member's copy of a group target is written by ChooseGroupTravelTargetAction::Execute
 // (ChooseTravelTargetAction.cpp:2424 @9x f4d0ef98, SetGroupCopy) under WriterScope(WriterId::GroupFollow) - questbook lane, so
-// LaneFree(Questbook) does not see it; the expire asks target->IsGroupCopy() itself and never closes a group copy.
+// the Questbook lane check does not see it; the expire asks target->IsGroupCopy() itself and never closes a group copy.
 namespace
 {
 using namespace ai::planner;

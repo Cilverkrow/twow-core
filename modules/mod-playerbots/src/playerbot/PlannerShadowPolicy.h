@@ -911,7 +911,7 @@ enum class ExpireStep : std::uint8_t
     DeniedWork = 5,      // condition 3: WORK only with a forced pick (max_hold, back_to_band)
     Repeat = 6,          // condition 4: this pick expired once (guard = 0)
     BlockedFb = 7,       // condition 5: a fallback less than MinBindSec ago
-    DeniedLane = 8,      // condition 6: LaneFree(Questbook, "planner") refused
+    DeniedLane = 8,      // condition 6: the lane check (Questbook, site "planner") refused
     DeniedGroup = 9,     // condition 7: the live target is a group copy (P3-2)
     DeniedThread = 10,   // not the bot's own map thread (expected 0)
     Expired = 11,        // the adapter expired the live target
