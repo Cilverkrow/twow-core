@@ -1055,6 +1055,13 @@ bool PlayerbotAIConfig::Initialize()
         sLog.outError("[Supervisor] config key=Supervisor.ArbiterProbe value=%u result=off (0 off, 1 probe)", supervisorArbiterProbe);
         supervisorArbiterProbe = 0;
     }
+    // twow-repo#726: the late arm (Supervisor::ArmLateTick, SupervisorEnforce.cpp); above 1 is off.
+    supervisorArmLate = uint32(config.GetIntDefault("AiPlayerbot.Supervisor.ArmLate", 0));
+    if (supervisorArmLate > 1)
+    {
+        sLog.outError("[Supervisor] config key=Supervisor.ArmLate value=%u result=off (0 off, 1 late arm)", supervisorArmLate);
+        supervisorArmLate = 0;
+    }
     // A3 step 3 planner P-1: the band table path (BandTable.cpp); "" = off.
     plannerBandTable = config.GetStringDefault("AiPlayerbot.Planner.BandTable", "");
     // A3 step 3 planner P-2b (A3-S3-PLANER-ENTWURF.md v0.3 section 8): the planner in the supervisor tick (PlannerShadow.cpp).
@@ -2519,6 +2526,7 @@ bool PlayerbotAIConfig::Initialize()
             {"Supervisor", Value(supervisor)},
             {"Supervisor.Arbiter", Value(supervisorArbiter)},
             {"Supervisor.ArbiterProbe", Value(supervisorArbiterProbe)},
+            {"Supervisor.ArmLate", Value(supervisorArmLate)},
             {"ThreadSafeTeleportAck", Value(threadSafeTeleportAck)},
             {"ThrownUsageFix", Value(thrownUsageFix)},
             {"Travel.ElevatorScanCache", Value(travelElevatorScanCache)},

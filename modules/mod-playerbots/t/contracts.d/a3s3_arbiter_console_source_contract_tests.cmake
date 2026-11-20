@@ -217,7 +217,7 @@ set(FORMAT_PINS
   "policy|inline std::size_t FormatWriters(|\n}\n|f8fe1a3a2e87fc9a"
   "policy|inline std::size_t FormatWriteLine(|\n}\n|fc8202db453ccdae"
   "policy|inline std::size_t FormatExpireLine(|\n}\n|db084e74f526c99e"
-  "policy|inline std::size_t FormatArbiterMin(|\n}\n|f97a1cf8b51cb368"
+  "policy|inline std::size_t FormatArbiterMin(|\n}\n|c18387d07ece4e9e"
   "shadow|void Emit(Closed const& closed|\n}\n|31c2f479f3780942"
   "shadow|void EmitMinute(MinuteOut const& minute)|\n}\n|2d883ad779779e5b"
   "mgr|sLog.outBasic(\"[BotUpdate] calls=|)@SEMI@\n|614c24fe1571082d"
@@ -245,6 +245,8 @@ function(check_formats policy shadow mgr out)
   # print nothing).
   # A3 step 3 T02-a (AiPlayerbot.Supervisor.Arbiter = 2, default 0) changed the FormatArbiterMin sha above on purpose: the new fields
   # are appended at the end, and the frozen text up to test=%u must stay the same bytes (the evaluator reads fields by key).
+  # twow-repo#726 (AiPlayerbot.Supervisor.ArmLate, default 0) changed it again on purpose (f97a1cf8b51cb368 -> c18387d07ece4e9e):
+  # arm_late appended after gate_off_bot (0 while the key is 0); the prefix pin below is unchanged.
   string(FIND "${policy}" "\"[ArbiterMin] cohort=%c bundles=%u lines=%u dropped=%u unknown=%u offthread_writes=%u \"\n        \"cross_writes=%u gaps=%u closes_open=%u expire_cooldown=%u sel=%u req=%u exe=%u life=%u mgr=%u grp=%u cmd=%u brain=%u test=%u\"\n        \" grp_t02=%u errand=%u" prefix_at)
   if(prefix_at EQUAL -1)
     set(${out} "SupervisorPolicy.h: the [ArbiterMin] fields up to test=%u are not the frozen text with the T02-a fields appended after it" PARENT_SCOPE)
