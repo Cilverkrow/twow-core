@@ -386,15 +386,15 @@ void ShadowDrop(ShadowState& state)
     DropLocked(state);
 }
 
+void SetArbiterPlanField(bool on)
+{
+    g_planField.store(on, std::memory_order_relaxed);
+}
+
 namespace
 {
 // Live arbiter switch (OB-00 09.11.2026): kArbiterFollowConfig until the console sets it.
 std::atomic<int> g_arbiterOverride{kArbiterFollowConfig};
-}
-
-void SetArbiterPlanField(bool on)
-{
-    g_planField.store(on, std::memory_order_relaxed);
 }
 
 std::uint32_t ArbiterValue(std::uint32_t configValue)

@@ -68,11 +68,11 @@ template <class... T>
 class AttemptRestore
 {
 public:
-    explicit AttemptRestore(T&... live) : live_(live...), saved_(live...) {}
-    void Restore() { live_ = saved_; }
+    explicit AttemptRestore(T&... state) : state_(state...), saved_(state...) {}
+    void Restore() { state_ = saved_; }
 
 private:
-    std::tuple<T&...> live_;
+    std::tuple<T&...> state_;
     std::tuple<T...> saved_;
 };
 

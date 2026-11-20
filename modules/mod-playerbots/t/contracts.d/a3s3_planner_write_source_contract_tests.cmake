@@ -17,6 +17,7 @@ cmake_policy(VERSION 3.16)
 #   (e) the key AiPlayerbot.Planner.WriteCohort (0..3, above 3 is 0 with an error line, default 0) is read, echoed and
 #       documented; [ArbiterMin] plan= only at Planner = 2 (SetArbiterPlanField);
 #   (f) the group copy's writer is cited (ChooseGroupTravelTargetAction::Execute, SetGroupCopy under WriterId::GroupFollow).
+#   (g) the write condition reads ArbiterValue (the console override) in FeedBegin and NoteChoiceImpl.
 # Every check_* returns "" when it holds, else the reason; the negative probes at the end reuse them on mutated text.
 if(NOT DEFINED PB_SOURCE_DIR)
   message(FATAL_ERROR "a3s3 planner write: PB_SOURCE_DIR is required")
@@ -306,6 +307,23 @@ function(check_citation text choose out)
   set(${out} "" PARENT_SCOPE)
 endfunction()
 
+# ---- (g) the write condition reads the live arbiter value (the console override), never the raw key --------------------------
+# The two reads a3s3_arbiter_console counts (ArbiterValue( = 8): the feed (FeedBegin) and the back_to_band effect (NoteChoiceImpl).
+function(check_arbiter_reads write shadow out)
+  set(feed "    if (!sup || !Writes(ai, *sup, ai::supervisor::ArbiterValue(sPlayerbotAIConfig.supervisorArbiter)))")
+  set(note "        if ((quest || grind) && WritingBot(ai, *supervisor, ai::supervisor::ArbiterValue(sPlayerbotAIConfig.supervisorArbiter)))")
+  count_text("${write}" feed n)
+  count_text("${shadow}" note m)
+  if(NOT n EQUAL 1 OR NOT m EQUAL 1)
+    set(${out} "the write condition's arbiter reads: FeedBegin ${n}, NoteChoiceImpl ${m}, want 1 each" PARENT_SCOPE)
+    return()
+  endif()
+  set(${out} "" PARENT_SCOPE)
+endfunction()
+
+read_file("${PB_SOURCE_DIR}/PlannerShadow.cpp" planner_shadow_cpp)
+check_arbiter_reads("${write_cpp}" "${planner_shadow_cpp}" r)
+fail_if("${r}")
 check_door("${write_cpp}" r)
 fail_if("${r}")
 check_scope_census("${PB_SOURCE_DIR}" r)
@@ -401,5 +419,9 @@ expect_caught("plan= at Planner 1" "${r}")
 string(REPLACE "SetGroupCopy) under WriterScope(WriterId::GroupFollow)" "SetGroupCopy)" m "${write_cpp}")
 check_citation("${m}" "${choose_cpp}" r)
 expect_caught("the group copy writer not cited" "${r}")
+
+string(REPLACE "Writes(ai, *sup, ai::supervisor::ArbiterValue(sPlayerbotAIConfig.supervisorArbiter))" "Writes(ai, *sup, sPlayerbotAIConfig.supervisorArbiter)" m "${write_cpp}")
+check_arbiter_reads("${m}" "${planner_shadow_cpp}" r)
+expect_caught("the feed reads the raw arbiter key (no console override)" "${r}")
 
 message(STATUS "${TAG}: all checks passed")

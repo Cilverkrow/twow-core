@@ -1013,7 +1013,7 @@ public:
     float plannerRelocMinYards = 60.0f;
     float plannerRelocSlack = 1.5f;
     // A3 step 3 planner P-3a (P3-ENTWURF-v0.2 section 8, OB-00 F2 (a); AiPlayerbot.Planner.WriteCohort, default 0): which bots
-    // write at Planner = 2 (cohort mode of CohortPolicy.h: 0 none, 1 all, 2 cohort B, 3 cohort A; above 3 is 0 with an error
+    // write at Planner = 2 (the shared cohort parity rule: 0 none, 1 all, 2 cohort B, 3 cohort A; above 3 is 0 with an error
     // line). Planner = 2 alone writes nothing; a bot that does not write behaves as at Planner = 1.
     uint32 plannerWriteCohort = 0;
     // A3 step 5 (ADR-0041, OB-00 07.11.2026): the combat rule (CombatRulePolicy.h, CombatRule.cpp), one switch per part.

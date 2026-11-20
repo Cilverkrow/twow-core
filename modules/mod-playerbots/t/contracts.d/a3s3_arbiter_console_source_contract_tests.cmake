@@ -167,13 +167,14 @@ function(check_switch shadow_h shadow_cpp policy ai_cpp config_h all_sources out
   # read (CLI-GRP T30-1c: LiveTypesNow in GroupManager.cpp, Types acts like 0 below 2; pinned by a3s6_t30_directives
   # check_t30_1c) (5; agreed with CLI-Projekt 10.11.), plus A3 step 3 T02-GROUP's GateOffThread (SupervisorEnforce.cpp: the
   # gate-off counter reads the arbiter value, first statement, pinned by a3s3_arbiter_enforce_source_contract_tests.cmake) = 6;
-  # ArbiterOn( is only declared and defined (2): no second reader.
+  # A3 step 3 planner P-3a: plus the two reads of the write condition (PlannerShadow.cpp NoteChoiceImpl, PlannerWrite.cpp FeedBegin;
+  # pinned by a3s3_planner_write) = 8. ArbiterOn( is only declared and defined (2): no second reader.
   count_text("${all_sources}" "SetArbiterOverride(" w)
   count_text("${all_sources}" "ArbiterValue(" r)
   count_text("${all_sources}" "ArbiterOn(" o)
   count_text("${all_sources}" "g_arbiterOverride" g)
-  if(NOT w EQUAL 3 OR NOT r EQUAL 6 OR NOT o EQUAL 2 OR NOT g EQUAL 4)
-    set(${out} "SetArbiterOverride( ${w} (3: decl, def, console), ArbiterValue( ${r} (6: decl, def, ArbiterOn, gate, group manager, GateOffThread), ArbiterOn( ${o} (2: decl, def), g_arbiterOverride ${g} (4: atomic, ArbiterValue, the refusal read, the exchange)" PARENT_SCOPE)
+  if(NOT w EQUAL 3 OR NOT r EQUAL 8 OR NOT o EQUAL 2 OR NOT g EQUAL 4)
+    set(${out} "SetArbiterOverride( ${w} (3: decl, def, console), ArbiterValue( ${r} (8: decl, def, ArbiterOn, gate, group manager, GateOffThread, planner NoteChoice, planner feed), ArbiterOn( ${o} (2: decl, def), g_arbiterOverride ${g} (4: atomic, ArbiterValue, the refusal read, the exchange)" PARENT_SCOPE)
     return()
   endif()
   # T02-a default pair (OB-00 12.11.2026): the config key is the start value, default 2 (0 = rollback).
