@@ -505,6 +505,7 @@ void CountEnforce(std::uint32_t guidLow, EnforceCount what)
         case EnforceCount::GateOffWorld: ++m.gateOffWorld; break;
         case EnforceCount::GateOffNone: ++m.gateOffNone; break;
         case EnforceCount::GateOffBot: ++m.gateOffBot; break;
+        case EnforceCount::ArmLate: ++m.armLate; break;
         default: break;   // the [ArbiterGrp] block, handled above
     }
 }

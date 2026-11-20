@@ -151,6 +151,8 @@ enum class EnforceCount : std::uint8_t
     GateOffWorld,
     GateOffNone,
     GateOffBot,
+    // twow-repo#726 (AiPlayerbot.Supervisor.ArmLate, default 0): [ArbiterMin] arm_late (before kGrpFirst: not a group field).
+    ArmLate,
     // T02-GROUP [ArbiterGrp] (design 7.11), GrpField order.
     DirEnter,
     DirUpdate,
