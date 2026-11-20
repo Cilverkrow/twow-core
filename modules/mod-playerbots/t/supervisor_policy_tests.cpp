@@ -386,7 +386,7 @@ void TestArbiter()
     Require(min == "[ArbiterMin] cohort=B bundles=4 lines=3 dropped=1 unknown=1 offthread_writes=2 cross_writes=4 gaps=1 closes_open=1 "
         "expire_cooldown=1 sel=1 req=0 exe=2 life=0 mgr=0 grp=0 cmd=0 brain=0 test=0 grp_t02=0 errand=0 deny=0 deny_probe=0 "
         "held_request=0 held_errand=0 probe_pass=0 probe_fail=0 probe_shadow=0 depth_overflow=0 gate_off_world=0 gate_off_none=0 "
-        "gate_off_bot=0 arm_late=0", "minute line");
+        "gate_off_bot=0", "minute line");
     ArbiterMinute e;
     e.family[std::size_t(WriterId::Group)] = 11;
     e.family[std::size_t(WriterId::Errand)] = 12;
@@ -409,33 +409,42 @@ void TestArbiter()
     e.gateOffBot = 23;
     FormatArbiterMin(buf, sizeof(buf), 'A', e);
     std::string const gmin(buf);
-    std::string const gtail = " depth_overflow=8 gate_off_world=21 gate_off_none=22 gate_off_bot=23 arm_late=0";
+    std::string const gtail = " depth_overflow=8 gate_off_world=21 gate_off_none=22 gate_off_bot=23";
     Require(gmin.size() > gtail.size() && gmin.compare(gmin.size() - gtail.size(), gtail.size(), gtail) == 0,
-        "the gate_off fields follow depth_overflow, arm_late ends the minute line");
-    // twow-repo#726 (AiPlayerbot.Supervisor.ArmLate, default 0): arm_late appended at the end, after gate_off_bot.
-    e.armLate = 24;
-    FormatArbiterMin(buf, sizeof(buf), 'A', e);
-    std::string const amin(buf);
-    std::string const atail = " gate_off_bot=23 arm_late=24";
-    Require(amin.size() > atail.size() && amin.compare(amin.size() - atail.size(), atail.size(), atail) == 0,
-        "arm_late ends the minute line");
+        "the gate_off fields end the minute line");
     Require(gmin.find("[ArbiterMin] cohort=A bundles=0 lines=0 dropped=0 unknown=0 offthread_writes=0 cross_writes=0 gaps=0 ") == 0,
         "the prefix is unchanged");
-    // Every field at its maximum fits the 768 byte buffer of EmitMinute (32 fields of 4294967295: 663 characters).
+    // Every field at its maximum fits the 768 byte buffer of EmitMinute (31 fields of 4294967295: 643 characters).
     ArbiterMinute full;
     std::uint32_t* const fields[] = {&full.bundles, &full.lines, &full.dropped, &full.unknown, &full.offthreadWrites,
         &full.crossWrites, &full.gaps, &full.closesOpen, &full.expireCooldown, &full.deny, &full.denyProbe, &full.heldRequest,
         &full.heldErrand, &full.probePass, &full.probeFail, &full.probeShadow, &full.depthOverflow, &full.gateOffWorld,
-        &full.gateOffNone, &full.gateOffBot, &full.armLate};
+        &full.gateOffNone, &full.gateOffBot};
     for (std::uint32_t* p : fields)
         *p = 4294967295u;
     for (std::size_t i = 0; i < kWriterIds; ++i)
         full.family[i] = 4294967295u;
     char wide[kArbiterMinBuf];
     std::size_t const minN = FormatArbiterMin(wide, sizeof(wide), 'B', full);
-    Require(minN == 663 && minN == std::strlen(wide) && minN + 1 < sizeof(wide), "the longest minute line (663) fits 768, not cut");
-    Require(std::string(wide).find(" arm_late=4294967295") == minN - std::strlen(" arm_late=4294967295"),
+    Require(minN == 643 && minN == std::strlen(wide) && minN + 1 < sizeof(wide), "the longest minute line (643) fits 768, not cut");
+    Require(std::string(wide).find(" gate_off_bot=4294967295") == minN - std::strlen(" gate_off_bot=4294967295"),
         "the longest minute line ends with the last field");
+    // twow-repo#726 (AiPlayerbot.Supervisor.ArmLate, default 0): key 0 (armLateField false) = the base line byte for byte, even
+    // with a count; key != 0 appends " arm_late=N" after gate_off_bot.
+    std::string const baseLine = gmin;
+    e.armLate = 24;
+    FormatArbiterMin(buf, sizeof(buf), 'A', e);
+    Require(std::string(buf) == baseLine, "key 0: the minute line is byte-identical (no arm_late)");
+    e.armLateField = true;
+    std::size_t const an = FormatArbiterMin(buf, sizeof(buf), 'A', e);
+    std::string const amin(buf);
+    Require(an == amin.size() && amin == baseLine + " arm_late=24", "key 1: the base line, then arm_late=N");
+    full.armLate = 4294967295u;
+    full.armLateField = true;
+    std::size_t const aN = FormatArbiterMin(wide, sizeof(wide), 'B', full);
+    Require(aN == 663 && aN == std::strlen(wide) && aN + 1 < sizeof(wide), "with arm_late the longest line (663) fits 768");
+    char const* const wideTail = " gate_off_bot=4294967295 arm_late=4294967295";
+    Require(std::string(wide).find(wideTail) == aN - std::strlen(wideTail), "with arm_late the longest line ends with arm_late");
 
     // Buffers: cut and terminated, a zero buffer writes nothing, no line break survives.
     char small[16];

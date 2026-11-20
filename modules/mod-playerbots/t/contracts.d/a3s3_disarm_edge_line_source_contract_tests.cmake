@@ -122,7 +122,7 @@ function(check_callers sup_h sup_cpp all_sources out)
   endif()
   # The bound (review 13.11.): DisarmEnforce has one caller (the enforce edge in Tick), WriteModeLine two (arming, disarming),
   # so no other path, and no call with a variable for edgeLine, reaches the edge line. twow-repo#726 (AiPlayerbot.Supervisor.ArmLate,
-  # default 0) adds the late arm's call (Supervisor::ArmLateTick, cause arbiter_enforce_late, budgeted like the arming edge; pinned
+  # default 0) adds the late arm's call (Supervisor::ArmLateTick, cause arbiter_arm_late, budgeted like the arming edge; pinned
   # by a3s3_arm_late_source_contract_tests.cmake): 5.
   count_text("${all_sources}" "DisarmEnforce(" n)
   if(NOT n EQUAL 3)

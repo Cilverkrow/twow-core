@@ -959,8 +959,8 @@ inline bool GrpSilent(ArbiterGrpMinute const& g)
     return true;
 }
 
-// The buffers of the two minute lines: [ArbiterMin] with every field at 4294967295 needs 663 characters (643 before arm_late,
-// twow-repo#726), [ArbiterGrp] 1085.
+// The buffers of the two minute lines: [ArbiterMin] with every field at 4294967295 needs 643 characters (663 with arm_late,
+// twow-repo#726, AiPlayerbot.Supervisor.ArmLate != 0), [ArbiterGrp] 1085.
 constexpr std::size_t kArbiterMinBuf = 768;
 constexpr std::size_t kArbiterGrpBuf = 1280;
 
@@ -996,6 +996,9 @@ struct ArbiterMinute
     // twow-repo#726 (AiPlayerbot.Supervisor.ArmLate, default 0): bots the late arm moved out of Passive (arm_late).
     std::uint32_t armLate = 0;
     ArbiterGrpMinute grp;   // the [ArbiterGrp] line of the same minute
+    // twow-repo#726: set when the minute rolls while AiPlayerbot.Supervisor.ArmLate != 0 (SetArbiterArmLateField); then the line
+    // ends with arm_late=. Key 0: the line is byte-identical.
+    bool armLateField = false;
 };
 
 inline void CountBundle(ArbiterMinute& m, Bundle const& b)
@@ -1022,14 +1025,18 @@ inline std::size_t FormatArbiterMin(char* buf, std::size_t n, char cohort, Arbit
         "cross_writes=%u gaps=%u closes_open=%u expire_cooldown=%u sel=%u req=%u exe=%u life=%u mgr=%u grp=%u cmd=%u brain=%u test=%u"
         " grp_t02=%u errand=%u deny=%u deny_probe=%u held_request=%u held_errand=%u probe_pass=%u probe_fail=%u probe_shadow=%u "
         "depth_overflow=%u"
-        " gate_off_world=%u gate_off_none=%u gate_off_bot=%u"
-        " arm_late=%u",
+        " gate_off_world=%u gate_off_none=%u gate_off_bot=%u",
         cohort, m.bundles, m.lines, m.dropped, m.unknown, m.offthreadWrites, m.crossWrites, m.gaps, m.closesOpen, m.expireCooldown,
         f(WriterId::Select), f(WriterId::Requester), f(WriterId::Execution), f(WriterId::Lifecycle), f(WriterId::Manager),
         f(WriterId::GroupFollow), f(WriterId::Command), f(WriterId::Brain), f(WriterId::Test), f(WriterId::Group),
         f(WriterId::Errand), m.deny, m.denyProbe, m.heldRequest, m.heldErrand, m.probePass, m.probeFail, m.probeShadow,
-        m.depthOverflow, m.gateOffWorld, m.gateOffNone, m.gateOffBot, m.armLate);
-    return Sanitize(buf, w, n);
+        m.depthOverflow, m.gateOffWorld, m.gateOffNone, m.gateOffBot);
+    std::size_t const len = Sanitize(buf, w, n);
+    // twow-repo#726: arm_late only while AiPlayerbot.Supervisor.ArmLate != 0 (armLateField); key 0 = the base line, byte-identical.
+    if (!m.armLateField || len + 1 >= n)
+        return len;
+    int const a = std::snprintf(buf + len, n - len, " arm_late=%u", m.armLate);
+    return len + Sanitize(buf + len, a, n - len);
 }
 
 // T02-GROUP: "[ArbiterGrp] cohort=<c>" and then " name=<value>" for every GrpField in enum order (kArbiterGrpBuf fits all fields
