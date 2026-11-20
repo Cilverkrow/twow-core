@@ -1207,11 +1207,12 @@ bool PlayerbotAIConfig::Initialize()
         sLog.outError("[QuestBand] config key=BandLadderSameZoneNext value=%u result=off (0 off, 1..10)", questFirstProgressionBandLadderSameZoneNext);
         questFirstProgressionBandLadderSameZoneNext = 0;
     }
-    // twow-repo#601 quest acceptance lever (iv) GiverFetchAnyQuest: an unknown mode is off (CohortPolicy.h: 0 off, 1 all, 2 cohort B).
+    // twow-repo#601 quest acceptance lever (iv) GiverFetchAnyQuest: an unknown mode is off (CohortPolicy.h: 0 off, 1 all, 2 cohort B,
+    // 3 cohort A - the AB/BA crossover, OB-00 20.11.2026).
     questFirstProgressionGiverFetchAnyQuest = config.GetIntDefault("AiPlayerbot.QuestFirstProgression.GiverFetchAnyQuest", 0);
-    if (questFirstProgressionGiverFetchAnyQuest > 2)
+    if (questFirstProgressionGiverFetchAnyQuest > 3)
     {
-        sLog.outError("[QuestFirstRoute] config key=GiverFetchAnyQuest value=%u result=off (0 off, 1 all, 2 cohort B)", questFirstProgressionGiverFetchAnyQuest);
+        sLog.outError("[QuestFirstRoute] config key=GiverFetchAnyQuest value=%u result=off (0 off, 1 all, 2 cohort B, 3 cohort A)", questFirstProgressionGiverFetchAnyQuest);
         questFirstProgressionGiverFetchAnyQuest = 0;
     }
     // twow-repo#601 SkipSkillLockedObjectives: an unknown mode is off (CohortPolicy.h: 0 off, 1 all, 2 cohort B).
