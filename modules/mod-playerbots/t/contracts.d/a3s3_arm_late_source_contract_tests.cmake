@@ -7,12 +7,15 @@ cmake_policy(VERSION 3.16)
 #   (a) the tick: the enforcement edges byte-identical, then the one ArmLateTick call, then the probe; ArmLateTick has one caller;
 #   (b) the edge's ArmEnforce byte-identical (cause arbiter_enforce, the same three reads);
 #   (c) ArmLateTick: the key poll is its first statement; then the same three reads through ArmEligible; Decide Passive -> Quest
-#       by External; arm_late counted only on an allowed arm; the budgeted mode line with cause arbiter_enforce_late;
+#       by External; arm_late counted only on an allowed arm; the budgeted mode line with cause arbiter_arm_late (no source
+#       string starts with "arbiter_enforce but the edge's, so a substring match on cause=arbiter_enforce never counts it);
 #   (d) the pure rules: ArmLatePoll off for every key but 1, outside enforcement and outside Passive (deadline dropped);
 #       5 s interval; ArmEligible = the edge's rule;
 #   (e) the key: uint32 member default 0, read with default 0, above 1 = 0 + error line, read only in ArmLateTick, echoed
 #       right after Supervisor.ArbiterProbe (sorted), documented once as 0 in the conf.dist;
-#   (f) the count: [ArbiterMin] arm_late last (after gate_off_bot), EnforceCount::ArmLate before kGrpFirst, counted by CountEnforce;
+#   (f) the count: EnforceCount::ArmLate before kGrpFirst, counted by CountEnforce; [ArbiterMin] ends with arm_late= only while
+#       the key is not 0 (OB-10 rule, as P-3a's plan=): the base format text unchanged, then a tail behind armLateField, which
+#       RollLocked takes from g_armLateField, set only by the config load (SetArbiterArmLateField(supervisorArmLate != 0));
 #   (g) the unit test TestArmLate exists and runs.
 # Every check_* returns "" when it holds, else the reason; the negative probes at the end must each be caught for their reason.
 if(NOT DEFINED PB_SOURCE_DIR)
@@ -100,10 +103,13 @@ endfunction()
 
 set(EDGES "    if (enforce != enforce_)\n    {\n        enforce_ = enforce;\n        if (enforce)\n            ArmEnforce();\n        else\n            DisarmEnforce(arbiter);\n    }\n    ArmLateTick(nowMs);\n    if (arbiter >= 1)\n        ProbeTick(nowMs, arbiter);\n")
 set(ARM_ENFORCE "void Supervisor::ArmEnforce()\n{\n    Player* const bot = ai_ ? ai_->GetBot() : nullptr;\n    if (!bot || mode_ != Mode::Passive)\n        return;\n    if (!ai_->InQuestBookScope() || bot->InBattleGround() || ai_->IsParked())\n        return;\n    TransitionResult const result = Decide(Mode::Passive, Mode::Quest, Requester::External, phase_, 0, Cadence{});\n    if (result.allowed)\n        mode_ = result.to;\n    WriteModeLine(Mode::Passive, Mode::Quest, result, \"arbiter_enforce\", 2);\n}\n")
-set(ARM_LATE "void Supervisor::ArmLateTick(std::uint32_t nowMs)\n{\n    if (!ArmLatePoll(sPlayerbotAIConfig.supervisorArmLate, enforce_, mode_, nowMs, armLateNextMs_))\n        return;\n    Player* const bot = ai_ ? ai_->GetBot() : nullptr;\n    if (!bot || !ArmEligible(ai_->InQuestBookScope(), bot->InBattleGround(), ai_->IsParked()))\n        return;\n    TransitionResult const result = Decide(Mode::Passive, Mode::Quest, Requester::External, phase_, 0, Cadence{});\n    if (result.allowed)\n    {\n        mode_ = result.to;\n        CountEnforce(bot->GetGUIDLow(), EnforceCount::ArmLate);\n    }\n    WriteModeLine(Mode::Passive, Mode::Quest, result, \"arbiter_enforce_late\", 2);\n}\n")
+set(ARM_LATE "void Supervisor::ArmLateTick(std::uint32_t nowMs)\n{\n    if (!ArmLatePoll(sPlayerbotAIConfig.supervisorArmLate, enforce_, mode_, nowMs, armLateNextMs_))\n        return;\n    Player* const bot = ai_ ? ai_->GetBot() : nullptr;\n    if (!bot || !ArmEligible(ai_->InQuestBookScope(), bot->InBattleGround(), ai_->IsParked()))\n        return;\n    TransitionResult const result = Decide(Mode::Passive, Mode::Quest, Requester::External, phase_, 0, Cadence{});\n    if (result.allowed)\n    {\n        mode_ = result.to;\n        CountEnforce(bot->GetGUIDLow(), EnforceCount::ArmLate);\n    }\n    WriteModeLine(Mode::Passive, Mode::Quest, result, \"arbiter_arm_late\", 2);\n}\n")
 set(POLL "inline bool ArmLatePoll(std::uint32_t armLate, bool enforce, Mode mode, std::uint32_t nowMs, std::uint32_t& nextMs)\n{\n    if (armLate != 1 || !enforce || mode != Mode::Passive)\n    {\n        nextMs = 0;\n        return false;\n    }\n    std::int32_t const wait = std::int32_t(nextMs - nowMs);\n    if (nextMs != 0 && wait > 0 && wait <= std::int32_t(kArmLateRetryMs))\n        return false;\n    bool const due = nextMs != 0 && wait <= 0;\n    nextMs = nowMs + kArmLateRetryMs;\n    if (nextMs == 0)\n        nextMs = 1;\n    return due;\n}\n")
 set(ELIGIBLE "inline bool ArmEligible(bool inQuestBookScope, bool inBattleGround, bool parked)\n{\n    return inQuestBookScope && !inBattleGround && !parked;\n}\n")
-set(READ_KEY "    supervisorArmLate = uint32(config.GetIntDefault(\"AiPlayerbot.Supervisor.ArmLate\", 0));\n    if (supervisorArmLate > 1)\n    {\n        sLog.outError(\"[Supervisor] config key=Supervisor.ArmLate value=%u result=off (0 off, 1 late arm)\", supervisorArmLate);\n        supervisorArmLate = 0;\n    }\n")
+set(READ_KEY "    supervisorArmLate = uint32(config.GetIntDefault(\"AiPlayerbot.Supervisor.ArmLate\", 0));\n    if (supervisorArmLate > 1)\n    {\n        sLog.outError(\"[Supervisor] config key=Supervisor.ArmLate value=%u result=off (0 off, 1 late arm)\", supervisorArmLate);\n        supervisorArmLate = 0;\n    }\n    ai::supervisor::SetArbiterArmLateField(supervisorArmLate != 0);\n")
+set(BASE_FMT "        \" gate_off_world=%u gate_off_none=%u gate_off_bot=%u\",\n        cohort, m.bundles,")
+set(TAIL "        m.depthOverflow, m.gateOffWorld, m.gateOffNone, m.gateOffBot);\n    std::size_t const len = Sanitize(buf, w, n);\n    // twow-repo#726: arm_late only while AiPlayerbot.Supervisor.ArmLate != 0 (armLateField); key 0 = the base line, byte-identical.\n    if (!m.armLateField || len + 1 >= n)\n        return len;\n    int const a = std::snprintf(buf + len, n - len, \" arm_late=%u\", m.armLate);\n    return len + Sanitize(buf + len, a, n - len);\n}\n")
+set(ROLL "    bool const armLateField = g_armLateField.load(std::memory_order_relaxed);   // twow-repo#726: arm_late= at ArmLate != 0\n    for (std::size_t i = 0; i < 2; ++i)\n    {\n        out.active[i] = g_active[i];\n        out.sums[i] = g_min[i];\n        out.sums[i].armLateField = armLateField;\n")
 set(ECHO "            {\"Supervisor.ArbiterProbe\", Value(supervisorArbiterProbe)},\n            {\"Supervisor.ArmLate\", Value(supervisorArmLate)},\n            {\"ThreadSafeTeleportAck\", Value(threadSafeTeleportAck)},\n")
 
 # ---- (a) the tick, (b) the edge -------------------------------------------------------------------------------------------------
@@ -134,7 +140,7 @@ endfunction()
 # ---- (c) the late arm, (d) the pure rules ----------------------------------------------------------------------------------------
 function(check_late enforce_cpp policy all_sources out)
   set(ERR "")
-  need("${enforce_cpp}" "${ARM_LATE}" "SupervisorEnforce.cpp: ArmLateTick is not the key poll first, the edge's three reads through ArmEligible, Decide Passive -> Quest by External, arm_late on an allowed arm and the budgeted line with cause arbiter_enforce_late")
+  need("${enforce_cpp}" "${ARM_LATE}" "SupervisorEnforce.cpp: ArmLateTick is not the key poll first, the edge's three reads through ArmEligible, Decide Passive -> Quest by External, arm_late on an allowed arm and the budgeted line with cause arbiter_arm_late")
   need("${policy}" "constexpr std::uint32_t kArmLateRetryMs = 5000;" "SupervisorPolicy.h: the late arm interval is not 5000 ms")
   need("${policy}" "${POLL}" "SupervisorPolicy.h: ArmLatePoll is not off for every key but 1, outside enforcement and outside Passive (deadline dropped), and rate-limited")
   need("${policy}" "${ELIGIBLE}" "SupervisorPolicy.h: ArmEligible is not the edge's arm rule (scope, no battleground, not parked)")
@@ -142,10 +148,11 @@ function(check_late enforce_cpp policy all_sources out)
     set(${out} "${ERR}" PARENT_SCOPE)
     return()
   endif()
-  count_text("${all_sources}" "\"arbiter_enforce_late\"" n_late)
+  count_text("${all_sources}" "\"arbiter_arm_late\"" n_late)
   count_text("${all_sources}" "\"arbiter_enforce\"" n_edge)
-  if(NOT n_late EQUAL 1 OR NOT n_edge EQUAL 1)
-    set(${out} "cause strings: \"arbiter_enforce_late\" ${n_late}, \"arbiter_enforce\" ${n_edge} (1 each: the late arm, the edge)" PARENT_SCOPE)
+  count_text("${all_sources}" "\"arbiter_enforce" n_prefix)
+  if(NOT n_late EQUAL 1 OR NOT n_edge EQUAL 1 OR NOT n_prefix EQUAL 1)
+    set(${out} "cause strings: \"arbiter_arm_late\" ${n_late}, \"arbiter_enforce\" ${n_edge}, strings starting \"arbiter_enforce ${n_prefix} (1 each: the late arm, the edge; no other cause matches cause=arbiter_enforce)" PARENT_SCOPE)
     return()
   endif()
   count_text("${all_sources}" "EnforceCount::ArmLate" n)
@@ -160,7 +167,7 @@ endfunction()
 function(check_key config_h config_cpp conf_dist all_sources out)
   set(ERR "")
   need("${config_h}" "    uint32 supervisorArmLate = 0;\n" "PlayerbotAIConfig.h: supervisorArmLate is not a uint32 member with default 0")
-  need("${config_cpp}" "${READ_KEY}" "PlayerbotAIConfig.cpp: the ArmLate read is not default 0 with above 1 = 0 and an error line")
+  need("${config_cpp}" "${READ_KEY}" "PlayerbotAIConfig.cpp: the ArmLate read is not default 0 with above 1 = 0 and an error line, then the arm_late field switch from the clamped key")
   need("${config_cpp}" "${ECHO}" "PlayerbotAIConfig.cpp: Supervisor.ArmLate is not echoed in its sorted place after Supervisor.ArbiterProbe")
   if(NOT ERR STREQUAL "")
     set(${out} "${ERR}" PARENT_SCOPE)
@@ -181,17 +188,34 @@ function(check_key config_h config_cpp conf_dist all_sources out)
 endfunction()
 
 # ---- (f) the count, (g) the unit test -------------------------------------------------------------------------------------------
-function(check_count policy shadow_h shadow_cpp unit_test out)
+function(check_count policy shadow_h shadow_cpp all_sources unit_test out)
   set(ERR "")
-  need("${policy}" "        \" gate_off_world=%u gate_off_none=%u gate_off_bot=%u\"\n        \" arm_late=%u\",\n" "SupervisorPolicy.h: arm_late is not the last [ArbiterMin] field after gate_off_bot")
-  need("${policy}" "m.gateOffNone, m.gateOffBot, m.armLate);" "SupervisorPolicy.h: FormatArbiterMin does not print m.armLate last")
+  need("${policy}" "${BASE_FMT}" "SupervisorPolicy.h: the [ArbiterMin] format text does not end with gate_off_bot as at the base")
+  need("${policy}" "${TAIL}" "SupervisorPolicy.h: arm_late is not a tail after the base line, only behind armLateField (key 0 = byte-identical)")
   need("${policy}" "    std::uint32_t armLate = 0;\n" "SupervisorPolicy.h: ArbiterMinute has no armLate counter starting at 0")
+  need("${policy}" "    bool armLateField = false;\n" "SupervisorPolicy.h: ArbiterMinute has no armLateField starting false")
+  need("${shadow_cpp}" "std::atomic<bool> g_armLateField{false};\n" "SupervisorShadow.cpp: the arm_late field switch is not an atomic starting false")
+  need("${shadow_cpp}" "${ROLL}" "SupervisorShadow.cpp: RollLocked does not take the arm_late field switch into the minute sums")
+  need("${shadow_cpp}" "void SetArbiterArmLateField(bool on)\n{\n    g_armLateField.store(on, std::memory_order_relaxed);\n}\n" "SupervisorShadow.cpp: SetArbiterArmLateField does not only store the switch")
+  need("${shadow_h}" "void SetArbiterArmLateField(bool on);\n" "SupervisorShadow.h: SetArbiterArmLateField is not declared")
   need("${shadow_h}" "    GateOffBot,\n    // twow-repo#726 (AiPlayerbot.Supervisor.ArmLate, default 0): [ArbiterMin] arm_late (before kGrpFirst: not a group field).\n    ArmLate,\n    // T02-GROUP [ArbiterGrp]" "SupervisorShadow.h: EnforceCount::ArmLate is not right after GateOffBot, before the group block")
   need("${shadow_h}" "constexpr EnforceCount kGrpFirst = EnforceCount::DirEnter;" "SupervisorShadow.h: kGrpFirst is no longer DirEnter")
   need("${shadow_cpp}" "        case EnforceCount::ArmLate: ++m.armLate; break;\n" "SupervisorShadow.cpp: CountEnforce does not count arm_late")
   need("${unit_test}" "void TestArmLate()" "t/supervisor_policy_tests.cpp: TestArmLate is missing")
   need("${unit_test}" "    TestArmLate();\n" "t/supervisor_policy_tests.cpp: TestArmLate is not run")
-  set(${out} "${ERR}" PARENT_SCOPE)
+  need("${unit_test}" "Require(std::string(buf) == baseLine, \"key 0: the minute line is byte-identical (no arm_late)\");" "t/supervisor_policy_tests.cpp: no key-0 byte golden of the minute line")
+  if(NOT ERR STREQUAL "")
+    set(${out} "${ERR}" PARENT_SCOPE)
+    return()
+  endif()
+  # One writer of the switch (the config load), one reader (RollLocked).
+  count_text("${all_sources}" "SetArbiterArmLateField(" n_set)
+  count_text("${all_sources}" "g_armLateField" n_g)
+  if(NOT n_set EQUAL 3 OR NOT n_g EQUAL 3)
+    set(${out} "SetArbiterArmLateField( ${n_set} (3: decl, def, config load), g_armLateField ${n_g} (3: atomic, store, the RollLocked load)" PARENT_SCOPE)
+    return()
+  endif()
+  set(${out} "" PARENT_SCOPE)
 endfunction()
 
 check_tick("${sup_cpp}" "${sup_h}" "${all_sources}" r)
@@ -206,7 +230,7 @@ check_key("${config_h}" "${config_cpp}" "${conf_dist}" "${all_sources}" r)
 if(NOT r STREQUAL "")
   message(FATAL_ERROR "${TAG}: ${r}")
 endif()
-check_count("${policy}" "${shadow_h}" "${shadow_cpp}" "${unit_test}" r)
+check_count("${policy}" "${shadow_h}" "${shadow_cpp}" "${all_sources}" "${unit_test}" r)
 if(NOT r STREQUAL "")
   message(FATAL_ERROR "${TAG}: ${r}")
 endif()
@@ -258,7 +282,7 @@ expect_reason("${r}" "the edge's three reads" "the late arm arms a parked bot")
 math(EXPR probes "${probes} + 1")
 
 # 7 the late cause folded into the edge cause
-string(REPLACE "\"arbiter_enforce_late\"" "\"arbiter_enforce\"" m "${all_sources}")
+string(REPLACE "\"arbiter_arm_late\"" "\"arbiter_enforce\"" m "${all_sources}")
 check_late("${enforce_cpp}" "${policy}" "${m}" r)
 expect_reason("${r}" "cause strings" "the late arm writes cause arbiter_enforce")
 math(EXPR probes "${probes} + 1")
@@ -323,22 +347,57 @@ check_key("${config_h}" "${config_cpp}" "${conf_dist}" "${all_sources}\n    if (
 expect_reason("${r}" "is read 2 times" "the key read outside ArmLateTick")
 math(EXPR probes "${probes} + 1")
 
-# 18 arm_late not in the minute line
-string(REPLACE "\n        \" arm_late=%u\",\n" ",\n" m "${policy}")
-check_count("${m}" "${shadow_h}" "${shadow_cpp}" "${unit_test}" r)
-expect_reason("${r}" "arm_late is not the last" "arm_late dropped from [ArbiterMin]")
+# 18 arm_late in the base format text (printed at key 0 too: not byte-identical)
+string(REPLACE "        \" gate_off_world=%u gate_off_none=%u gate_off_bot=%u\",\n" "        \" gate_off_world=%u gate_off_none=%u gate_off_bot=%u arm_late=%u\",\n" m "${policy}")
+check_count("${m}" "${shadow_h}" "${shadow_cpp}" "${all_sources}" "${unit_test}" r)
+expect_reason("${r}" "does not end with gate_off_bot as at the base" "arm_late always printed")
 math(EXPR probes "${probes} + 1")
 
-# 19 not counted
+# 19 the tail without the key switch
+string(REPLACE "    if (!m.armLateField || len + 1 >= n)\n" "    if (len + 1 >= n)\n" m "${policy}")
+check_count("${m}" "${shadow_h}" "${shadow_cpp}" "${all_sources}" "${unit_test}" r)
+expect_reason("${r}" "only behind armLateField" "the arm_late tail at key 0")
+math(EXPR probes "${probes} + 1")
+
+# 20 not counted
 string(REPLACE "        case EnforceCount::ArmLate: ++m.armLate; break;\n" "" m "${shadow_cpp}")
-check_count("${policy}" "${shadow_h}" "${m}" "${unit_test}" r)
+check_count("${policy}" "${shadow_h}" "${m}" "${all_sources}" "${unit_test}" r)
 expect_reason("${r}" "does not count arm_late" "the CountEnforce case dropped")
 math(EXPR probes "${probes} + 1")
 
-# 20 the unit test not run
+# 21 the unit test not run
 string(REPLACE "    TestArmLate();\n" "" m "${unit_test}")
-check_count("${policy}" "${shadow_h}" "${shadow_cpp}" "${m}" r)
+check_count("${policy}" "${shadow_h}" "${shadow_cpp}" "${all_sources}" "${m}" r)
 expect_reason("${r}" "TestArmLate is not run" "the unit test not run")
+math(EXPR probes "${probes} + 1")
+
+# 22 the minute sums never get the switch (arm_late never printed at key 1)
+string(REPLACE "        out.sums[i].armLateField = armLateField;\n" "" m "${shadow_cpp}")
+check_count("${policy}" "${shadow_h}" "${m}" "${all_sources}" "${unit_test}" r)
+expect_reason("${r}" "RollLocked does not take the arm_late field switch" "RollLocked drops the switch")
+math(EXPR probes "${probes} + 1")
+
+# 23 the config load does not set the switch
+string(REPLACE "    ai::supervisor::SetArbiterArmLateField(supervisorArmLate != 0);\n" "" m "${config_cpp}")
+check_key("${config_h}" "${m}" "${conf_dist}" "${all_sources}" r)
+expect_reason("${r}" "then the arm_late field switch from the clamped key" "the switch not set by the config load")
+math(EXPR probes "${probes} + 1")
+
+# 24 a second writer of the switch
+check_count("${policy}" "${shadow_h}" "${shadow_cpp}" "${all_sources}\n    ai::supervisor::SetArbiterArmLateField(true);" "${unit_test}" r)
+expect_reason("${r}" "SetArbiterArmLateField( 4" "a second writer of the switch")
+math(EXPR probes "${probes} + 1")
+
+# 25 the key-0 golden dropped from the unit test
+string(REPLACE "Require(std::string(buf) == baseLine, \"key 0: the minute line is byte-identical (no arm_late)\");" "" m "${unit_test}")
+check_count("${policy}" "${shadow_h}" "${shadow_cpp}" "${all_sources}" "${m}" r)
+expect_reason("${r}" "no key-0 byte golden" "the key-0 golden dropped")
+math(EXPR probes "${probes} + 1")
+
+# 26 a late cause that starts with arbiter_enforce (a substring match on cause=arbiter_enforce would count it)
+string(REPLACE "\"arbiter_arm_late\"" "\"arbiter_enforce_late\"" m "${all_sources}")
+check_late("${enforce_cpp}" "${policy}" "${m}" r)
+expect_reason("${r}" "no other cause matches cause=arbiter_enforce" "the late cause named arbiter_enforce_late")
 math(EXPR probes "${probes} + 1")
 
 message(STATUS "${TAG}: OK (${probes} negative probes)")

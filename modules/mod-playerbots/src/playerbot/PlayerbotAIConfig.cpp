@@ -68,6 +68,7 @@
 #include <sstream>
 #include "PlayerbotLoginMgr.h"
 #include "playerbot/DeferredLog.h"   // s7r: lines of a world-thread manager scope go to the bot
+#include "playerbot/SupervisorShadow.h"   // twow-repo#726: SetArbiterArmLateField
 
 std::vector<std::string> ConfigAccess::GetValues(const std::string& name) const
 {
@@ -1062,6 +1063,7 @@ bool PlayerbotAIConfig::Initialize()
         sLog.outError("[Supervisor] config key=Supervisor.ArmLate value=%u result=off (0 off, 1 late arm)", supervisorArmLate);
         supervisorArmLate = 0;
     }
+    ai::supervisor::SetArbiterArmLateField(supervisorArmLate != 0);
     // A3 step 3 planner P-1: the band table path (BandTable.cpp); "" = off.
     plannerBandTable = config.GetStringDefault("AiPlayerbot.Planner.BandTable", "");
     // A3 step 3 planner P-2b (A3-S3-PLANER-ENTWURF.md v0.3 section 8): the planner in the supervisor tick (PlannerShadow.cpp).
