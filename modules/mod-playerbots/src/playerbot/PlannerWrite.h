@@ -2,7 +2,9 @@
 
 #include "playerbot/PlannerShadow.h"
 
+#include <atomic>
 #include <cstdint>
+#include <tuple>
 
 // A3 step 3 planner P-3a (P3-ENTWURF-v0.2, frozen d45c4961, Nachtraege 1-3; AiPlayerbot.Planner = 2 with
 // AiPlayerbot.Planner.WriteCohort, default 0): the planner's write path. PlannerWrite.cpp is the planner's one door for writes
@@ -59,6 +61,30 @@ bool FeedBegin(PlayerbotAI* ai, char const* purpose, bool forcedTarget, bool res
 
 // The destination belongs to the plan list: a quest pick takes its DestKey AND quest, a grind pick the points in its zone.
 bool FeedTakes(Feed const& feed, ai::TravelDestination const* dest, ai::WorldPosition const* point);
+
+// The plan attempt's two counter classes (Nachtrag 3; header-only, t/planner_shadow_policy_tests.cpp tests them):
+// class B - this bot's / this action's state - is saved before the attempt and restored when it does not choose;
+template <class... T>
+class AttemptRestore
+{
+public:
+    explicit AttemptRestore(T&... live) : live_(live...), saved_(live...) {}
+    void Restore() { live_ = saved_; }
+
+private:
+    std::tuple<T&...> live_;
+    std::tuple<T...> saved_;
+};
+
+// class P - process-wide atomics - is counted into the attempt's own buffer and added to the shared counter only when the attempt
+// chose; a failed attempt drops the buffer. Never a restore and never a fetch_sub on a shared counter (another thread may count).
+template <class N>
+inline void CommitBuffered(std::atomic<N>& shared, std::atomic<N> const& buffer)
+{
+    N const n = buffer.load(std::memory_order_relaxed);
+    if (n)
+        shared.fetch_add(n, std::memory_order_relaxed);
+}
 
 enum class FeedEnd : std::uint8_t
 {

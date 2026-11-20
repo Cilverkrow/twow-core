@@ -1094,12 +1094,11 @@ bool ChooseTravelTargetAction::Execute(Event& event)
                 planFeed.grind ? ai::planner_write::FeedEnd::ZoneEmpty : ai::planner_write::FeedEnd::Reject);
         else
         {
-            ai::quest_search::RejectCounts const savedRejects = lastRejects;
-            ai::contested_objective::SourceCounts const savedSuppressSources = lastSuppressSources;
-            uint32 const savedSkillLocked = lastSkillLocked;
-            uint32 const savedStaleObjective = lastStaleObjective;
-            bool const savedBudgetExceeded = chooseBudgetExceeded;
-            ai::travel_choose::Resume const savedResume = chooseResume;
+            // Class B (Nachtrag 3): saved here, restored when the attempt does not choose.
+            ai::planner_write::AttemptRestore<ai::quest_search::RejectCounts, ai::contested_objective::SourceCounts, uint32, uint32,
+                bool, ai::travel_choose::Resume> classB(lastRejects, lastSuppressSources, lastSkillLocked, lastStaleObjective,
+                chooseBudgetExceeded, chooseResume);
+            // Class P (Nachtrag 3): the attempt's own buffer of the level guard counters.
             ai::level_guard::Counters planGuard;
             t_planGuardSink = &planGuard;
             planFeed.attempt = true;
@@ -1113,21 +1112,16 @@ bool ChooseTravelTargetAction::Execute(Event& event)
                 planFedTarget_ = &newTarget;
                 ai->AddTravelChooseChecked(planFeed.checked);
                 ai::level_guard::Counters& shared = ai::level_guard::SharedCounters();
-                shared.checked.fetch_add(planGuard.checked.load(std::memory_order_relaxed), std::memory_order_relaxed);
-                shared.skip.fetch_add(planGuard.skip.load(std::memory_order_relaxed), std::memory_order_relaxed);
-                shared.skipB.fetch_add(planGuard.skipB.load(std::memory_order_relaxed), std::memory_order_relaxed);
-                shared.zFiltered.fetch_add(planGuard.zFiltered.load(std::memory_order_relaxed), std::memory_order_relaxed);
-                shared.eventFiltered.fetch_add(planGuard.eventFiltered.load(std::memory_order_relaxed), std::memory_order_relaxed);
+                ai::planner_write::CommitBuffered(shared.checked, planGuard.checked);
+                ai::planner_write::CommitBuffered(shared.skip, planGuard.skip);
+                ai::planner_write::CommitBuffered(shared.skipB, planGuard.skipB);
+                ai::planner_write::CommitBuffered(shared.zFiltered, planGuard.zFiltered);
+                ai::planner_write::CommitBuffered(shared.eventFiltered, planGuard.eventFiltered);
                 ai::planner_write::FeedResult(ai, planFeed, ai::planner_write::FeedEnd::Fed);
             }
             else
             {
-                lastRejects = savedRejects;
-                lastSuppressSources = savedSuppressSources;
-                lastSkillLocked = savedSkillLocked;
-                lastStaleObjective = savedStaleObjective;
-                chooseBudgetExceeded = savedBudgetExceeded;
-                chooseResume = savedResume;
+                classB.Restore();   // planGuard is dropped (class P)
                 ai::planner_write::FeedResult(ai, planFeed,
                     planBudget ? ai::planner_write::FeedEnd::Budget : ai::planner_write::FeedEnd::Reject);
                 if (planBudget)
