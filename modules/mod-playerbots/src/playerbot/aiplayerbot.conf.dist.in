@@ -2121,7 +2121,8 @@ AiPlayerbot.QuestFirstProgression.StartZoneMinLevel.ObjectiveWindow.AboveLevels 
 # quest it would refuse. Givers come first in their distance band (from search stage 1 on, by giver quests within 150 yd).
 # Expected: giver trips and accepts per bot-h up, turn-ins not down. Cost: an every-giver fetch takes the range before IsPossible
 # (the fallback too; same list), and the whole-map fallback is skipped when the radius fetch already reached 10000 yd.
-#   0 = off (default), 1 = every roster bot, 2 = only cohort B (odd low guid); other values act like 0.
+#   0 = off (default), 1 = every roster bot, 2 = only cohort B (odd low guid), 3 = only cohort A (even low guid; with 2 the
+#   AB/BA crossover, OB-00 20.11.2026); other values act like 0.
 AiPlayerbot.QuestFirstProgression.GiverFetchAnyQuest = 0
 # twow-repo#601 S5a F4 (OB-00 24.10.2026; owner D1 "rumstehen ist keine Option"): a failed quest search that does not step
 # leaves the bot standing through the route backoff (2, 4, 8, then 10 min). With BandLadder on, from this many failed
