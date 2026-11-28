@@ -59,6 +59,7 @@ public:
     std::vector<std::pair<std::uint32_t, sv::Event>> posts;
     std::vector<std::string> lines;
     std::vector<std::uint32_t> eliteRefused;   // WS30-ELITE-QUEST-01 E4: form_refused calls (the leader guid)
+    std::vector<std::uint32_t> eliteLocked;    // OB-10 Q2: refusal_locked calls (one per locked bot)
 
     bool SupervisorApplies(std::uint32_t) override { return supervisor; }
     bool S7Owns(std::uint32_t low) override
@@ -99,6 +100,7 @@ public:
     }
     void Line(char const* line) override { lines.emplace_back(line); }
     void EliteFormRefused(std::uint32_t leaderLow) override { eliteRefused.push_back(leaderLow); }
+    void EliteRefusalLocked(std::uint32_t low) override { eliteLocked.push_back(low); }
 
     std::size_t CountLines(char const* needle) const
     {
@@ -874,6 +876,32 @@ void TestEliteFormFloor()
         two(w2, 1, 3);
         Run(e2, w2, rc, io2, 1000);
         Require(io2.joins.size() == 1 && io2.joins[0].questId == 300, "cohort split: two odd bots form");
+    }
+    // (d) OB-10 Q2: with the wish skip on, a refused bucket locks all its bots on the quest (own store, no attempt), the view
+    // lists the pairs, so the bot side (ReadWish) wishes its next waiting quest (400 here), which forms. Wish skip off: no lock.
+    for (bool const skip : { false, true })
+    {
+        Rules rl = r;
+        rl.eliteFormOk = &FloorNeedsThree;
+        rl.wishSkipBlocked = skip;
+        Engine e;
+        World w;
+        FakeIo io;
+        two(w, 1, 2);
+        Run(e, w, rl, io, 1000);
+        Require(io.joins.empty() && io.eliteRefused.size() == 1, "Q2: the bucket is refused");
+        Require(io.eliteLocked.size() == (skip ? 2u : 0u), "Q2: both bots locked only with the wish skip on");
+        Require(e.View().BlockedForBot(1, 300) == skip && e.View().BlockedForBot(2, 300) == skip, "Q2: the view lists the pairs");
+        Require(e.QuestAttempts(1, 300) == 0 && e.QuestAttempts(2, 300) == 0, "Q2: no attempt charged");
+        if (!skip)
+            continue;
+        // The bot side skips the listed 300 and wishes its next waiting quest.
+        SetWish(w, 1, 2000, 400, 0.0f, 0.0f);
+        SetWish(w, 2, 2000, 400, 100.0f, 0.0f);
+        Refresh(w, 2000);
+        Run(e, w, rl, io, 2000);
+        Require(io.joins.size() == 1 && io.joins[0].questId == 400, "Q2: the next waiting quest forms");
+        Require(e.QuestAttempts(1, 300) == 0 && e.QuestAttempts(2, 300) == 0, "Q2: still no attempt on the refused quest");
     }
 }
 

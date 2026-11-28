@@ -959,7 +959,8 @@ void WorldThreadManager::ScanBots(std::map<std::uint32_t, Player*> const& bots, 
             if (!Waits(f))
                 continue;
             // WS30-ELITE-QUEST-01 E3 (QuestElite.Defer, default 0): a scope quest above the bot's wish floor is no S7 candidate
-            // (wish_skipped). Key 0: one config read.
+            // (wish_skipped). Key 0: one config read. Before Seen on purpose (OB-10 T1): a deferred quest gets no queue age and
+            // ForgetStale may drop its entry, so age and attempts start over once the bot reaches the floor (deferred, not given up).
             if (sPlayerbotAIConfig.questEliteDefer && ai->EliteWishSkipped(questId))
                 continue;
             Queue().Seen(guid, questId, now);

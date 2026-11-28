@@ -425,6 +425,8 @@ public:
     // WS30-ELITE-QUEST-01 E4: a QUEST bucket the form floor refused, once per bucket and clock minute (form_refused; the leader's
     // cohort). Default: nothing (fakes that do not count).
     virtual void EliteFormRefused(std::uint32_t /*leaderLow*/) {}
+    // WS30-ELITE-QUEST-01 E4 refusal lock (OB-10 Q2): one (bot, quest) pair locked after a refused bucket (refusal_locked).
+    virtual void EliteRefusalLocked(std::uint32_t /*low*/) {}
 };
 
 using StatusTable = std::unordered_map<std::uint32_t, manager_inbox::StatusSnapshot>;
@@ -1101,6 +1103,9 @@ public:
             hold_.maxAttempts = r.maxAttempts;
             hold_.exhaustSeconds = r.deadQuestHours * 3600u;
         }
+        // WS30-ELITE-QUEST-01 E4 refusal lock (OB-10 Q2): only while the floor and the wish skip are both on.
+        if (!r.eliteFormOk || !r.wishSkipBlocked)
+            eliteLock_.clear();
         // T33-1: the lever's inputs of this pass (the manager clock, the leg = RendezvousMinutes); after an off gap the open
         // meetings get a fresh deadline (2.5) - no deadline or end rule runs in a resumed pass anyway.
         gatherNow_ = in.gather;
@@ -2539,6 +2544,10 @@ private:
                 // twow-repo#627 GRP2030 wish skip (OB-00 28.11. R1): wish_blocked, with the key on or off (diagnosis).
                 if (blocked)
                     ++minute_.wishBlocked;
+                // WS30-ELITE-QUEST-01 E4 refusal lock (OB-10 Q2): a locked (bot, quest) pair is no QUEST candidate either; not in
+                // QuestBlocked, so wish_blocked stays GRP2030's own count (refusal_locked counts at the lock).
+                if (!blocked && EliteLocked(low, w->wish.questId))
+                    blocked = true;
             }
             CandidateFacts const c = Candidate(entry.second, FindEdge(in.edges, low), w, io.SupervisorApplies(low), blocked, now_, staleMs_);
             minute_.staleSnap += c.stale ? 1 : 0;
@@ -2570,6 +2579,8 @@ private:
             questQueue_.ForgetStale(nowSec_, 600, hold_);
             for (auto it = questCooldown_.begin(); it != questCooldown_.end();)
                 it = it->second <= nowSec_ ? questCooldown_.erase(it) : std::next(it);
+            for (auto it = eliteLock_.begin(); it != eliteLock_.end();)   // WS30-ELITE-QUEST-01 E4 refusal lock
+                it = it->second <= nowSec_ ? eliteLock_.erase(it) : std::next(it);
         }
         if (Inflight() >= kMaxManagerOpsInFlight)
             return;
@@ -2694,7 +2705,18 @@ private:
                 if (pick > 0 && EliteRefusedFirstThisMinute(bucket.first))
                     io.EliteFormRefused(formed.front().front().guid);
                 if (pick == formed.size())
+                {
+                    // OB-10 Q2 (28.11.): with the wish skip on, every candidate of the refused bucket is locked on the quest for
+                    // the retry cooldown in its own store (no attempt, no GRP2030 exhaust hold); the view lists the pair, so the
+                    // bot's wish moves on to its next waiting quest. WishSkipBlocked 0: no lock (the wish stays, a named limit).
+                    if (hold_.keepBlocked)
+                        for (quest_groups::Candidate const& c : bucket.second)
+                        {
+                            eliteLock_[quest_groups::BlockKey(c.guid, questId)] = nowSec_ + retryCooldownSec_;
+                            io.EliteRefusalLocked(c.guid);
+                        }
                     continue;
+                }
             }
             std::vector<quest_groups::Candidate> const& members = formed[pick];
             Cand const& leader = *byLow[members.front().guid];
@@ -2717,6 +2739,15 @@ private:
         for (quest_groups::Candidate const& m : members)
             minLevel = std::min(minLevel, m.level);
         return r.eliteFormOk(questId, members.front().guid, std::uint32_t(members.size()), minLevel);
+    }
+
+    // QuestElite.Defer E4 refusal lock (OB-10 Q2): the pair is locked until a time ahead of now.
+    bool EliteLocked(std::uint32_t low, std::uint32_t questId) const
+    {
+        if (eliteLock_.empty())
+            return false;
+        auto const it = eliteLock_.find(quest_groups::BlockKey(low, questId));
+        return it != eliteLock_.end() && it->second > nowSec_;
     }
 
     // QuestElite.Defer E4: true for the first refusal of a bucket in the clock minute (the set is cleared each minute).
@@ -3033,6 +3064,9 @@ private:
         for (auto const& entry : questCooldown_)
             if (entry.second > nowSec_)
                 out.push_back(entry.first);
+        for (auto const& entry : eliteLock_)   // WS30-ELITE-QUEST-01 E4 refusal lock (OB-10 Q2)
+            if (entry.second > nowSec_)
+                out.push_back(entry.first);
         quest_groups::SortBlockKeys(out);
     }
 
@@ -3179,6 +3213,8 @@ private:
     // WS30-ELITE-QUEST-01 E4: the QUEST buckets refused in the clock minute eliteRefusedMinute_ (empty with the key 0).
     std::unordered_map<std::uint64_t, bool> eliteRefused_;
     std::uint32_t eliteRefusedMinute_ = 0;
+    // OB-10 Q2: (bot, quest) BlockKey -> locked until (seconds clock); only with the floor and the wish skip on, else empty.
+    std::unordered_map<std::uint64_t, std::uint32_t> eliteLock_;
     std::unordered_map<std::uint32_t, std::uint32_t> cores_;
     std::unordered_map<std::uint32_t, std::uint32_t> reporters_;
     ManagedView view_;
