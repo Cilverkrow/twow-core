@@ -262,6 +262,24 @@ void TestDeathCost()
     in[0].levelAbove = 20;
     Scored out[1];
     Require(Rank(in, 1, w, out, 1, &p) == 1 && out[0].value > 0.0f, "a risky candidate keeps a value");
+
+    // OB-60 F1: with W2 on in both rankings, only W3 separates them (the dc_diff comparison of the plan).
+    ValueParams full;
+    full.valueModel = true;
+    full.finishSec = 60.0f;
+    full.deathCost = true;
+    full.deathCostSec = 300.0f;
+    full.riskPerLevel = 0.2f;
+    full.riskMax = 0.9f;
+    ValueParams noDeath = full;
+    noDeath.deathCost = false;
+    Candidate a = Make(Kind::QuestObjective, 10, 600.0f, 30.0f, 120.0f);   // near, 4 levels above
+    a.levelAbove = 4;
+    Candidate b = Make(Kind::QuestObjective, 11, 600.0f, 90.0f, 120.0f);   // farther, equal level
+    Candidate pair[2] = {a, b};
+    Scored withDeath[1], without[1];
+    Require(Rank(pair, 2, w, without, 1, &noDeath) == 1 && without[0].c->questId == 10, "W2 only: the near objective wins");
+    Require(Rank(pair, 2, w, withDeath, 1, &full) == 1 && withDeath[0].c->questId == 11, "W2 + W3: the safe objective wins");
 }
 }
 

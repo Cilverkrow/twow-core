@@ -762,9 +762,10 @@ struct PlanMinCounts
     std::uint32_t feedUs = 0;
     std::uint32_t feedUsMax = 0;
     // W2 / W3 (twow-repo#726; Planner.ValueModel / Planner.DeathCost, default 0): printed only when one of the two keys is not 0
-    // (FormatPlanMin vm). vm_plans = plans that ranked the model; vm_diff = model top != old top (before the hysteresis); vm_to_*
-    // = the kind of the model top when it differs; dc_cand = candidates with a death risk > 0; dc_top_risk_milli = the sum of
-    // the model top's risk x 1000.
+    // (AppendPlanMinModel). vm_plans = plans that ranked the model; vm_diff = top(W2 only) != top(old rule) (before the
+    // hysteresis); vm_to_* = the kind of the W2 top when it differs; dc_cand = eligible candidates with a death risk > 0;
+    // dc_top_risk_milli = the sum of the full model top's risk x 1000; dc_diff = top(full model) != top(full model without W3)
+    // (OB-60 review 6a29c353 F1: the W3 mechanism, separate from W2).
     std::uint32_t vmPlans = 0;
     std::uint32_t vmDiff = 0;
     std::uint32_t vmToObj = 0;
@@ -773,6 +774,7 @@ struct PlanMinCounts
     std::uint32_t vmToGrind = 0;
     std::uint32_t dcCand = 0;
     std::uint32_t dcTopRiskMilli = 0;
+    std::uint32_t dcDiff = 0;
 };
 
 // The [PlanMin] buffer of the minute emitter: every field at 4294967295 with the P-3a and the W2 / W3 fields fits (the unit
@@ -872,6 +874,7 @@ inline void Add(PlanMinCounts& into, PlanMinCounts const& c)
     into.vmToGrind += c.vmToGrind;
     into.dcCand += c.dcCand;
     into.dcTopRiskMilli += c.dcTopRiskMilli;
+    into.dcDiff += c.dcDiff;
 }
 
 // p3 (AiPlayerbot.Planner = 2, the key value only, never the cohort; section 7.5): the P-3a fields after the P-2b ones. Without
@@ -924,8 +927,8 @@ inline std::size_t AppendPlanMinModel(char* buf, std::size_t n, std::size_t len,
     if (!buf || n == 0 || len + 1 >= n)
         return len;
     int const t = std::snprintf(buf + len, n - len, " vm_plans=%u vm_diff=%u vm_to_obj=%u vm_to_pick=%u vm_to_turnin=%u "
-        "vm_to_grind=%u dc_cand=%u dc_top_risk_milli=%u",
-        c.vmPlans, c.vmDiff, c.vmToObj, c.vmToPick, c.vmToTurnIn, c.vmToGrind, c.dcCand, c.dcTopRiskMilli);
+        "vm_to_grind=%u dc_cand=%u dc_top_risk_milli=%u dc_diff=%u",
+        c.vmPlans, c.vmDiff, c.vmToObj, c.vmToPick, c.vmToTurnIn, c.vmToGrind, c.dcCand, c.dcTopRiskMilli, c.dcDiff);
     if (t < 0)
         return len;
     len += std::size_t(t);

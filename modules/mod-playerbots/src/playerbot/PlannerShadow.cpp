@@ -1319,8 +1319,6 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
     modelApply.deathCost = dcMode == ModelMode::Apply;
     bool const anyApply = modelApply.valueModel || modelApply.deathCost;
     ValueParams const* const decideParams = anyApply ? &modelApply : nullptr;
-    // the other ranking of the comparison: the old rule when a part decides, else the full model (shadow only)
-    ValueParams const* const otherParams = anyApply ? nullptr : &modelFull;
     ai::TravelTarget const* const liveTarget = dcMode != ModelMode::Off ? target : nullptr;   // the bot's own (PS LiveTarget above)
     float const speed = cur.runSpeed > 0.5f ? cur.runSpeed : 7.0f;
     float const routeFactor = sPlayerbotAIConfig.plannerRouteFactor;
@@ -1721,36 +1719,48 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
                 inc.value = ranked[i].value;
     }
 
-    // W2 / W3 (twow-repo#726): the comparison of the model with the old rule, on the final pool (after the danger query), before
-    // MaxHold and the hysteresis. The deciding ranking is `ranked`; the other one is ranked once more here. Off: nothing runs.
+    // W2 / W3 (twow-repo#726; OB-60 review 6a29c353 F1): the mechanism comparisons on the final pool (after the danger query),
+    // before MaxHold and the hysteresis, each part against the rule without it, whether the part applies or is only shadow:
+    //   vm_diff = top(W2 only) != top(old rule)            (W2 on)
+    //   dc_diff = top(W2 if on + W3) != top(W2 if on, no W3) (W3 on)
+    // Each top is ranked once more here (k = 1); the deciding ranking `ranked` is not touched. Off: nothing runs.
     if (modelOn && !pool.empty())
     {
         ++c.vmPlans;
-        Scored other[1];
-        std::size_t const nOther = Rank(pool.data(), pool.size(), w, other, 1, otherParams);
-        Scored const* const modelTop = anyApply ? (nRanked ? &ranked[0] : nullptr) : (nOther ? &other[0] : nullptr);
-        Scored const* const oldTop = anyApply ? (nOther ? &other[0] : nullptr) : (nRanked ? &ranked[0] : nullptr);
-        auto const keyOf = [](Scored const* s) -> std::uint32_t
-        { return s && s->c ? TargetKey(std::uint8_t(s->c->kind), s->c->questId, s->c->destId) : 0u; };
-        if (modelTop && keyOf(modelTop) != keyOf(oldTop))
+        auto const keyOf = [](Scored const& s) -> std::uint32_t
+        { return s.c ? TargetKey(std::uint8_t(s.c->kind), s.c->questId, s.c->destId) : 0u; };
+        ValueParams noDeath = modelFull;   // the full model without W3 (= W2 only, or the old rule when W2 is off)
+        noDeath.deathCost = false;
+        Scored topNoDeath[1];
+        std::size_t const nNoDeath = Rank(pool.data(), pool.size(), w, topNoDeath, 1, noDeath.valueModel ? &noDeath : nullptr);
+        if (modelFull.valueModel)
         {
-            ++c.vmDiff;
-            switch (modelTop->c->kind)
+            Scored topOld[1];
+            std::size_t const nOld = Rank(pool.data(), pool.size(), w, topOld, 1);
+            if (nNoDeath && (!nOld || keyOf(topNoDeath[0]) != keyOf(topOld[0])))
             {
-                case Kind::QuestObjective: ++c.vmToObj; break;
-                case Kind::QuestPickup: ++c.vmToPick; break;
-                case Kind::QuestTurnIn: ++c.vmToTurnIn; break;
-                case Kind::Grind: ++c.vmToGrind; break;
-                default: break;
+                ++c.vmDiff;
+                switch (topNoDeath[0].c->kind)
+                {
+                    case Kind::QuestObjective: ++c.vmToObj; break;
+                    case Kind::QuestPickup: ++c.vmToPick; break;
+                    case Kind::QuestTurnIn: ++c.vmToTurnIn; break;
+                    case Kind::Grind: ++c.vmToGrind; break;
+                    default: break;
+                }
             }
         }
         if (modelFull.deathCost)
         {
+            Scored topFull[1];
+            std::size_t const nFull = Rank(pool.data(), pool.size(), w, topFull, 1, &modelFull);
+            if (nFull && (!nNoDeath || keyOf(topFull[0]) != keyOf(topNoDeath[0])))
+                ++c.dcDiff;
             for (Candidate const& cand : pool)
-                if (DeathRisk(cand, modelFull) > 0.0f)
+                if (!cand.blockedReason && DeathRisk(cand, modelFull) > 0.0f)   // OB-60 M2: eligible candidates only
                     ++c.dcCand;
-            if (modelTop)
-                c.dcTopRiskMilli += std::uint32_t(DeathRisk(*modelTop->c, modelFull) * 1000.0f + 0.5f);
+            if (nFull)
+                c.dcTopRiskMilli += std::uint32_t(DeathRisk(*topFull[0].c, modelFull) * 1000.0f + 0.5f);
         }
     }
 
