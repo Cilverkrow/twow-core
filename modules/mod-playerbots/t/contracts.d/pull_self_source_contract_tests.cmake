@@ -160,6 +160,13 @@ function(check policy ai_cpp config_h config_cpp dist mgr_cpp choose_cpp pull_cp
   before("${mgr_cpp}" "    ReportPullSelf();" "    ReportCampBlock();" "report before CampBlock")
   need("${mgr_cpp}" "        if (!any)\n            continue;\n        sLog.outBasic(\"[PullSelf] mode=%u" "NODATA = no line")
 
+  # 9. [RotPull] near= (CLI-ROT; OB-10: CastTrace 0 computes nothing): the only scan in AttackAnythingAction sits in the trace block.
+  count("${choose_cpp}" "PullSelfNeighbours(" 1 "one scan in ChooseTargetActions")
+  between("${choose_cpp}" "if (sPlayerbotAIConfig.rotationCastTrace && ai::rot_cast_rt::TakePullBudget(uint32(time(nullptr))))" "if (ai->HasStrategy(\"pull\", BotState::BOT_STATE_COMBAT))" trace)
+  need("${trace}" "uint32 const near = ai->PullSelfNeighbours(grindTarget, &nearest);" "the scan inside the CastTrace + budget block")
+  need("${trace}" "ai::pull_self::FormatNear(" "the suffix inside the block")
+  ban("${trace}" "grindPullToSelf)" "the diagnostic gated on the behaviour switch")
+
   set(${out_var} "${errors}" PARENT_SCOPE)
 endfunction()
 
@@ -204,5 +211,7 @@ probe("episode while off" ai_cpp "    if (!ai::pull_self::Computes(sPlayerbotAIC
 probe("dropped uncounted" ai_cpp "            (dead ? d.droppedDead : d.droppedNoEngage).fetch_add(1, std::memory_order_relaxed);\n" "")
 probe("stale death snapshot" ai_cpp "    else if (ai::death_adds::Fresh(deathAdds, nowMs) && deathAdds.attackers" "    else if (deathAdds.taken && deathAdds.attackers")
 probe("report order" mgr_cpp "    ReportSafePull();" "    ReportSafePullX();")
+probe("scan outside the trace" choose_cpp "            ai->OpenPullSelfEpisode();\n" "            ai->OpenPullSelfEpisode();\n            ai->PullSelfNeighbours(grindTarget);\n")
+probe("trace gated on the switch" choose_cpp "                    uint32 const near = ai->PullSelfNeighbours(grindTarget, &nearest);" "                    uint32 const near = sPlayerbotAIConfig.grindPullToSelf) ? ai->PullSelfNeighbours(grindTarget, &nearest) : 0;")
 
 message(STATUS "pull_self source contract passed (${probes} negative probes)")

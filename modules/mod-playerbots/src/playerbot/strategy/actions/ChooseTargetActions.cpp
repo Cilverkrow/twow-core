@@ -12,6 +12,7 @@
 #include "playerbot/RetargetEmptyPolicy.h"
 #include "playerbot/strategy/values/PossibleAttackTargetsValue.h"
 #include "playerbot/RotCastPolicy.h"
+#include "playerbot/PullSelfPolicy.h"   // twow-repo#726 PULL-SELF: [RotPull] near= suffix
 #include "playerbot/RotCastTrace.h"
 #include "playerbot/GrindPickPolicy.h"
 #include "playerbot/QuestGrindModePolicy.h"
@@ -246,9 +247,19 @@ bool ai::AttackAnythingAction::Execute(Event& event)
                 {
                     uint32 const guid = bot->GetGUIDLow();
                     int const mana = bot->GetMaxPower(POWER_MANA) ? int(bot->GetPowerPercent(POWER_MANA)) : -1;
-                    sLog.outBasic("%s", ai::rot_cast::FormatPullLine(guid, bot->GetName(), bot->getClass(), bot->GetLevel(),
+                    // twow-repo#726 PULL-SELF / CLI-ROT 28.11.2026: the isolation number of the target (PlayerbotAI::PullSelfNeighbours,
+                    // also with Grind.PullToSelf = 0; diagnostic only, behaviour unchanged): near= idle hostiles within near_r yd,
+                    // nearest= yd of the closest one, near_us= this call's scan time (0 = from the 1 s cache).
+                    uint32 const scannedAt = ai->pullSelfScan.atMs;
+                    uint64 const scannedTarget = ai->pullSelfScan.target;
+                    float nearest = -1.0f;
+                    uint32 const near = ai->PullSelfNeighbours(grindTarget, &nearest);
+                    bool const fresh = ai->pullSelfScan.atMs != scannedAt || ai->pullSelfScan.target != scannedTarget;
+                    sLog.outBasic("%s%s", ai::rot_cast::FormatPullLine(guid, bot->GetName(), bot->getClass(), bot->GetLevel(),
                         ai::cohort::Letter(guid), grindTarget->GetEntry(), grindTarget->GetLevel(), uint32(bot->GetHealthPercent()),
-                        mana, uint32(bot->getAttackers().size()), bot->GetDistance(grindTarget)).c_str());
+                        mana, uint32(bot->getAttackers().size()), bot->GetDistance(grindTarget)).c_str(),
+                        ai::pull_self::FormatNear(grindTarget->IsCreature(), near, sPlayerbotAIConfig.grindPullToSelfRadius, nearest,
+                            fresh ? ai->pullSelfScan.micros : 0u).c_str());
                 }
 
                 if (ai->HasStrategy("pull", BotState::BOT_STATE_COMBAT))
