@@ -22,6 +22,7 @@
 #include "playerbot/CorpseRunFirstPolicy.h"   // twow-repo#575 A3 step 4 S4-1: own deaths for Revive.CorpseRunFirst
 #include "playerbot/DeathAddsPolicy.h"
 #include "playerbot/SafePullPolicy.h"   // twow-repo#656 (Grind.SafePull): the last pick, read at the death
+#include "playerbot/PullSelfPolicy.h"   // twow-repo#726 PULL-SELF (Grind.PullToSelf): episode, step back, neighbour scan
 #include "playerbot/CastWaitPolicy.h"
 #include "playerbot/TeleportCastPolicy.h"
 #include "playerbot/BotSavePolicy.h"
@@ -1079,6 +1080,20 @@ public:
     // twow-repo#656 (AiPlayerbot.Grind.SafePull): the last stage-2 pick of the risk rule (applied or shadow), written by the grind
     // value and read at the death for the [SafePull] death line. This bot's own AI tick only.
     ai::safe_pull::LastPick safePullLast;
+    // twow-repo#726 PULL-SELF (AiPlayerbot.Grind.PullToSelf, default 0; PullSelfPolicy.h): the open grind pull episode (adds per
+    // pull), the pending step back after a Charge, and the last neighbour count (one scan per target and second). This bot's own
+    // AI tick only; nothing is read or written while the switch computes for nobody.
+    ai::pull_self::Episode pullSelfEpisode;
+    struct PullSelfStep { uint64 target = 0; uint32 atMs = 0; bool pending = false; } pullSelfStep;
+    struct PullSelfScan { uint64 target = 0; uint32 atMs = 0; uint32 neighbours = 0; float nearest = -1.0f; uint32 micros = 0; } pullSelfScan;
+    uint64 pullSelfChargeSeen = 0;   // C1: the last target whose Charge decision was counted (one count per target)
+    void OpenPullSelfEpisode(bool dungeon = false);
+    void UpdatePullSelfEpisode();
+    // Idle hostile creatures (not pets, not in combat, alive, same Map object) within Grind.PullToSelf.Radius yd of the target, from
+    // the bot's own "possible targets" list, capped at pull_self::CountCap; cached for 1 s per target. nearest (optional): the 2D
+    // distance of the closest such creature to the target at any distance in the list, -1 without one (CLI-ROT [RotPull] near=).
+    // Works with the switch off too (the [RotPull] diagnostic); the [PullSelf] scan counters only count while it computes.
+    uint32 PullSelfNeighbours(Unit* target, float* nearest = nullptr);
     // Lever 2 shadow (CLI-ROT 22.11.2026, OB-10 d947fa34 note 3): the last destination choice judged by CampBlock and the last grind
     // pick judged by the GrindAvoid lever (seconds, 0 = none; camp kind 0 free, 1 skip = a veto destination, 2 quest = a quest
     // destination only held back; grind would = the pick was lever-avoided), written by the choice / grind value and read at the

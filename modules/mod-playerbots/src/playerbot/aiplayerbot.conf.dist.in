@@ -873,6 +873,33 @@ AiPlayerbot.Grind.SafePull = 0
 AiPlayerbot.Grind.SafePull.ReadyHp = 80
 AiPlayerbot.Grind.SafePull.ReadyMana = 50
 
+# twow-repo#726 PULL-SELF (owner decision 27.11.2026 via OB-00: bots pull mobs to themselves and do not run into packs; a warrior
+# charges only an isolated mob and then steps back; dungeons go pack by pack). Three parts, one switch:
+# C1 a warrior's Charge on a creature only when no other idle hostile creature (alive, not in combat, not a pet) stands within
+# Radius yd of the target (the bot keeps its target and walks in instead - see the design note, C3 open); C2 after a Charge that was
+# cast, one step of StepBack yd straight away from the target (0.4-3 s after the cast; none without a reachable point in line of
+# sight); C4 (SHADOW ONLY in every mode, no route check yet) counts how often the tank's own dungeon pull pick ("should pull") would
+# change if it took the candidate with the fewest such neighbours, then the nearest, among the creatures at most 15 yd farther than
+# the nearest one - the pick itself stays the nearest. The neighbours come from the bot's own "possible targets" list (no new grid
+# search), at most 8 counted, one scan per target and second. Outdoor target choice stays with Grind.SafePull. Bots with a real player
+# master and battlegrounds are not touched; players are never scanned.
+# "[PullSelf] mode= cohort= charge_checks= charge_blocked= charge_would_block= charge_checks_combat= charge_not_isolated_combat=
+# charges= step_backs= step_fails= dungeon_picks= dungeon_would= pulls= adds= pulls_with_adds= late_adds= pull_deaths= dropped_dead=
+# dropped_noengage= scans= us= war_pulls= war_adds= war_pulls_with_adds= war_pull_deaths= lines_dropped=" once a minute per cohort
+# with activity (increments): charge_checks = Charge decisions (Charge useful by reach on a creature, once per target, in both arms;
+# _combat = those taken while the bot was already in combat); adds = the most attackers of a pull episode (grind pull or a tank's
+# dungeon pull; first combat after the pull to combat end, death or 120 s) - 1, summed; dropped_dead / dropped_noengage = pulls that
+# never became a fight (death before the first combat sample / no combat within 30 s); late_adds = episodes whose maximum rose more
+# than 5 s after the fight began; war_ = the same for warriors only. And one
+# "[PullSelf] pull bot= cohort= class= level= dungeon= applied= max_attackers= adds= late= died= charged= blocked= ms=" per episode
+# (at most 300 a minute machine-wide; the rest in lines_dropped). Mode (cohort parity, as Grind.SafePull): 0 = as before (default),
+# 1 = every bot, 2 = only cohort B (odd low guid), 3 = only cohort A (even low guid) - in 2 and 3 the other cohort computes the same
+# in shadow - 4 = shadow only (every bot computes and is counted, nobody's behaviour changes). Any other value acts like 0.
+# Radius: 6-10 yd (clamped). StepBack: 0-5 yd (clamped; 0 = no step).
+AiPlayerbot.Grind.PullToSelf = 0
+AiPlayerbot.Grind.PullToSelf.Radius = 8
+AiPlayerbot.Grind.PullToSelf.StepBack = 3
+
 # Redirect all bot subsystem log output to a dedicated file so the main
 # server.log stays clean. Path is relative to the server's LogsDir setting.
 #

@@ -2833,6 +2833,22 @@ add_test(NAME grind_safe_pull_source_contract
     "-DPB_SOURCE_DIR=${PB_MODULE_DIR}/src/playerbot"
     -P "${PB_MODULE_DIR}/t/grind_safe_pull_source_contract_tests.cmake")
 
+# twow-repo#726 PULL-SELF (AiPlayerbot.Grind.PullToSelf, default 0; 2 cohort B, 3 cohort A, 4 = shadow only; owner 27.11.2026 via
+# OB-00): a warrior's Charge only on an isolated creature, one step back after it, the dungeon pack order counted in shadow, adds per
+# pull; plus the CLI-ROT [RotPull] near= suffix behind Rotation.CastTrace. Source contract in t/contracts.d.
+add_executable(pull_self_policy_tests
+  "${PB_MODULE_DIR}/t/pull_self_policy_tests.cpp")
+
+target_include_directories(pull_self_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(pull_self_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME pull_self_policy
+  COMMAND pull_self_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
 # twow-repo#563 X5 (AiPlayerbot.ThreadSafeTeleportAck, default 1 since 06.11.2026; CLI-ROT 02.11.2026): a master's bot holder no longer acks the
 # near teleport of a bot in world on another thread - the bot's own UpdateAI does (crash 02.11.2026, MotionMaster::DirectClean);
 # contract in t/contracts.d.

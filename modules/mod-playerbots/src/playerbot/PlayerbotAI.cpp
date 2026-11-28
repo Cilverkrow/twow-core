@@ -4479,6 +4479,11 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
     SC_PHASE("UpdateAIInternal.masterOutgoingPackets", bot ? bot->GetName() : "(null)");
     masterOutgoingPacketHandlers.Handle(helper);
 
+    // twow-repo#726 PULL-SELF (AiPlayerbot.Grind.PullToSelf, default 0): the open grind pull episode samples the attacker count
+    // (at most once a second); nothing is open while the switch computes for nobody.
+    if (pullSelfEpisode.open)
+        UpdatePullSelfEpisode();
+
     UpdateDeathAddsSnapshot();
 
     SC_PHASE("UpdateAIInternal.DoNextAction", bot ? bot->GetName() : "(null)");
@@ -11882,6 +11887,151 @@ void PlayerbotAI::UpdateDeathAddsSnapshot()
     for (Unit* unit : attackers)
         if (unit && unit->IsCreature() && !deathAdds.Add(unit->GetObjectGuid().GetRawValue()))
             break;
+}
+
+// twow-repo#726 PULL-SELF (AiPlayerbot.Grind.PullToSelf; PullSelfPolicy.h): a pull opens one episode, in both cohorts while
+// the switch computes (shadow = the comparison arm). Called by AttackAnythingAction after the attack started, and by the tank's pull
+// request in a dungeon (dungeon = true, C4). Battlegrounds are not measured.
+void PlayerbotAI::OpenPullSelfEpisode(bool dungeon)
+{
+    if (!ai::pull_self::Computes(sPlayerbotAIConfig.grindPullToSelf) || HasRealPlayerMaster() || bot->InBattleGround())
+        return;
+    if (pullSelfEpisode.open)
+        UpdatePullSelfEpisode();   // a new pull while the old one is open: the old one is closed by the sample below if over
+    if (pullSelfEpisode.open)
+        return;                    // still the same fight: a chained pull belongs to the open episode
+    uint32 const nowMs = WorldTimer::getMSTime();
+    pullSelfEpisode = ai::pull_self::Episode();
+    pullSelfEpisode.open = true;
+    pullSelfEpisode.applied = ai::pull_self::Applies(sPlayerbotAIConfig.grindPullToSelf, bot->GetGUIDLow());
+    pullSelfEpisode.dungeon = dungeon;
+    pullSelfEpisode.startMs = nowMs;
+    pullSelfEpisode.lastSampleMs = nowMs;
+    pullSelfEpisode.maxAttackers = uint32(bot->getAttackers().size());
+}
+
+void PlayerbotAI::UpdatePullSelfEpisode()
+{
+    using namespace ai::pull_self;
+    uint32 const nowMs = WorldTimer::getMSTime();
+    uint32 const age = WorldTimer::getMSTimeDiff(pullSelfEpisode.startMs, nowMs);
+    bool const dead = !bot->IsAlive();
+    bool const inCombat = bot->IsInCombat();
+    if (!pullSelfEpisode.engaged)
+    {
+        // The walk / charge to the target: not yet a fight. Not an adds episode when no combat follows - but counted as dropped
+        // (OB-10 V2, 28.11.2026: a death on the approach is the #653 class; the death guard itself comes from deaths.csv per alive hour).
+        if (dead || age >= EngageMaxMs)
+        {
+            Counters& d = counters[ai::cohort::InB(bot->GetGUIDLow()) ? 1 : 0];
+            (dead ? d.droppedDead : d.droppedNoEngage).fetch_add(1, std::memory_order_relaxed);
+            pullSelfEpisode = Episode();
+            return;
+        }
+        if (!inCombat)
+            return;
+        pullSelfEpisode.engaged = true;
+        pullSelfEpisode.engagedMs = nowMs;
+        pullSelfEpisode.lastSampleMs = nowMs;
+    }
+    // The episode ends at the combat end, at the bot's death, or after EpisodeMaxMs from the pull.
+    bool const over = dead || age >= EpisodeMaxMs || !inCombat;
+    if (!over && pullSelfEpisode.maxAttackers && WorldTimer::getMSTimeDiff(pullSelfEpisode.lastSampleMs, nowMs) < SampleMs)
+        return;
+    pullSelfEpisode.lastSampleMs = nowMs;
+    if (!dead)
+    {
+        uint32 const n = uint32(bot->getAttackers().size());
+        if (n > pullSelfEpisode.maxAttackers)
+        {
+            // late = the maximum rose more than LateMs after the fight began (#653: the late joiner, median +12 s)
+            if (pullSelfEpisode.maxAttackers && n > 1 && WorldTimer::getMSTimeDiff(pullSelfEpisode.engagedMs, nowMs) > LateMs)
+                pullSelfEpisode.late = true;
+            pullSelfEpisode.maxAttackers = n;
+        }
+    }
+    else if (ai::death_adds::Fresh(deathAdds, nowMs) && deathAdds.attackers > pullSelfEpisode.maxAttackers)
+        pullSelfEpisode.maxAttackers = deathAdds.attackers;   // the attacker set before OnDeath (DeathAddsPolicy.h)
+    if (!over)
+        return;
+    Counters& c = counters[ai::cohort::InB(bot->GetGUIDLow()) ? 1 : 0];
+    uint32 const adds = Adds(pullSelfEpisode.maxAttackers);
+    c.pulls.fetch_add(1, std::memory_order_relaxed);
+    c.adds.fetch_add(adds, std::memory_order_relaxed);
+    if (adds)
+        c.pullsWithAdds.fetch_add(1, std::memory_order_relaxed);
+    if (pullSelfEpisode.late)
+        c.lateAdds.fetch_add(1, std::memory_order_relaxed);
+    if (dead)
+        c.pullDeaths.fetch_add(1, std::memory_order_relaxed);
+    if (bot->getClass() == CLASS_WARRIOR)
+    {
+        c.warPulls.fetch_add(1, std::memory_order_relaxed);
+        c.warAdds.fetch_add(adds, std::memory_order_relaxed);
+        if (adds)
+            c.warPullsWithAdds.fetch_add(1, std::memory_order_relaxed);
+        if (dead)
+            c.warPullDeaths.fetch_add(1, std::memory_order_relaxed);
+    }
+    // One line per episode for the guid-cluster and faction x role readout (OB-10 parity rule 2, f372de71); budgeted.
+    if (TakeLineBudget(uint32(time(nullptr))))
+        sLog.outBasic("[PullSelf] pull bot=%u cohort=%c class=%u level=%u dungeon=%u applied=%u max_attackers=%u adds=%u late=%u "
+            "died=%u charged=%u blocked=%u ms=%u", bot->GetGUIDLow(), ai::cohort::Letter(bot->GetGUIDLow()), uint32(bot->getClass()),
+            uint32(bot->GetLevel()), uint32(pullSelfEpisode.dungeon), uint32(pullSelfEpisode.applied), pullSelfEpisode.maxAttackers, adds,
+            uint32(pullSelfEpisode.late), uint32(dead), uint32(pullSelfEpisode.charged), uint32(pullSelfEpisode.blocked), age);
+    else
+        c.linesDropped.fetch_add(1, std::memory_order_relaxed);
+    pullSelfEpisode = Episode();
+}
+
+uint32 PlayerbotAI::PullSelfNeighbours(Unit* target, float* nearest)
+{
+    using namespace ai::pull_self;
+    if (nearest)
+        *nearest = -1.0f;
+    // creature targets only (C1/C4 never ask for a player): no foreign player position is read
+    if (!target || !target->IsCreature() || !target->IsInWorld() || target->FindMap() != bot->FindMap())
+        return 0;
+    uint32 const nowMs = WorldTimer::getMSTime();
+    uint64 const raw = target->GetObjectGuid().GetRawValue();
+    if (pullSelfScan.target == raw && WorldTimer::getMSTimeDiff(pullSelfScan.atMs, nowMs) < SampleMs)
+    {
+        if (nearest)
+            *nearest = pullSelfScan.nearest;
+        return pullSelfScan.neighbours;
+    }
+    auto const t0 = std::chrono::steady_clock::now();
+    float const radius = float(sPlayerbotAIConfig.grindPullToSelfRadius);
+    NeighbourTally tally;   // the whole list is walked (no early stop at the cap), so nearest is exact
+    for (ObjectGuid const& guid : aiObjectContext->GetValue<std::list<ObjectGuid>>("possible targets")->Get())
+    {
+        // the target itself never counts (else nearest = 0.0; CLI-ROT 28.11.2026)
+        if (guid == target->GetObjectGuid())
+            continue;
+        Unit* unit = GetUnit(guid);
+        // creatures only (no player, no pet): HARM-RACE - no foreign player data is read; the same Map object as the bot
+        if (!unit || !unit->IsCreature() || ((Creature*)unit)->IsPet() || !unit->IsInWorld() || unit->FindMap() != bot->FindMap())
+            continue;
+        // idle hostiles only: a creature already fighting is not pulled by the Charge, an attacker of the bot is in the fight anyway
+        if (!unit->IsAlive() || unit->IsInCombat() || !bot->IsHostileTo(unit))
+            continue;
+        tally.Note(sServerFacade.GetDistance2d(unit, target), radius);
+    }
+    uint32 const us = uint32(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count());
+    if (Computes(sPlayerbotAIConfig.grindPullToSelf))   // the minute counters are only taken while the switch computes
+    {
+        Counters& c = counters[ai::cohort::InB(bot->GetGUIDLow()) ? 1 : 0];
+        c.scans.fetch_add(1, std::memory_order_relaxed);
+        c.micros.fetch_add(us, std::memory_order_relaxed);
+    }
+    pullSelfScan.target = raw;
+    pullSelfScan.atMs = nowMs;
+    pullSelfScan.neighbours = tally.count;
+    pullSelfScan.nearest = tally.nearest;
+    pullSelfScan.micros = us;
+    if (nearest)
+        *nearest = tally.nearest;
+    return tally.count;
 }
 
 void PlayerbotAI::RunPendingDialogueCommands()

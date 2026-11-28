@@ -3,6 +3,7 @@
 #include "WarriorTriggers.h"
 #include "WarriorActions.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/PullSelfPolicy.h"   // twow-repo#726 PULL-SELF C2
 
 using namespace ai;
 
@@ -75,4 +76,19 @@ bool DefensiveTacticsBerserkerStanceTrigger::IsActive()
     // protection 'defensive stance' buff trigger (MOVE) undid each other every stance cooldown, and each change
     // dropped the rage above the Tactical Mastery retention.
     return false;
+}
+
+// twow-repo#726 PULL-SELF C2 (AiPlayerbot.Grind.PullToSelf; PullSelfPolicy.h StepDue): due from StepMinMs after the Charge (the bot has
+// landed) until StepMaxMs; older pending steps are dropped (the fight has moved on).
+bool ChargeStepBackTrigger::IsActive()
+{
+    if (!ai->pullSelfStep.pending)
+        return false;
+    uint32 const since = WorldTimer::getMSTimeDiff(ai->pullSelfStep.atMs, WorldTimer::getMSTime());
+    if (since > pull_self::StepMaxMs || !bot->IsAlive())
+    {
+        ai->pullSelfStep.pending = false;
+        return false;
+    }
+    return pull_self::StepDue(since);
 }

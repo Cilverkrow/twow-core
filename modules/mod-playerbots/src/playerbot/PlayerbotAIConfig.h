@@ -434,6 +434,9 @@ public:
     bool threadSafeTeleportAck = true;  // twow-repo#563 X5 (CLI-ROT 02.11.2026, OB-00): a master's holder no longer acks the near teleport of a bot in world on another thread - the bot's own UpdateAI does (TeleportAckThreadPolicy.h); default on since twow-repo#676 crash B (OB-00 06.11.2026), 0 = rollback, anything else on
     uint32 grindSafePullReadyHp = 80;  // twow-repo#656: HP % a bot needs for a pick with risk >= 2 (below: no target, at most 90 s)
     uint32 grindSafePullReadyMana = 50;  // twow-repo#656: the same for mana % (mana users only)
+    uint32 grindPullToSelf = 0;  // twow-repo#726 PULL-SELF (owner 27.11.2026 via OB-00): Charge only on an isolated target + step back, dungeon pull pack by pack (PullSelfPolicy.h); 0 off, 1 all, 2 cohort B, 3 cohort A, 4 shadow only
+    uint32 grindPullToSelfRadius = 8;  // twow-repo#726: the isolation radius around the target, yd (6-10)
+    uint32 grindPullToSelfStepBack = 3;  // twow-repo#726: the step back after a Charge, yd (0-5; 0 = no step)
     // Filename (relative to LogsDir) for the bot subsystem log. When set,
     // all sLog calls from bot .cpp files are redirected there instead of
     // writing to the main server log. Default: "bots.log". Empty = disabled.

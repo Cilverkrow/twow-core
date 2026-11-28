@@ -218,6 +218,10 @@ bool ai::AttackAnythingAction::Execute(Event& event)
         Unit* grindTarget = GetTarget();
         if (grindTarget)
         {
+            // twow-repo#726 PULL-SELF (AiPlayerbot.Grind.PullToSelf, default 0): the grind pull opens the adds-per-pull episode (both
+            // cohorts while the switch computes; off: one config read inside).
+            ai->OpenPullSelfEpisode();
+
             std::string grindName = grindTarget->GetName();
             if (!grindName.empty())
             {
