@@ -848,9 +848,8 @@ void TestEliteFormFloor()
         }
         Require(io.joins.empty(), "E4: a refused pair forms no group");
         Require(io.eliteRefused.size() == 1 && io.eliteRefused[0] != 0, "E4: form_refused once per bucket and minute");
-        t = 26000;   // seconds clock 100025: the next clock minute
-        Refresh(w, t);
-        Run(e, w, rf, io, t);
+        // One pass per second up to the seconds clock 100025 (the next clock minute starts at 100020): no gap for the engine.
+        t = Tick(e, w, rf, io, t, 26000);
         Require(io.eliteRefused.size() == 2 && io.joins.empty(), "E4: counted again in the next minute, still not formed");
         // A third bot in reach: the formation of three passes the floor and forms.
         SetStatus(w, 3, t, 50.0f, 0.0f, 300, -1);
