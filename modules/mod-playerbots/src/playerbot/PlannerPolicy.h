@@ -57,6 +57,28 @@ struct Candidate
     bool zoneChange = false;   // the activity is in another zone than the bot
     std::uint8_t blockedReason = 0;   // != 0: not eligible (route danger, suppressed, QB2 mark, R9 close memory)
     std::uint8_t brainPref = 0;       // 0..255 bot brain preference (with a TTL, section 3 of the design)
+    // W2 / W3 (twow-repo#726, OB-10 planner review 921038f9; Planner.ValueModel / Planner.DeathCost, default 0): filled only
+    // when one of the two keys is not 0; read only by the ValueParams path below. Key 0 never reads them.
+    float remaining = 1.0f;           // W2: share of the quest's counted objectives still missing (0..1; 1 = none counted)
+    std::int16_t levelAbove = 0;      // W3: quest level - bot level (objectives)
+    std::uint8_t destDeaths = 0;      // W3: the bot's own death record at this destination (DestinationDeathPolicy.h)
+};
+
+// W2 / W3 (twow-repo#726; design ws-10/planer-prereg-w2w3w4/DESIGN-PREREG-W2-VALUEMODEL-v0.1.md, -W3-DEATHCOST-v0.1.md): the
+// value model "time until the XP lands" (W2) and death as a cost in seconds (W3). Every number is a parameter the PREREG sets.
+// Rank without ValueParams (nullptr) is the pin-3j ranking, unchanged.
+struct ValueParams
+{
+    bool valueModel = false;          // W2 on for this rank
+    float objectiveWorkSec = 120.0f;  // the work of a full objective
+    float pickupWorkSec = 10.0f;      // talk and accept
+    float finishSec = 0.0f;           // last objective -> reward (route back and hand-in)
+    float minRemaining = 0.1f;        // floor of Candidate::remaining
+    bool deathCost = false;           // W3 on for this rank
+    float deathCostSec = 0.0f;        // the cost of one death
+    float riskPerLevel = 0.0f;        // per quest level above the bot (objectives only)
+    float riskPerDestDeath = 0.0f;    // per recorded death at the destination
+    float riskMax = 0.9f;             // cap (< 1: a cost, never a veto)
 };
 
 struct Weights
@@ -150,9 +172,91 @@ inline float Value(Candidate const& c, Weights const& w)
     return value;
 }
 
+// W2 / W3: the mode of Planner.ValueModel / Planner.DeathCost for one bot. 0 off, 1 all, 2 cohort B (odd low guid), 3 cohort A,
+// 4 shadow (all bots rank both ways, the old rule decides, the difference is counted). Any other value is off (fail closed).
+enum class ModelMode : std::uint8_t
+{
+    Off = 0,
+    Apply = 1,
+    Shadow = 2,
+};
+
+inline ModelMode ModelModeFor(std::uint32_t key, bool cohortB)
+{
+    switch (key)
+    {
+        case 1: return ModelMode::Apply;
+        case 2: return cohortB ? ModelMode::Apply : ModelMode::Off;
+        case 3: return cohortB ? ModelMode::Off : ModelMode::Apply;
+        case 4: return ModelMode::Shadow;
+        default: return ModelMode::Off;
+    }
+}
+
+// W2: the work of a candidate under the value model (time until its quest XP lands).
+inline float ModelWorkSec(Candidate const& c, Weights const& w, ValueParams const& p)
+{
+    if (!p.valueModel)
+        return WorkSec(c, w);
+    float const objective = NonNegative(p.objectiveWorkSec);
+    switch (c.kind)
+    {
+        case Kind::QuestObjective:
+        {
+            float const floor = Clamp01(p.minRemaining);
+            float share = Clamp01(c.remaining);
+            if (share < floor)
+                share = floor;
+            return objective * share + NonNegative(p.finishSec);
+        }
+        case Kind::QuestPickup:
+            return NonNegative(p.pickupWorkSec) + objective + NonNegative(p.finishSec);
+        default:
+            return WorkSec(c, w);
+    }
+}
+
+// W3: the death risk of a candidate (0..riskMax, riskMax at most 0.95). The level term counts for objectives only.
+inline float DeathRisk(Candidate const& c, ValueParams const& p)
+{
+    if (!p.deathCost)
+        return 0.0f;
+    float risk = NonNegative(p.riskPerDestDeath) * float(c.destDeaths);
+    if (c.kind == Kind::QuestObjective && c.levelAbove > 0)
+        risk += NonNegative(p.riskPerLevel) * float(c.levelAbove);
+    float cap = Clamp01(p.riskMax);
+    if (cap > 0.95f)
+        cap = 0.95f;
+    if (!(risk > 0.0f))
+        return 0.0f;
+    return risk < cap ? risk : cap;
+}
+
+// W2 / W3: XpPerMin with the model work and the death cost in the time base.
+inline float XpPerMinModel(Candidate const& c, Weights const& w, ValueParams const& p)
+{
+    float total = NonNegative(c.routeSec) + ModelWorkSec(c, w, p) + NonNegative(c.restSec) +
+        DeathRisk(c, p) * NonNegative(p.deathCostSec);
+    if (total < kMinTotalSec)
+        total = kMinTotalSec;
+    return (NonNegative(c.xp) + NonNegative(c.followUpXp)) * 60.0f / total;
+}
+
+// The same value as Value, on the model rate.
+inline float ValueModel(Candidate const& c, Weights const& w, ValueParams const& p)
+{
+    float const keep = 1.0f - Clamp01(w.dangerPenalty) * Clamp01(c.danger);
+    float value = XpPerMinModel(c, w, p) * keep;
+    if (c.zoneChange)
+        value -= NonNegative(w.switchCost);
+    value += NonNegative(w.brainBonusMax) * float(c.brainPref) / 255.0f;
+    return value;
+}
+
 // Ranks the eligible candidates (blockedReason == 0, value not NaN) by value, highest first, and writes the best k into out. Equal values keep
 // the input order (stable), so the same input always gives the same pick. Returns how many were written.
-inline std::size_t Rank(Candidate const* in, std::size_t n, Weights const& w, Scored* out, std::size_t k)
+// W2 / W3: p == nullptr (the default, and key 0) is the pin-3j rule; p set ranks by ValueModel.
+inline std::size_t Rank(Candidate const* in, std::size_t n, Weights const& w, Scored* out, std::size_t k, ValueParams const* p = nullptr)
 {
     if (!in || !out || k == 0)
         return 0;
@@ -165,8 +269,8 @@ inline std::size_t Rank(Candidate const* in, std::size_t n, Weights const& w, Sc
             continue;
         Scored s;
         s.c = &c;
-        s.xpPerMin = XpPerMin(c, w);
-        s.value = Value(c, w);
+        s.xpPerMin = p ? XpPerMinModel(c, w, *p) : XpPerMin(c, w);
+        s.value = p ? ValueModel(c, w, *p) : Value(c, w);
         if (!(s.value == s.value))
             continue;   // NaN (an infinite input): not eligible
         ++eligible;

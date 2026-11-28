@@ -619,6 +619,9 @@ namespace ai
         // #307: only a target the bot is still travelling to or working at.
         bool IsActiveForDeathAttribution() const;
         bool IsDestinationDeathSuppressed(TravelDestination const* destination) const;
+        // W3 (twow-repo#726, Planner.DeathCost): the bot's recorded deaths at this destination, read only; 0 while it is
+        // suppressed (the legacy choice already rejects it, no double count). Bot thread (the planner tick).
+        uint8 DestinationDeathCount(TravelDestination const* destination) const;
         // Re-deaths at camps (AiPlayerbot.DestinationDeaths.CampBlock, CampBlockPolicy.h): records the death position of a roster
         // bot with enough living attackers; a destination point near one is blocked for this bot for CampBlock.Seconds.
         void OnCampDeath(uint32 attackers);

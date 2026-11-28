@@ -3,6 +3,7 @@
 // calls the planner yet; t/contracts.d/a3s3_supervisor_scaffold_source_contract_tests.cmake pins the pure header.
 
 #include "PlannerPolicy.h"
+#include "CohortPolicy.h"   // W2 / W3: ModelModeFor against the cohort parity rule
 
 #include <cmath>
 #include <cstddef>
@@ -162,6 +163,106 @@ void TestRankKeepsBestAcrossLongLists()
     Require(out[0].value >= out[1].value && out[1].value >= out[2].value, "sorted");
     Require(Near(out[0].value, 660.0f) && Near(out[1].value, 600.0f) && Near(out[2].value, 540.0f), "the three best of twelve");
 }
+
+// W2 / W3 (twow-repo#726): the mode rule, fail closed above 4, and 1..3 equal to the cohort parity rule.
+void TestModelMode()
+{
+    for (std::uint32_t guid = 1; guid <= 4; ++guid)
+    {
+        bool const inB = ai::cohort::InB(guid);
+        for (std::uint32_t key = 0; key <= 3; ++key)
+            Require((ModelModeFor(key, inB) == ModelMode::Apply) == ai::cohort::Applies(key, guid), "modes 0..3 = cohort::Applies");
+        Require(ModelModeFor(4, inB) == ModelMode::Shadow, "mode 4 = shadow for every bot");
+        Require(ModelModeFor(5, inB) == ModelMode::Off && ModelModeFor(0xFFFFFFFFu, inB) == ModelMode::Off, "above 4 = off");
+    }
+}
+
+// W2 / W3: a ValueParams with both parts off ranks exactly as the pin-3j rule (same picks, same values).
+void TestModelOffIsPin3j()
+{
+    Weights w;
+    w.turnInWorkSec = 5.0f;
+    Candidate in[4] = {Make(Kind::QuestPickup, 1, 600.0f, 30.0f, 10.0f), Make(Kind::QuestObjective, 2, 600.0f, 30.0f, 120.0f),
+        Make(Kind::QuestTurnIn, 3, 400.0f, 60.0f, 0.0f), Make(Kind::Grind, 4, 200.0f, 10.0f, 60.0f)};
+    in[1].remaining = 0.2f;
+    in[1].levelAbove = 4;
+    in[0].destDeaths = 1;
+    ValueParams off;
+    Scored a[4], b[4];
+    Require(Rank(in, 4, w, a, 4) == 4 && Rank(in, 4, w, b, 4, &off) == 4, "both rank four");
+    for (int i = 0; i < 4; ++i)
+        Require(a[i].c == b[i].c && Near(a[i].value, b[i].value) && a[i].reason == b[i].reason, "params off = old rule");
+}
+
+// W2: the pickup carries the whole quest ahead; the objective only what is missing, plus the finish.
+void TestValueModel()
+{
+    Weights w;
+    ValueParams p;
+    p.valueModel = true;
+    p.objectiveWorkSec = 120.0f;
+    p.pickupWorkSec = 10.0f;
+    p.finishSec = 60.0f;
+    p.minRemaining = 0.1f;
+    Candidate pick = Make(Kind::QuestPickup, 1, 600.0f, 30.0f, 10.0f);
+    Candidate obj = Make(Kind::QuestObjective, 2, 600.0f, 30.0f, 120.0f);
+    obj.remaining = 0.5f;
+    // pickup: 30 + 10 + 120 + 60 = 220 s; objective: 30 + 60 + 60 = 150 s
+    Require(Near(XpPerMinModel(pick, w, p), 600.0f * 60.0f / 220.0f), "pickup time base = route + pickup + objective + finish");
+    Require(Near(XpPerMinModel(obj, w, p), 600.0f * 60.0f / 150.0f), "objective time base = route + work x remaining + finish");
+    obj.remaining = 0.0f;
+    Require(Near(ModelWorkSec(obj, w, p), 120.0f * 0.1f + 60.0f), "remaining has the MinRemaining floor");
+    obj.remaining = 7.0f;
+    Require(Near(ModelWorkSec(obj, w, p), 120.0f + 60.0f), "remaining above 1 is 1");
+    // the old rule ranks the pickup first (10 s of work), the model the objective
+    obj.remaining = 0.5f;
+    Candidate in[2] = {pick, obj};
+    Scored out[2];
+    Require(Rank(in, 2, w, out, 2) == 2 && out[0].c->kind == Kind::QuestPickup, "old rule: the pickup wins");
+    Require(Rank(in, 2, w, out, 2, &p) == 2 && out[0].c->kind == Kind::QuestObjective, "model: the half-done objective wins");
+    Candidate turnIn = Make(Kind::QuestTurnIn, 3, 600.0f, 30.0f, 0.0f);
+    w.turnInWorkSec = 5.0f;
+    Require(Near(XpPerMinModel(turnIn, w, p), XpPerMin(turnIn, w)), "a turn-in is unchanged by the model");
+    Candidate grind = Make(Kind::Grind, 4, 200.0f, 10.0f, 60.0f);
+    Require(Near(XpPerMinModel(grind, w, p), XpPerMin(grind, w)), "a grind is unchanged by the model");
+}
+
+// W3: risk in seconds in the time base, capped, the level term for objectives only.
+void TestDeathCost()
+{
+    Weights w;
+    ValueParams p;
+    p.deathCost = true;
+    p.deathCostSec = 200.0f;
+    p.riskPerLevel = 0.1f;
+    p.riskPerDestDeath = 0.5f;
+    p.riskMax = 0.9f;
+    Candidate obj = Make(Kind::QuestObjective, 1, 600.0f, 60.0f, 120.0f);
+    obj.levelAbove = 3;
+    Require(Near(DeathRisk(obj, p), 0.3f), "three levels above = 0.3");
+    Require(Near(XpPerMinModel(obj, w, p), 600.0f * 60.0f / (60.0f + 120.0f + 0.3f * 200.0f)), "risk x DeathCostSec in the time base");
+    obj.destDeaths = 1;
+    Require(Near(DeathRisk(obj, p), 0.8f), "plus one recorded death");
+    obj.levelAbove = 9;
+    Require(Near(DeathRisk(obj, p), 0.9f), "capped at RiskMax");
+    p.riskMax = 1.0f;
+    Require(Near(DeathRisk(obj, p), 0.95f), "RiskMax is at most 0.95");
+    obj.levelAbove = -4;
+    obj.destDeaths = 0;
+    Require(Near(DeathRisk(obj, p), 0.0f), "a quest below the bot has no level risk");
+    Candidate pick = Make(Kind::QuestPickup, 2, 600.0f, 60.0f, 10.0f);
+    pick.levelAbove = 5;
+    Require(Near(DeathRisk(pick, p), 0.0f), "the level term counts for objectives only");
+    pick.destDeaths = 1;
+    Require(Near(DeathRisk(pick, p), 0.5f), "a recorded death counts for every kind");
+    // W3 alone keeps the old work times
+    Require(Near(ModelWorkSec(pick, w, p), WorkSec(pick, w)), "W3 alone: the old work time");
+    // a cost, never a veto: a risky candidate still ranks
+    Candidate in[1] = {obj};
+    in[0].levelAbove = 20;
+    Scored out[1];
+    Require(Rank(in, 1, w, out, 1, &p) == 1 && out[0].value > 0.0f, "a risky candidate keeps a value");
+}
 }
 
 int main()
@@ -172,6 +273,10 @@ int main()
     TestSwitchCostAndBrain();
     TestRankOrder();
     TestRankKeepsBestAcrossLongLists();
+    TestModelMode();
+    TestModelOffIsPin3j();
+    TestValueModel();
+    TestDeathCost();
     std::cout << "planner_policy_tests: OK\n";
     return 0;
 }

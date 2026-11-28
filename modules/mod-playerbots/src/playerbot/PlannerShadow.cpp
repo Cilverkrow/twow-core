@@ -196,7 +196,10 @@ void EmitMinute(MinuteOut const& out)
             continue;
         // P-3a: the P-3a fields only at Planner = 2 (section 7.5: the key value, never the cohort); Planner 0 / 1 byte-identical.
         char buf[kPlanMinBuf];
-        FormatPlanMin(buf, sizeof(buf), i ? 'B' : 'A', out.minute, out.sums[i], sPlayerbotAIConfig.planner == 2);
+        std::size_t const len = FormatPlanMin(buf, sizeof(buf), i ? 'B' : 'A', out.minute, out.sums[i], sPlayerbotAIConfig.planner == 2);
+        // W2 / W3 (twow-repo#726): the model fields only when one of the two keys is not 0 (the key values, never the cohort).
+        if (sPlayerbotAIConfig.plannerValueModel || sPlayerbotAIConfig.plannerDeathCost)
+            AppendPlanMinModel(buf, sizeof(buf), len, out.sums[i]);
         sLog.outBasic("%s", buf);
     }
 }
@@ -465,6 +468,33 @@ ai::questbook::Facts BaseFacts(Player* bot, Quest const* quest)
     f.classQuest = quest->GetRequiredClasses() != 0;
     f.excluded = ai::questbook::Excluded(f.questId);
     return f;
+}
+
+// W2 (twow-repo#726, Planner.ValueModel): the share of the quest's counted objectives still missing (kills / GO uses and items
+// against the quest template), 0..1; 1 when the quest counts none or has no status. Read on the bot's map thread, only when
+// ValueModel or DeathCost is not 0 for the bot.
+float RemainingShare(Player* bot, Quest const* quest)
+{
+    QuestStatusData const* const status = bot->GetQuestStatusData(quest->GetQuestId());
+    if (!status)
+        return 1.0f;
+    std::uint32_t required = 0, done = 0;
+    for (int i = 0; i < QUEST_OBJECTIVES_COUNT; ++i)
+    {
+        if (quest->ReqCreatureOrGOId[i] && quest->ReqCreatureOrGOCount[i])
+        {
+            required += quest->ReqCreatureOrGOCount[i];
+            done += std::min(status->m_creatureOrGOcount[i], quest->ReqCreatureOrGOCount[i]);
+        }
+        if (quest->ReqItemId[i] && quest->ReqItemCount[i])
+        {
+            required += quest->ReqItemCount[i];
+            done += std::min(status->m_itemcount[i], quest->ReqItemCount[i]);
+        }
+    }
+    if (!required)
+        return 1.0f;
+    return float(required - done) / float(required);
 }
 
 std::uint32_t FreeQuestSlots(Snapshot const& s)
@@ -1267,6 +1297,31 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
     w.switchCost = sPlayerbotAIConfig.plannerSwitchCost;
     w.brainBonusMax = sPlayerbotAIConfig.plannerBrainBonusMax;
     w.turnInWorkSec = sPlayerbotAIConfig.plannerTurnInWorkSec;
+    // W2 / W3 (twow-repo#726; Planner.ValueModel / Planner.DeathCost, default 0): the mode of each part for this bot. Both off:
+    // no field below is read or filled, and Rank gets no params (the pin-3j rule). Apply: the part decides the pick. Shadow:
+    // the old rule decides, the model is ranked once more and only counted ([PlanMin] vm_* / dc_*).
+    ModelMode const vmMode = ModelModeFor(sPlayerbotAIConfig.plannerValueModel, ai::cohort::InB(guid));
+    ModelMode const dcMode = ModelModeFor(sPlayerbotAIConfig.plannerDeathCost, ai::cohort::InB(guid));
+    bool const modelOn = vmMode != ModelMode::Off || dcMode != ModelMode::Off;
+    ValueParams modelFull;   // every part that is on (Apply or Shadow): the model of the vm_* comparison
+    modelFull.valueModel = vmMode != ModelMode::Off;
+    modelFull.objectiveWorkSec = sPlayerbotAIConfig.plannerObjectiveWorkSec;
+    modelFull.pickupWorkSec = sPlayerbotAIConfig.plannerPickupWorkSec;
+    modelFull.finishSec = sPlayerbotAIConfig.plannerFinishSec;
+    modelFull.minRemaining = sPlayerbotAIConfig.plannerMinRemaining;
+    modelFull.deathCost = dcMode != ModelMode::Off;
+    modelFull.deathCostSec = sPlayerbotAIConfig.plannerDeathCostSec;
+    modelFull.riskPerLevel = sPlayerbotAIConfig.plannerRiskPerLevel;
+    modelFull.riskPerDestDeath = sPlayerbotAIConfig.plannerRiskPerDestDeath;
+    modelFull.riskMax = sPlayerbotAIConfig.plannerRiskMax;
+    ValueParams modelApply = modelFull;   // only the parts that decide
+    modelApply.valueModel = vmMode == ModelMode::Apply;
+    modelApply.deathCost = dcMode == ModelMode::Apply;
+    bool const anyApply = modelApply.valueModel || modelApply.deathCost;
+    ValueParams const* const decideParams = anyApply ? &modelApply : nullptr;
+    // the other ranking of the comparison: the old rule when a part decides, else the full model (shadow only)
+    ValueParams const* const otherParams = anyApply ? nullptr : &modelFull;
+    ai::TravelTarget const* const liveTarget = dcMode != ModelMode::Off ? target : nullptr;   // the bot's own (PS LiveTarget above)
     float const speed = cur.runSpeed > 0.5f ? cur.runSpeed : 7.0f;
     float const routeFactor = sPlayerbotAIConfig.plannerRouteFactor;
     ai::band_table::Row const* const band = table ? ai::band_table::Find(*table, key, cur.level) : nullptr;
@@ -1321,6 +1376,8 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
             s.c.routeSec = 3600.0f;   // another map: no estimate (the route cost of a map change is not known here)
         s.zone = ZoneOfPoint(*point);
         s.c.zoneChange = s.zone && s.zone != cur.zone;
+        if (liveTarget)   // W3: only with DeathCost != 0 for the bot
+            s.c.destDeaths = liveTarget->DestinationDeathCount(dest);
         return true;
     };
 
@@ -1417,6 +1474,11 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
                 s.respawnSec = objective->GetSourceStats().respawnSec;
             ai::questbook::Facts f = BaseFacts(bot, quest);
             f.inLog = true;
+            if (modelOn)   // W2 / W3: only with ValueModel or DeathCost != 0 for the bot
+            {
+                s.c.remaining = RemainingShare(bot, quest);
+                s.c.levelAbove = std::int16_t(f.questLevel - f.botLevel);
+            }
             std::uint32_t const k = TargetKey(std::uint8_t(Kind::QuestObjective), questId, s.c.destId);
             f.closed = IsClosed(st.memory, memSlots, k, nowMs);
             ai::questbook::Answer const a = ai::questbook::CanTarget(f, ai::questbook::Purpose::Objective, qbParams);
@@ -1610,7 +1672,7 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
     inc.key = st.pick.key;
     inc.sinceMs = st.pick.sinceMs;
     std::vector<Scored> ranked(pool.size() + 1);
-    std::size_t nRanked = Rank(pool.data(), pool.size(), w, ranked.data(), ranked.size());
+    std::size_t nRanked = Rank(pool.data(), pool.size(), w, ranked.data(), ranked.size(), decideParams);
     for (std::size_t i = 0; i < nRanked; ++i)
         if (inc.has && ranked[i].c && TargetKey(std::uint8_t(ranked[i].c->kind), ranked[i].c->questId, ranked[i].c->destId) == inc.key)
         {
@@ -1652,11 +1714,44 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
             s.dangerQueried = true;
             ++asked;
         }
-        nRanked = Rank(pool.data(), pool.size(), w, ranked.data(), ranked.size());
+        nRanked = Rank(pool.data(), pool.size(), w, ranked.data(), ranked.size(), decideParams);
         for (std::size_t i = 0; i < nRanked; ++i)
             if (inc.has && ranked[i].c &&
                 TargetKey(std::uint8_t(ranked[i].c->kind), ranked[i].c->questId, ranked[i].c->destId) == inc.key)
                 inc.value = ranked[i].value;
+    }
+
+    // W2 / W3 (twow-repo#726): the comparison of the model with the old rule, on the final pool (after the danger query), before
+    // MaxHold and the hysteresis. The deciding ranking is `ranked`; the other one is ranked once more here. Off: nothing runs.
+    if (modelOn && !pool.empty())
+    {
+        ++c.vmPlans;
+        Scored other[1];
+        std::size_t const nOther = Rank(pool.data(), pool.size(), w, other, 1, otherParams);
+        Scored const* const modelTop = anyApply ? (nRanked ? &ranked[0] : nullptr) : (nOther ? &other[0] : nullptr);
+        Scored const* const oldTop = anyApply ? (nOther ? &other[0] : nullptr) : (nRanked ? &ranked[0] : nullptr);
+        auto const keyOf = [](Scored const* s) -> std::uint32_t
+        { return s && s->c ? TargetKey(std::uint8_t(s->c->kind), s->c->questId, s->c->destId) : 0u; };
+        if (modelTop && keyOf(modelTop) != keyOf(oldTop))
+        {
+            ++c.vmDiff;
+            switch (modelTop->c->kind)
+            {
+                case Kind::QuestObjective: ++c.vmToObj; break;
+                case Kind::QuestPickup: ++c.vmToPick; break;
+                case Kind::QuestTurnIn: ++c.vmToTurnIn; break;
+                case Kind::Grind: ++c.vmToGrind; break;
+                default: break;
+            }
+        }
+        if (modelFull.deathCost)
+        {
+            for (Candidate const& cand : pool)
+                if (DeathRisk(cand, modelFull) > 0.0f)
+                    ++c.dcCand;
+            if (modelTop)
+                c.dcTopRiskMilli += std::uint32_t(DeathRisk(*modelTop->c, modelFull) * 1000.0f + 0.5f);
+        }
     }
 
     // The maximum holding time (BOT-16 point 2): a complete quest with a routable turn-in for MaxHoldSec wins in tier A.

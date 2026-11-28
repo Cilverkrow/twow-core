@@ -761,10 +761,23 @@ struct PlanMinCounts
     std::uint32_t zoneEmptyHeld = 0;
     std::uint32_t feedUs = 0;
     std::uint32_t feedUsMax = 0;
+    // W2 / W3 (twow-repo#726; Planner.ValueModel / Planner.DeathCost, default 0): printed only when one of the two keys is not 0
+    // (FormatPlanMin vm). vm_plans = plans that ranked the model; vm_diff = model top != old top (before the hysteresis); vm_to_*
+    // = the kind of the model top when it differs; dc_cand = candidates with a death risk > 0; dc_top_risk_milli = the sum of
+    // the model top's risk x 1000.
+    std::uint32_t vmPlans = 0;
+    std::uint32_t vmDiff = 0;
+    std::uint32_t vmToObj = 0;
+    std::uint32_t vmToPick = 0;
+    std::uint32_t vmToTurnIn = 0;
+    std::uint32_t vmToGrind = 0;
+    std::uint32_t dcCand = 0;
+    std::uint32_t dcTopRiskMilli = 0;
 };
 
-// The [PlanMin] buffer of the minute emitter: every field at 4294967295 with the P-3a fields fits (the unit test checks it).
-constexpr std::size_t kPlanMinBuf = 2560;
+// The [PlanMin] buffer of the minute emitter: every field at 4294967295 with the P-3a and the W2 / W3 fields fits (the unit
+// test checks it).
+constexpr std::size_t kPlanMinBuf = 2816;
 
 // msP50 is not added: a median is not additive. The minute aggregator (PlannerShadow.cpp) takes it from the plan times of the
 // minute when the minute rolls; msMax is the maximum.
@@ -851,6 +864,14 @@ inline void Add(PlanMinCounts& into, PlanMinCounts const& c)
     into.feedUs += c.feedUs;
     if (c.feedUsMax > into.feedUsMax)
         into.feedUsMax = c.feedUsMax;
+    into.vmPlans += c.vmPlans;
+    into.vmDiff += c.vmDiff;
+    into.vmToObj += c.vmToObj;
+    into.vmToPick += c.vmToPick;
+    into.vmToTurnIn += c.vmToTurnIn;
+    into.vmToGrind += c.vmToGrind;
+    into.dcCand += c.dcCand;
+    into.dcTopRiskMilli += c.dcTopRiskMilli;
 }
 
 // p3 (AiPlayerbot.Planner = 2, the key value only, never the cohort; section 7.5): the P-3a fields after the P-2b ones. Without
@@ -889,6 +910,22 @@ inline std::size_t FormatPlanMin(char* buf, std::size_t n, char cohort, std::uin
         c.fallbackStale, c.fallbackNone, c.fallbackPurpose, c.fallbackBudget, c.fallbackDenied, c.fallbackParked,
         c.fallbackZoneEmpty, c.fbArbiter, c.fbCohort, c.turninUnreached, c.memEvict, c.modeQuestGrind, c.modeGrindQuest,
         c.modeDenied, c.fallbackRejectEmpty, c.zoneEmptyHeld, c.feedUs, c.feedUsMax);
+    if (t < 0)
+        return len;
+    len += std::size_t(t);
+    return len < n ? len : n - 1;
+}
+
+// W2 / W3 (twow-repo#726): the model fields after a FormatPlanMin line of length len. The emitter calls it only when
+// Planner.ValueModel or Planner.DeathCost is not 0 (the key values, never the cohort), so without the keys the line is
+// byte-identical to P-3a. Returns the new length.
+inline std::size_t AppendPlanMinModel(char* buf, std::size_t n, std::size_t len, PlanMinCounts const& c)
+{
+    if (!buf || n == 0 || len + 1 >= n)
+        return len;
+    int const t = std::snprintf(buf + len, n - len, " vm_plans=%u vm_diff=%u vm_to_obj=%u vm_to_pick=%u vm_to_turnin=%u "
+        "vm_to_grind=%u dc_cand=%u dc_top_risk_milli=%u",
+        c.vmPlans, c.vmDiff, c.vmToObj, c.vmToPick, c.vmToTurnIn, c.vmToGrind, c.dcCand, c.dcTopRiskMilli);
     if (t < 0)
         return len;
     len += std::size_t(t);
