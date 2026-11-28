@@ -90,5 +90,6 @@ bool ChargeStepBackTrigger::IsActive()
         ai->pullSelfStep.pending = false;
         return false;
     }
-    return pull_self::StepDue(since);
+    // the Charge movement must have ended first (a point move would cut it short)
+    return pull_self::StepDue(since, bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHARGE_MOTION_TYPE);
 }

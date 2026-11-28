@@ -74,6 +74,11 @@ int main()
     // 5) C2: the step is due 0.4-3 s after the Charge.
     Require(!StepDue(0) && !StepDue(StepMinMs - 1) && StepDue(StepMinMs) && StepDue(1500) && StepDue(StepMaxMs) &&
         !StepDue(StepMaxMs + 1), "step back window 400-3000 ms");
+    Require(!StepDue(StepMinMs, true) && !StepDue(1500, true) && StepDue(1500, false), "never while the Charge movement runs");
+
+    // 5b) C1 counting point: the first check within Charge range (<= 25 yd), not at target pick 30-60 yd away.
+    Require(ChargeCountAt(8.5f) && ChargeCountAt(25.0f) && !ChargeCountAt(25.1f) && !ChargeCountAt(60.0f) && !ChargeCountAt(-1.0f),
+        "count the Charge decision within 25 yd only");
 
     // 6) C4 (shadow): fewest neighbours, then nearest, inside nearest + 15 yd.
     Require(InSlack(20.0f, 5.0f) && !InSlack(20.1f, 5.0f), "slack = nearest + 15 yd");

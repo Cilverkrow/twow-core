@@ -11899,7 +11899,13 @@ void PlayerbotAI::OpenPullSelfEpisode(bool dungeon)
     if (pullSelfEpisode.open)
         UpdatePullSelfEpisode();   // a new pull while the old one is open: the old one is closed by the sample below if over
     if (pullSelfEpisode.open)
-        return;                    // still the same fight: a chained pull belongs to the open episode
+    {
+        // still the same fight: a chained pull belongs to the open episode; a tank's dungeon pull marks it (the grind pull of the
+        // same target opened it first with dungeon = 0)
+        if (dungeon)
+            pullSelfEpisode.dungeon = true;
+        return;
+    }
     uint32 const nowMs = WorldTimer::getMSTime();
     pullSelfEpisode = ai::pull_self::Episode();
     pullSelfEpisode.open = true;

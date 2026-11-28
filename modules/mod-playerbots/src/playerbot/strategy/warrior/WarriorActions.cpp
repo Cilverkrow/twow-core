@@ -31,6 +31,9 @@ bool CastChargeAction::isUseful()
 {
     if (!CastReachTargetSpellAction::isUseful())
         return false;
+    // switch off: one config read, nothing else (no value lookup, no scan)
+    if (!pull_self::Computes(sPlayerbotAIConfig.grindPullToSelf))
+        return true;
     Unit* target = AI_VALUE(Unit*, "current target");
     if (!PullSelfLooks(ai, bot, target))
         return true;
@@ -38,7 +41,7 @@ bool CastChargeAction::isUseful()
     uint32 const neighbours = ai->PullSelfNeighbours(target);
     bool const isolated = pull_self::Isolated(neighbours);
     uint64 const raw = target->GetObjectGuid().GetRawValue();
-    if (ai->pullSelfChargeSeen != raw)
+    if (ai->pullSelfChargeSeen != raw && pull_self::ChargeCountAt(bot->GetDistance(target)))
     {
         ai->pullSelfChargeSeen = raw;
         pull_self::Counters& c = CountersOf(bot);

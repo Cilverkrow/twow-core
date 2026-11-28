@@ -88,14 +88,25 @@ inline bool ChargeAllowed(bool applies, std::uint32_t neighbours)
     return !applies || Isolated(neighbours);
 }
 
+// C1 counting point: the decision is counted once per target, at the first check within Charge range (1.12 Charge: 8-25 yd; the
+// reach rule before it already needs > 8 yd). Earlier checks - the bot picks a target 30-60 yd away - would count the scan of a
+// pack that is still out of the bot's sight, not the refusal (adversarial review 28.11.2026).
+constexpr float ChargeCountMaxYd = 25.0f;
+
+inline bool ChargeCountAt(float distance)
+{
+    return distance >= 0.0f && distance <= ChargeCountMaxYd;
+}
+
 // C2: the step back is due from StepMinMs after the Charge until StepMaxMs (the charge stun of the target is ~1 s; later the fight
-// has moved and a step back only costs swings).
+// has moved and a step back only costs swings), and never while the Charge movement is still running: a Charge over ~12 yd is in
+// flight at the first tick after the cast (24 yd/s), and a point move then would cut it short (adversarial review 28.11.2026).
 constexpr std::uint32_t StepMinMs = 400;
 constexpr std::uint32_t StepMaxMs = 3000;
 
-inline bool StepDue(std::uint32_t sinceMs)
+inline bool StepDue(std::uint32_t sinceMs, bool charging = false)
 {
-    return sinceMs >= StepMinMs && sinceMs <= StepMaxMs;
+    return !charging && sinceMs >= StepMinMs && sinceMs <= StepMaxMs;
 }
 
 // C4: lower neighbour count first, then the nearer candidate. Only candidates at most ReorderSlackYd farther than the nearest one

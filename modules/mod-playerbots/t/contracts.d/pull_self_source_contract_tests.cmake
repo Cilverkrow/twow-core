@@ -128,7 +128,13 @@ function(check policy ai_cpp config_h config_cpp dist mgr_cpp choose_cpp pull_cp
   # 4. C1: through ChargeAllowed, counted once per target in both arms (OB-10 V1); not counted at the cast.
   between("${war_cpp}" "bool CastChargeAction::isUseful()\n{\n" "\n}\n" use)
   need("${use}" "    if (!CastReachTargetSpellAction::isUseful())\n        return false;" "the old reach rule first")
-  need("${use}" "    if (ai->pullSelfChargeSeen != raw)" "one decision per target")
+  # switch 0: one config read before any value lookup or scan (adversarial review 28.11.2026)
+  need("${use}" "        return false;\n    // switch off: one config read, nothing else (no value lookup, no scan)\n    if (!pull_self::Computes(sPlayerbotAIConfig.grindPullToSelf))\n        return true;\n    Unit* target = AI_VALUE(Unit*, \"current target\");" "off returns before the target lookup")
+  need("${use}" "    if (!PullSelfLooks(ai, bot, target))\n        return true;\n    bool const applies" "no scan for a bot or target the switch does not look at")
+  need("${war_cpp}" "        return pull_self::Computes(sPlayerbotAIConfig.grindPullToSelf) && !ai->HasRealPlayerMaster()" "PullSelfLooks checks the mode")
+  # counted once per target, at the first check within Charge range (not at target pick)
+  need("${use}" "    if (ai->pullSelfChargeSeen != raw && pull_self::ChargeCountAt(bot->GetDistance(target)))" "one decision per target, within Charge range")
+  need("${policy}" "    return distance >= 0.0f && distance <= ChargeCountMaxYd;" "counting range bounded")
   need("${use}" "            (applies ? c.chargeBlocked : c.chargeWouldBlock).fetch_add(1, std::memory_order_relaxed);" "blocked / would block at one point")
   need("${use}" "    return pull_self::ChargeAllowed(applies, neighbours);" "the gate through ChargeAllowed")
   need("${policy}" "    return !applies || Isolated(neighbours);" "shadow and off never block")
@@ -139,6 +145,11 @@ function(check policy ai_cpp config_h config_cpp dist mgr_cpp choose_cpp pull_cp
 
   # 5. C2: the step window is bounded.
   need("${wtrig_cpp}" "    if (since > pull_self::StepMaxMs || !bot->IsAlive())\n    {\n        ai->pullSelfStep.pending = false;" "a late or dead step is dropped")
+  # never while the Charge movement runs (adversarial review 28.11.2026: a point move cuts a long Charge short)
+  need("${wtrig_cpp}" "    return pull_self::StepDue(since, bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHARGE_MOTION_TYPE);" "the step waits for the Charge to land")
+  need("${policy}" "    return !charging && sinceMs >= StepMinMs && sinceMs <= StepMaxMs;" "no step while charging")
+  # a dungeon pull marks an episode the grind pull opened first
+  need("${ai_cpp}" "        if (dungeon)\n            pullSelfEpisode.dungeon = true;\n        return;" "dungeon=1 kept on a chained pull")
 
   # 6. C4: shadow only (OB-10 V3) - the pick stays the nearest; only the action counts.
   between("${pull_cpp}" "Unit* PullNearestTargetAction::FindPullTarget(PlayerbotAI* ai, bool count)\n{\n" "\n}\n" find)
@@ -202,7 +213,14 @@ probe("early stop" ai_cpp "        tally.Note(sServerFacade.GetDistance2d(unit, 
 probe("cap removed" policy "        if (distance <= radius && count < CountCap)" "        if (distance <= radius)")
 probe("shadow blocks" policy "    return !applies || Isolated(neighbours);" "    return Isolated(neighbours);")
 probe("gate bypassed" war_cpp "    return pull_self::ChargeAllowed(applies, neighbours);" "    return !applies || isolated;")
-probe("counted per pass" war_cpp "    if (ai->pullSelfChargeSeen != raw)" "    if (true)")
+probe("counted per pass" war_cpp "    if (ai->pullSelfChargeSeen != raw && pull_self::ChargeCountAt(bot->GetDistance(target)))" "    if (pull_self::ChargeCountAt(bot->GetDistance(target)))")
+probe("counted at target pick" war_cpp "    if (ai->pullSelfChargeSeen != raw && pull_self::ChargeCountAt(bot->GetDistance(target)))" "    if (ai->pullSelfChargeSeen != raw)")
+probe("off scans" war_cpp "    if (!pull_self::Computes(sPlayerbotAIConfig.grindPullToSelf))\n        return true;\n    Unit* target" "    Unit* target")
+probe("looks without mode" war_cpp "        return pull_self::Computes(sPlayerbotAIConfig.grindPullToSelf) && !ai->HasRealPlayerMaster()" "        return !ai->HasRealPlayerMaster()")
+probe("looks bypassed" war_cpp "    if (!PullSelfLooks(ai, bot, target))\n        return true;\n    bool const applies" "    bool const applies")
+probe("step mid-charge" wtrig_cpp "bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHARGE_MOTION_TYPE);" "false);")
+probe("charging ignored" policy "    return !charging && sinceMs >= StepMinMs" "    return sinceMs >= StepMinMs")
+probe("dungeon mark lost" ai_cpp "        if (dungeon)\n            pullSelfEpisode.dungeon = true;\n" "")
 probe("shadow counted at the cast" war_cpp "    ai->pullSelfEpisode.charged = true;\n" "    ai->pullSelfEpisode.charged = true;\n    c.chargeChecks.fetch_add(1, std::memory_order_relaxed);\n")
 probe("unbounded step" wtrig_cpp "    if (since > pull_self::StepMaxMs || !bot->IsAlive())" "    if (!bot->IsAlive())")
 probe("C4 applied" pull_cpp "        c.dungeonWould.fetch_add(1, std::memory_order_relaxed);\n    return best;" "        c.dungeonWould.fetch_add(1, std::memory_order_relaxed);\n    return packBest ? packBest : best;")
