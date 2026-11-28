@@ -2051,8 +2051,11 @@ AiPlayerbot.QuestGroups.Manager.WishSkipBlocked = 0
 # (manager wish and S7 scan) and wishes its next waiting quest. Form floor: the manager / S7 forms a group for such a quest only
 # when its size and lowest level pass 1a or 1b (every member >= that level + SoloLevelsAbove); the group is judged by its
 # leader, and with 2 / 3 the group buckets are split by cohort, so a group holds one cohort (in both arms; smaller pools in
-# both alike). Lines: "[QuestElite] minute travel_deferred_a= _b= target_skipped_a= _b= wish_skipped_a=
-# _b= form_refused_a= _b= pursued_a= _b=" once per minute (counts of checks, omitted when all are 0) and one "[QuestElite]
+# both alike). With QuestGroups.Manager.WishSkipBlocked = 1 a bucket the manager refuses locks its bots on that quest for
+# RetryCooldownMinutes (no attempt is charged), so their wish moves on to the next waiting quest; with WishSkipBlocked = 0 the
+# wish stays on the refused quest. A group can still end up below the floor when an invite fails while it forms (the reward line,
+# written at reward time, shows formed=1 rule=none; it also counts a group that lost members later). Lines: "[QuestElite] minute travel_deferred_a= _b= target_skipped_a= _b= wish_skipped_a=
+# _b= form_refused_a= _b= pursued_a= _b= refusal_locked_a= _b=" once per minute (counts of checks, omitted when all are 0) and one "[QuestElite]
 # reward guid= cohort= quest= level= bot_level= members= min_level= rule= judged= formed=" line per rewarded elite quest of a
 # roster bot, in both cohorts. A cohort mode: 0 = off (default), 1 = all bots, 2 = only cohort B (odd low guid), 3 = only cohort
 # A (even low guid). Any other value = off (one error line at load); form_refused counts once per group bucket and minute. A

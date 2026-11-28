@@ -69,6 +69,10 @@ public:
     {
         PlayerbotAI::NoteEliteQuest(uint8(ai::elite_quest::Event::FormRefused), leaderLow);
     }
+    void EliteRefusalLocked(std::uint32_t low) override
+    {
+        PlayerbotAI::NoteEliteQuest(uint8(ai::elite_quest::Event::RefusalLocked), low);
+    }
 };
 
 // A bot that logged out or left the roster posts no more: drop its entry (map keys only, no Player* read).

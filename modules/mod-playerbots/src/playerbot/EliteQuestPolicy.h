@@ -209,7 +209,9 @@ inline std::string FormatRewardLine(RewardFacts const& f, std::uint32_t minGroup
 //   target_skipped   grind-scan candidates counted as not needed: an elite target of a deferred quest (E2, per candidate per scan),
 //   wish_skipped     scope quests not wished because the bot is below the quest level (E3, per wish read),
 //   form_refused     scope-quest groups the manager / S7 did not form (E4, per refused group, leader's cohort),
-//   pursued          scope quest destinations the rule let through (E1).
+//   pursued          scope quest destinations the rule let through (E1),
+//   refusal_locked   (bot, quest) pairs the manager locked after a refused bucket (E4 lock, only with WishSkipBlocked; own
+//                    store: no attempt, no GRP2030 hold; appended at the end, later fields only append).
 enum class Event : std::uint8_t
 {
     TravelDeferred,
@@ -217,8 +219,9 @@ enum class Event : std::uint8_t
     WishSkipped,
     FormRefused,
     Pursued,
+    RefusalLocked,
 };
-constexpr std::size_t EventCount = 5;
+constexpr std::size_t EventCount = 6;
 constexpr std::size_t SlotCount = 2 * EventCount;
 
 inline std::size_t Slot(Event event, std::uint32_t guidLow)
@@ -239,6 +242,7 @@ inline std::string FormatMinuteLine(std::array<std::uint32_t, SlotCount> const& 
         return std::string(" ") + name + "_a=" + std::to_string(counts[slot]) + " " + name + "_b=" + std::to_string(counts[slot + 1]);
     };
     return "[QuestElite] minute" + pair(Event::TravelDeferred, "travel_deferred") + pair(Event::TargetSkipped, "target_skipped") +
-        pair(Event::WishSkipped, "wish_skipped") + pair(Event::FormRefused, "form_refused") + pair(Event::Pursued, "pursued");
+        pair(Event::WishSkipped, "wish_skipped") + pair(Event::FormRefused, "form_refused") + pair(Event::Pursued, "pursued") +
+        pair(Event::RefusalLocked, "refusal_locked");
 }
 }

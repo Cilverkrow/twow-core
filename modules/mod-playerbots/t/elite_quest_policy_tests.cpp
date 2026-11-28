@@ -95,9 +95,11 @@ int main()
         counts[Slot(Event::TravelDeferred, 8)] += 4;
         counts[Slot(Event::FormRefused, 7)] += 1;
         counts[Slot(Event::Pursued, 7)] += 2;
+        counts[Slot(Event::RefusalLocked, 8)] += 3;
         Require(FormatMinuteLine(counts) ==
             "[QuestElite] minute travel_deferred_a=4 travel_deferred_b=0 target_skipped_a=0 target_skipped_b=0 wish_skipped_a=0 "
-            "wish_skipped_b=0 form_refused_a=0 form_refused_b=1 pursued_a=0 pursued_b=2", "minute line text");
+            "wish_skipped_b=0 form_refused_a=0 form_refused_b=1 pursued_a=0 pursued_b=2 refusal_locked_a=3 refusal_locked_b=0",
+            "minute line text (refusal_locked appended last)");
         Require(Slot(Event::WishSkipped, 8) == 4 && Slot(Event::WishSkipped, 9) == 5, "slot layout");
     }
 
