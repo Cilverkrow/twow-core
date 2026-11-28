@@ -2690,12 +2690,11 @@ private:
                 std::uint32_t const questId = byLow[bucket.second.front().guid]->w->wish.questId;
                 while (pick < formed.size() && !EliteFormPasses(r, questId, formed[pick]))
                     ++pick;
+                // form_refused = a bucket with a refused formation (as in S7), even when a later formation passes.
+                if (pick > 0 && EliteRefusedFirstThisMinute(bucket.first))
+                    io.EliteFormRefused(formed.front().front().guid);
                 if (pick == formed.size())
-                {
-                    if (EliteRefusedFirstThisMinute(bucket.first))
-                        io.EliteFormRefused(formed.front().front().guid);
                     continue;
-                }
             }
             std::vector<quest_groups::Candidate> const& members = formed[pick];
             Cand const& leader = *byLow[members.front().guid];

@@ -796,8 +796,6 @@ void TestQuestAttempts()
     }
 }
 
-// OB-10 note on #984: a Status lost to a full ring leaves the old wish behind. A wish older than WishFreshMs (1.5 periods)
-// is no wish, even while it is younger than kStaleMs; a wish of the latest period forms as before.
 // WS30-ELITE-QUEST-01 E4 (QuestElite.Defer): the form floor reaches the engine only through Rules (GroupManager.cpp hands it
 // PlayerbotAI::EliteMayForm with the key on). Null = the old forming; a refused bucket forms nothing and counts once per
 // clock minute; with a cohort mode the bucket key splits the cohorts (odd / even guid never share a group).
@@ -879,6 +877,8 @@ void TestEliteFormFloor()
     }
 }
 
+// OB-10 note on #984: a Status lost to a full ring leaves the old wish behind. A wish older than WishFreshMs (1.5 periods)
+// is no wish, even while it is younger than kStaleMs; a wish of the latest period forms as before.
 void TestWishLeftover()
 {
     Require(WishFreshMs(10) == 15000 && WishFreshMs(0) == 0, "WishFreshMs: 1.5 status periods");
