@@ -1754,8 +1754,10 @@ AiPlayerbot.Planner.GrindKillsPerMin = 2
 # risk = RiskPerLevel x (quest level - bot level, objectives only) + RiskPerDestDeath x the bot's recorded deaths at the
 # destination, at most RiskMax (<= 0.95: a cost, never a veto). Both keys: 0 = off (default: the ranking and the lines are
 # exactly as before), 1 = every bot, 2 = only cohort B (odd low guid), 3 = only cohort A, 4 = shadow (the old rule decides, the
-# model is only counted). Any other value is 0 with one error line at load. With either key != 0 [PlanMin] gets vm_plans,
-# vm_diff, vm_to_obj, vm_to_pick, vm_to_turnin, vm_to_grind, dc_cand and dc_top_risk_milli.
+# model is only counted). Any other value is 0 with one error line at load. With either key != 0 [PlanMin] gets vm_plans, vm_diff
+# (the W2-only top differs from the old rule's top), vm_to_obj, vm_to_pick, vm_to_turnin, vm_to_grind (the kind of that W2 top),
+# dc_cand (eligible candidates with risk > 0), dc_top_risk_milli and dc_diff (the full model's top differs from the top without
+# DeathCost). Counted whether a part applies or is shadow.
 AiPlayerbot.Planner.ValueModel = 0
 AiPlayerbot.Planner.ObjectiveWorkSec = 120
 AiPlayerbot.Planner.PickupWorkSec = 10
