@@ -958,6 +958,10 @@ void WorldThreadManager::ScanBots(std::map<std::uint32_t, Player*> const& bots, 
             f.openObjectives = OpenObjectives(bot, questId, &drop);
             if (!Waits(f))
                 continue;
+            // WS30-ELITE-QUEST-01 E3 (QuestElite.Defer, default 0): a scope quest above the bot's wish floor is no S7 candidate
+            // (wish_skipped). Key 0: one config read.
+            if (sPlayerbotAIConfig.questEliteDefer && ai->EliteWishSkipped(questId))
+                continue;
             Queue().Seen(guid, questId, now);
             if (Queue().Blocked(guid, questId, now) || Queue().Attempts(guid, questId) >= sPlayerbotAIConfig.questGroupsMaxAttempts)
                 continue;
@@ -968,7 +972,10 @@ void WorldThreadManager::ScanBots(std::map<std::uint32_t, Player*> const& bots, 
             c.openObjectives = f.openObjectives;
             c.x = bot->GetPositionX();
             c.y = bot->GetPositionY();
-            std::uint64_t const key = (std::uint64_t(bot->GetMapId()) << 40) ^ (std::uint64_t(bot->GetTeam() == ALLIANCE ? 1 : 0) << 39) ^ questId;
+            // QuestElite.Defer E4 cohort (design v0.3): with a cohort mode the bucket key carries the bot's cohort bit, so a group
+            // holds one cohort (0 with the key 0 / 1: the key as before).
+            std::uint64_t const key = (std::uint64_t(bot->GetMapId()) << 40) ^ (std::uint64_t(bot->GetTeam() == ALLIANCE ? 1 : 0) << 39) ^ questId ^
+                ai::elite_quest::BucketCohortBit(sPlayerbotAIConfig.questEliteDefer, guid);
             round.buckets[key].push_back(c);
             if (drop)
                 round.dropOnly[key] = true;
@@ -998,6 +1005,26 @@ void WorldThreadManager::FormRound(std::map<std::uint32_t, Player*> const& bots,
                 taken = taken || memberOf.count(c.guid) || staged.count(c.guid);
             if (taken)
                 continue;
+            // WS30-ELITE-QUEST-01 E4 (QuestElite.Defer, default 0): the form floor for a scope quest - size and lowest level must pass
+            // the rule (MayForm, judged by the leader members[0]); else the group is not formed and form_refused counts once per
+            // bucket and clock minute. Key 0: one config read.
+            if (sPlayerbotAIConfig.questEliteDefer)
+            {
+                std::uint32_t minLevel = members.front().level;
+                for (Candidate const& c : members)
+                    minLevel = std::min(minLevel, c.level);
+                if (!PlayerbotAI::EliteMayForm(questId, members.front().guid, std::uint32_t(members.size()), minLevel))
+                {
+                    if (eliteRefusedMinute != now / 60)
+                    {
+                        eliteRefused.clear();
+                        eliteRefusedMinute = now / 60;
+                    }
+                    if (eliteRefused.insert(key).second)
+                        PlayerbotAI::NoteEliteQuest(uint8(ai::elite_quest::Event::FormRefused), members.front().guid);
+                    continue;
+                }
+            }
             auto const formStart = std::chrono::steady_clock::now();
             if (Staged())
                 StageForm(bots, members, questId, now);   // StagedOps: queued, one member per update (StepOne)

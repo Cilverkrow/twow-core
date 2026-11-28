@@ -2382,6 +2382,29 @@ bool PlayerbotAI::EliteQuestDeferred(uint32 questId)
         sPlayerbotAIConfig.questEliteSoloLevelsAbove);
 }
 
+bool PlayerbotAI::EliteWishSkipped(uint32 questId)
+{
+    if (!EliteRuleJudges())
+        return false;
+    ai::elite_quest::ScopeEntry const* const scope = EliteQuestScope(questId);
+    if (!scope || ai::elite_quest::MayWish(bot->GetLevel(), scope->level ? scope->level : bot->GetLevel()))
+        return false;
+    NoteEliteQuest(uint8(ai::elite_quest::Event::WishSkipped), bot->GetGUIDLow());
+    return true;
+}
+
+bool PlayerbotAI::EliteMayForm(uint32 questId, uint32 leaderLow, uint32 size, uint32 minLevel)
+{
+    if (!sPlayerbotAIConfig.questEliteDefer)
+        return true;
+    ai::elite_quest::ScopeEntry const* const scope = EliteQuestScope(questId);
+    if (!scope || !ai::elite_quest::Applies(sPlayerbotAIConfig.questEliteDefer, leaderLow,
+            sRandomPlayerbotMgr.IsPersistentRosterMember(leaderLow)))
+        return true;
+    return ai::elite_quest::MayForm(size, minLevel, scope->level ? scope->level : minLevel, sPlayerbotAIConfig.questEliteMinGroup,
+        sPlayerbotAIConfig.questEliteSoloLevelsAbove);
+}
+
 void PlayerbotAI::NoteEliteQuestReward(uint32 questId)
 {
     if (!sPlayerbotAIConfig.questEliteDefer || !bot || !sRandomPlayerbotMgr.IsPersistentRosterMember(bot->GetGUIDLow()) ||

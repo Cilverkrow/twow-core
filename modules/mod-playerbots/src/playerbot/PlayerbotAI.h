@@ -1419,6 +1419,14 @@ public:
     // QuestElite.Defer, the bot's own thread: the quest is elite-scope, the bot is judged by the rule, outside instances, and the rule
     // does not let it pursue the quest now (Pursue && the old readiness, OB-10 A1). False for every other bot / quest / place.
     bool EliteQuestDeferred(uint32 questId);
+    // QuestElite.Defer E3 (wish floor), the bot's thread (manager wish, ReadWish) or the world thread (S7 scan): the bot is judged by
+    // the rule and the scope quest's effective level is above the bot (MayWish), so the quest is not its group wish and the bot
+    // wishes its next waiting quest. Counts wish_skipped. Callers read the key first (key 0: one config read).
+    bool EliteWishSkipped(uint32 questId);
+    // QuestElite.Defer E4 (form floor), any thread (manager or world): a group of size members whose lowest level is minLevel may
+    // be formed for the quest (MayForm). True outside scope, with the key 0, or when the leader is no persistent roster bot of
+    // the mode's cohort (the group is judged by its leader; with cohort modes 2 / 3 the buckets hold one cohort).
+    static bool EliteMayForm(uint32 questId, uint32 leaderLow, uint32 size, uint32 minLevel);
     // QuestElite.Defer, world thread at start, only with the key on: the scope table (quest id -> effective level), built once,
     // published, never rebuilt on reload. EliteQuestScope: nullptr = not built or not in scope (one pointer load, one search).
     static void BuildEliteQuestScope();

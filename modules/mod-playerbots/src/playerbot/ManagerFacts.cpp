@@ -167,6 +167,10 @@ bool ReadWish(Player* bot, PlayerbotAI* ai, manager_inbox::WishFacts& out)
         f.questLevel = q->GetQuestLevel() > 0 ? std::uint32_t(q->GetQuestLevel()) : f.botLevel;
         f.abandoned = target && target->IsStructurallyAbandoned(questId);
         f.openObjectives = OpenObjectives(q, st, drop);
+        // WS30-ELITE-QUEST-01 E3 (QuestElite.Defer, default 0): a waiting scope quest above the bot's wish floor is not its wish, so
+        // the bot wishes its next waiting quest (wish_skipped). Key 0: one config read.
+        if (sPlayerbotAIConfig.questEliteDefer && quest_groups::Waits(f) && ai->EliteWishSkipped(questId))
+            continue;
         // One wish per period: the waiting quest with the most open objectives (F3 (a)); ties keep the earlier log slot. GRP2030
         // WishScope 1: a group-help quest still wins; between normal quests the lowest id (QuestGroupPolicy.h BetterWish).
         if (!quest_groups::Waits(f) || !quest_groups::BetterWish(best, help, f.openObjectives, questId))

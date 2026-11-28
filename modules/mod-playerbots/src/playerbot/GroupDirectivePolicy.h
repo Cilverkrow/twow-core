@@ -401,6 +401,11 @@ struct Rules
     // the (bot, quest) pairs QuestBlocked blocks, the queue keeps them while skipped (quest_groups::BlockHold).
     bool wishSkipBlocked = false;
     quest_groups::Timers timers;
+    // WS30-ELITE-QUEST-01 E4 (AiPlayerbot.QuestElite.Defer, default 0; GroupManager.cpp fills both only with the key on):
+    // eliteFormOk(questId, leaderLow, size, minLevel) = the form floor (PlayerbotAI::EliteMayForm); nullptr = no floor.
+    // eliteCohortSplit = a cohort mode (2 / 3): the bucket key carries the bot's cohort bit (EliteQuestPolicy.h BucketCohortBit).
+    bool (*eliteFormOk)(std::uint32_t questId, std::uint32_t leaderLow, std::uint32_t size, std::uint32_t minLevel) = nullptr;
+    bool eliteCohortSplit = false;
 };
 
 // ---- the I/O the engine needs (GroupManager.cpp: ops, the supervisor's postbox, the log; tests: a fake) ---------------------
@@ -417,6 +422,9 @@ public:
     // false = not delivered (supervisor off for the bot, R10, or its ring full): directive_dropped.
     virtual bool PostDirective(std::uint32_t low, supervisor::Event const& event) = 0;
     virtual void Line(char const* line) = 0;
+    // WS30-ELITE-QUEST-01 E4: a QUEST bucket the form floor refused, once per bucket and clock minute (form_refused; the leader's
+    // cohort). Default: nothing (fakes that do not count).
+    virtual void EliteFormRefused(std::uint32_t /*leaderLow*/) {}
 };
 
 using StatusTable = std::unordered_map<std::uint32_t, manager_inbox::StatusSnapshot>;
@@ -2646,7 +2654,9 @@ private:
         std::unordered_map<std::uint32_t, Cand const*> byLow;
         for (Cand const& c : questCands_)
         {
-            std::uint64_t const key = (std::uint64_t(c.s->mapId) << 40) ^ (std::uint64_t(c.alliance ? 1 : 0) << 39) ^ c.w->wish.questId;
+            // QuestElite.Defer E4 cohort (EliteQuestPolicy.h BucketCohortBit, bit 38): with a cohort mode a group holds one cohort.
+            std::uint64_t const key = (std::uint64_t(c.s->mapId) << 40) ^ (std::uint64_t(c.alliance ? 1 : 0) << 39) ^ c.w->wish.questId ^
+                (r.eliteCohortSplit ? std::uint64_t(c.low & 1u) << 38 : std::uint64_t(0));
             quest_groups::Candidate qc;
             qc.guid = c.low;
             qc.level = c.s->level;
@@ -2671,7 +2681,23 @@ private:
             std::vector<std::vector<quest_groups::Candidate>> const formed = quest_groups::Form(bucket.second, lim);
             if (formed.empty())
                 continue;
-            std::vector<quest_groups::Candidate> const& members = formed.front();
+            // WS30-ELITE-QUEST-01 E4 (QuestElite.Defer, default 0; nullptr with the key 0): the form floor. The first formation whose
+            // size and lowest level pass (judged by its leader, the first member) is formed; none passes: no group, form_refused
+            // once per bucket and clock minute.
+            std::size_t pick = 0;
+            if (r.eliteFormOk)
+            {
+                std::uint32_t const questId = byLow[bucket.second.front().guid]->w->wish.questId;
+                while (pick < formed.size() && !EliteFormPasses(r, questId, formed[pick]))
+                    ++pick;
+                if (pick == formed.size())
+                {
+                    if (EliteRefusedFirstThisMinute(bucket.first))
+                        io.EliteFormRefused(formed.front().front().guid);
+                    continue;
+                }
+            }
+            std::vector<quest_groups::Candidate> const& members = formed[pick];
             Cand const& leader = *byLow[members.front().guid];
             manager_inbox::KeyFacts const lk = manager_inbox::UnpackKey(leader.s->key);
             std::int8_t const objective = lk.questId == leader.w->wish.questId ? lk.objective : std::int8_t(-1);
@@ -2683,6 +2709,27 @@ private:
             return true;
         }
         return false;
+    }
+
+    // QuestElite.Defer E4: size and lowest level of one formation against the form floor (r.eliteFormOk set).
+    static bool EliteFormPasses(Rules const& r, std::uint32_t questId, std::vector<quest_groups::Candidate> const& members)
+    {
+        std::uint32_t minLevel = members.front().level;
+        for (quest_groups::Candidate const& m : members)
+            minLevel = std::min(minLevel, m.level);
+        return r.eliteFormOk(questId, members.front().guid, std::uint32_t(members.size()), minLevel);
+    }
+
+    // QuestElite.Defer E4: true for the first refusal of a bucket in the clock minute (the set is cleared each minute).
+    bool EliteRefusedFirstThisMinute(std::uint64_t bucketKey)
+    {
+        std::uint32_t const minuteNo = nowSec_ / 60;
+        if (eliteRefusedMinute_ != minuteNo)
+        {
+            eliteRefused_.clear();
+            eliteRefusedMinute_ = minuteNo;
+        }
+        return eliteRefused_.emplace(bucketKey, true).second;
     }
 
     bool GrowAdhoc(PassInput const& in, Rules const& r, Io& io)
@@ -3130,6 +3177,9 @@ private:
     std::uint32_t retryCooldownSec_ = 30 * 60;
     std::vector<Cand> adhocCands_;
     std::vector<Cand> questCands_;
+    // WS30-ELITE-QUEST-01 E4: the QUEST buckets refused in the clock minute eliteRefusedMinute_ (empty with the key 0).
+    std::unordered_map<std::uint64_t, bool> eliteRefused_;
+    std::uint32_t eliteRefusedMinute_ = 0;
     std::unordered_map<std::uint32_t, std::uint32_t> cores_;
     std::unordered_map<std::uint32_t, std::uint32_t> reporters_;
     ManagedView view_;

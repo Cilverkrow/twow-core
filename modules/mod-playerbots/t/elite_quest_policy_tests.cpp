@@ -146,6 +146,19 @@ int main()
             FormatRewardLine(f, 3, 99).find(" rule=none judged=0 formed=1") != std::string::npos, "control row, 1b off");
     }
 
+    // 10) E4 cohort bit of the S7 / manager bucket key: only cohort modes split, bit 38, never into the quest id or team bits.
+    {
+        Require(BucketCohortBit(0, 7) == 0 && BucketCohortBit(1, 7) == 0 && BucketCohortBit(4, 7) == 0, "no split for 0 / 1 / invalid");
+        Require(BucketCohortBit(2, 7) == (std::uint64_t(1) << 38) && BucketCohortBit(2, 8) == 0, "mode 2: odd guid sets bit 38");
+        Require(BucketCohortBit(3, 9) == (std::uint64_t(1) << 38) && BucketCohortBit(3, 10) == 0, "mode 3: the same bit (key split)");
+        std::uint64_t const key = (std::uint64_t(1) << 40) ^ (std::uint64_t(1) << 39) ^ 0xFFFFFFFFu;
+        Require(((key ^ BucketCohortBit(2, 1)) & 0xFFFFFFFFu) == 0xFFFFFFFFu, "the quest id (low 32 bits) is unchanged");
+        Require(((key ^ BucketCohortBit(2, 1)) >> 39) == (key >> 39), "map and team bits unchanged");
+        Require((key ^ BucketCohortBit(2, 1)) != (key ^ BucketCohortBit(2, 2)), "the two cohorts get two buckets");
+        // The form floor of a 2-member group on 255 (QL_eff 20): refused at 20 (size), formed at 25 (1b), MinGroup 2 at 20.
+        Require(!MayForm(2, 20, 20, 3, 5) && MayForm(2, 25, 20, 3, 5) && MayForm(2, 20, 20, 2, 5), "255 form floor");
+    }
+
     std::cout << "elite_quest_policy: all tests passed\n";
     return 0;
 }
