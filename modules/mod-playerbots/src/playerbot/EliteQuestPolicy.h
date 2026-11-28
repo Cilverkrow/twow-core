@@ -126,6 +126,16 @@ inline bool MayForm(std::uint32_t size, std::uint32_t minLevel, std::uint32_t qu
     return Pursue(size, minLevel, minLevel, questLevel, minGroup, soloLevelsAbove);
 }
 
+// E4 cohort (design v0.3, CLI-GRP): with a cohort mode (2 / 3) the S7 / manager bucket key (map << 40, team << 39, quest id
+// below 2^32) carries the bot's cohort bit at bit 38, so every formed group holds one cohort and its leader's cohort is the
+// group's. Mode 0 / 1 (and an invalid mode): 0, the key as before. GroupDirectivePolicy.h (no include of this header) mirrors it
+// through Rules::eliteCohortSplit; the contract pins both.
+constexpr unsigned BucketCohortShift = 38;
+inline std::uint64_t BucketCohortBit(std::uint32_t mode, std::uint32_t guidLow)
+{
+    return mode == cohort::ModeOnlyB || mode == cohort::ModeOnlyA ? std::uint64_t(guidLow & 1u) << BucketCohortShift : 0;
+}
+
 // Config (ultracode review 28.11. finding "clamped silently"): a raw value outside the range is invalid - the loader writes one
 // error line and uses the default, never the nearest (most permissive) bound.
 inline bool ValidMinGroup(std::int32_t raw)

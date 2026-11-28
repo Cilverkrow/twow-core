@@ -197,6 +197,10 @@ private:
     std::uint32_t passFormUs = 0;   // time in FormOne during the running scan
     ScanRound round;
     Minute minute;
+    // WS30-ELITE-QUEST-01 E4 (QuestElite.Defer): the buckets refused in the running clock minute (form_refused once per bucket
+    // and minute; a refused bucket comes back each round). Empty with the key 0.
+    std::unordered_set<std::uint64_t> eliteRefused;
+    std::uint32_t eliteRefusedMinute = 0;
     std::deque<StagedForm> forming;                 // StagedOps
     std::deque<StagedRelease> releasing;
     std::unordered_set<std::uint32_t> staged;      // bots in either queue

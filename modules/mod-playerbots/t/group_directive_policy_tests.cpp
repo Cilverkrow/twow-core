@@ -58,6 +58,7 @@ public:
     std::vector<LeaveCall> leaves;
     std::vector<std::pair<std::uint32_t, sv::Event>> posts;
     std::vector<std::string> lines;
+    std::vector<std::uint32_t> eliteRefused;   // WS30-ELITE-QUEST-01 E4: form_refused calls (the leader guid)
 
     bool SupervisorApplies(std::uint32_t) override { return supervisor; }
     bool S7Owns(std::uint32_t low) override
@@ -97,6 +98,7 @@ public:
         return true;
     }
     void Line(char const* line) override { lines.emplace_back(line); }
+    void EliteFormRefused(std::uint32_t leaderLow) override { eliteRefused.push_back(leaderLow); }
 
     std::size_t CountLines(char const* needle) const
     {
@@ -796,6 +798,88 @@ void TestQuestAttempts()
 
 // OB-10 note on #984: a Status lost to a full ring leaves the old wish behind. A wish older than WishFreshMs (1.5 periods)
 // is no wish, even while it is younger than kStaleMs; a wish of the latest period forms as before.
+// WS30-ELITE-QUEST-01 E4 (QuestElite.Defer): the form floor reaches the engine only through Rules (GroupManager.cpp hands it
+// PlayerbotAI::EliteMayForm with the key on). Null = the old forming; a refused bucket forms nothing and counts once per
+// clock minute; with a cohort mode the bucket key splits the cohorts (odd / even guid never share a group).
+bool FloorNeedsThree(std::uint32_t questId, std::uint32_t, std::uint32_t size, std::uint32_t)
+{
+    return questId != 300 || size >= 3;
+}
+
+void TestEliteFormFloor()
+{
+    Rules r;
+    r.mode = 1;
+    r.types = kTypeQuest;
+    r.statusSeconds = 10;
+    r.intervalMs = 1000;
+    auto two = [](World& w, std::uint32_t a, std::uint32_t b) {
+        SetStatus(w, a, 1000, 0.0f, 0.0f, 300, -1);
+        SetStatus(w, b, 1000, 100.0f, 0.0f, 300, -1);
+        SetEdge(w, a, 1000);
+        SetEdge(w, b, 1000);
+        SetWish(w, a, 1000, 300, 0.0f, 0.0f);
+        SetWish(w, b, 1000, 300, 100.0f, 0.0f);
+    };
+    // (a) no floor (key 0): the pair forms as before.
+    {
+        Engine e;
+        World w;
+        FakeIo io;
+        two(w, 1, 2);
+        Run(e, w, r, io, 1000);
+        Require(io.joins.size() == 1 && io.joins[0].questId == 300 && io.eliteRefused.empty(), "E4 off: the pair forms");
+    }
+    // (b) the floor refuses a pair: no join; form_refused once in the clock minute, again in the next one.
+    {
+        Rules rf = r;
+        rf.eliteFormOk = &FloorNeedsThree;
+        Engine e;
+        World w;
+        FakeIo io;
+        two(w, 1, 2);
+        std::uint32_t t = 1000;
+        Run(e, w, rf, io, t);
+        for (int i = 0; i < 10; ++i)
+        {
+            t += 1000;
+            Refresh(w, t);
+            Run(e, w, rf, io, t);
+        }
+        Require(io.joins.empty(), "E4: a refused pair forms no group");
+        Require(io.eliteRefused.size() == 1 && io.eliteRefused[0] != 0, "E4: form_refused once per bucket and minute");
+        t = 26000;   // seconds clock 100025: the next clock minute
+        Refresh(w, t);
+        Run(e, w, rf, io, t);
+        Require(io.eliteRefused.size() == 2 && io.joins.empty(), "E4: counted again in the next minute, still not formed");
+        // A third bot in reach: the formation of three passes the floor and forms.
+        SetStatus(w, 3, t, 50.0f, 0.0f, 300, -1);
+        SetEdge(w, 3, t);
+        SetWish(w, 3, t, 300, 50.0f, 0.0f);
+        t += 1000;
+        Refresh(w, t);
+        Run(e, w, rf, io, t);
+        Require(!io.joins.empty() && io.joins[0].questId == 300, "E4: three bots pass the floor and form");
+    }
+    // (c) cohort split: an odd and an even bot never share a bucket; two odd bots form.
+    {
+        Rules rc = r;
+        rc.eliteCohortSplit = true;
+        Engine e;
+        World w;
+        FakeIo io;
+        two(w, 1, 2);
+        Run(e, w, rc, io, 1000);
+        Require(io.joins.empty(), "cohort split: odd + even form no group");
+        Engine e2;
+        World w2;
+        FakeIo io2;
+        two(w2, 1, 3);
+        Run(e2, w2, rc, io2, 1000);
+        Require(io2.joins.size() == 1 && io2.joins[0].questId == 300, "cohort split: two odd bots form");
+    }
+}
+
 void TestWishLeftover()
 {
     Require(WishFreshMs(10) == 15000 && WishFreshMs(0) == 0, "WishFreshMs: 1.5 status periods");
@@ -2730,6 +2814,7 @@ int main()
     TestLeftReasons();
     TestAckWord();
     TestSelfLeft();
+    TestEliteFormFloor();
     TestLeftAckStale();
     TestOsc();
     TestLeftQuest();
