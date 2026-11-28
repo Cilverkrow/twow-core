@@ -903,6 +903,59 @@ void TestEliteFormFloor()
         Require(io.joins.size() == 1 && io.joins[0].questId == 400, "Q2: the next waiting quest forms");
         Require(e.QuestAttempts(1, 300) == 0 && e.QuestAttempts(2, 300) == 0, "Q2: still no attempt on the refused quest");
     }
+    // (e) OB-10 Q2 option 1, aligned expiry: a lock ends at the next multiple of the retry cooldown, never 0 s on a boundary.
+    Require(EliteLockUntil(100000, 60) == 100020 && EliteLockUntil(100020, 60) == 100080 &&
+        EliteLockUntil(100079, 60) == 100080 && EliteLockUntil(100000, 0) == 100000,
+        "EliteLockUntil: the next boundary, a boundary locks to the next one, cooldown 0 = no lock");
+    auto addBot = [](World& w, std::uint32_t low, std::uint32_t t, float x) {
+        SetStatus(w, low, t, x, 0.0f, 300, -1);
+        SetEdge(w, low, t);
+        SetWish(w, low, t, 300, x, 0.0f);
+    };
+    Rules ra = r;
+    ra.eliteFormOk = &FloorNeedsThree;
+    ra.wishSkipBlocked = true;
+    ra.retryCooldownMinutes = 1;   // boundaries every 60 s: seconds clock 100020, 100080, ...
+    // Two staggered pairs: refused 10 s apart, both locked to the same boundary, then the four bots form one group there
+    // (with now + cooldown the pairs would come back at 100060 / 100070 and never pool).
+    {
+        Engine e;
+        World w;
+        FakeIo io;
+        two(w, 1, 2);
+        Run(e, w, ra, io, 1000);   // seconds clock 100000
+        Require(io.joins.empty() && e.View().BlockedForBot(1, 300) && e.View().BlockedForBot(2, 300),
+            "staggered: the first pair is refused and locked");
+        std::uint32_t t = Tick(e, w, ra, io, 1000, 10000);
+        addBot(w, 3, t + 1000, 50.0f);
+        addBot(w, 4, t + 1000, 25.0f);
+        t = Tick(e, w, ra, io, t, 11000);   // 100010
+        Require(io.joins.empty() && e.View().BlockedForBot(3, 300) && e.View().BlockedForBot(4, 300),
+            "staggered: the second pair is refused and locked");
+        t = Tick(e, w, ra, io, t, 20000);   // 100019
+        Require(io.joins.empty() && e.View().BlockedForBot(1, 300) && e.View().BlockedForBot(3, 300),
+            "staggered: both pairs still locked before the boundary");
+        t = Tick(e, w, ra, io, t, 21000);   // 100020 = the boundary
+        Require(!io.joins.empty(), "staggered: both pairs unlock at the same boundary and form");
+        for (auto const& j : io.joins)
+            Require(j.questId == 300 && j.inviter == io.joins[0].inviter, "staggered: one group of the four bots");
+        Require(e.QuestAttempts(1, 300) == 0 && e.QuestAttempts(3, 300) == 0, "staggered: no attempt charged by the locks");
+    }
+    // A refusal exactly on a boundary (100020 % 60 == 0) locks to the next boundary, not for 0 s.
+    {
+        Engine e;
+        World w;
+        FakeIo io;
+        Run(e, w, ra, io, 1000);   // seconds clock origin 100000, no bots
+        std::uint32_t t = Tick(e, w, ra, io, 1000, 20000);
+        addBot(w, 1, t + 1000, 0.0f);
+        addBot(w, 2, t + 1000, 100.0f);
+        t = Tick(e, w, ra, io, t, 21000);   // 100020
+        Require(io.joins.empty() && e.View().BlockedForBot(1, 300) && e.View().BlockedForBot(2, 300),
+            "boundary: a refusal on the boundary is locked (not 0 s)");
+        t = Tick(e, w, ra, io, t, 80000);   // 100079
+        Require(io.joins.empty() && e.View().BlockedForBot(1, 300), "boundary: locked up to the next boundary");
+    }
 }
 
 // OB-10 note on #984: a Status lost to a full ring leaves the old wish behind. A wish older than WishFreshMs (1.5 periods)

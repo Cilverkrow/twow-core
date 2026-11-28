@@ -807,6 +807,14 @@ inline std::uint32_t WishFreshMs(std::uint32_t statusSeconds)
     return ms > 0xFFFFFFFFu ? 0xFFFFFFFFu : std::uint32_t(ms);
 }
 
+// WS30-ELITE-QUEST-01 E4 refusal lock (OB-10 Q2, option 1 aligned expiry): a lock ends at the next multiple of the retry
+// cooldown on the seconds clock, so bots locked at different times come back together (staggered pairs pool). A refusal on
+// a boundary locks to the next one, never 0 s; a refusal just before one gets a short lock. Cooldown 0: no lock (now).
+inline std::uint32_t EliteLockUntil(std::uint32_t nowSec, std::uint32_t cooldownSec)
+{
+    return cooldownSec ? (nowSec / cooldownSec + 1) * cooldownSec : nowSec;
+}
+
 inline float Dist2d(float ax, float ay, float bx, float by)
 {
     float const dx = ax - bx;
@@ -2706,13 +2714,14 @@ private:
                     io.EliteFormRefused(formed.front().front().guid);
                 if (pick == formed.size())
                 {
-                    // OB-10 Q2 (28.11.): with the wish skip on, every candidate of the refused bucket is locked on the quest for
-                    // the retry cooldown in its own store (no attempt, no GRP2030 exhaust hold); the view lists the pair, so the
-                    // bot's wish moves on to its next waiting quest. WishSkipBlocked 0: no lock (the wish stays, a named limit).
+                    // OB-10 Q2 (28.11.): with the wish skip on, every candidate of the refused bucket is locked on the quest up
+                    // to the next retry-cooldown boundary (EliteLockUntil) in its own store (no attempt, no GRP2030 exhaust
+                    // hold); the view lists the pair, so the bot's wish moves on to its next waiting quest. WishSkipBlocked 0:
+                    // no lock (the wish stays, a named limit).
                     if (hold_.keepBlocked)
                         for (quest_groups::Candidate const& c : bucket.second)
                         {
-                            eliteLock_[quest_groups::BlockKey(c.guid, questId)] = nowSec_ + retryCooldownSec_;
+                            eliteLock_[quest_groups::BlockKey(c.guid, questId)] = EliteLockUntil(nowSec_, retryCooldownSec_);
                             io.EliteRefusalLocked(c.guid);
                         }
                     continue;
