@@ -2540,6 +2540,14 @@ bool TravelTarget::IsDestinationDeathSuppressed(TravelDestination const* destina
     return it != destinationDeaths.end() && destination_death::IsSuppressed(it->second, WorldTimer::getMSTime());
 }
 
+uint8 TravelTarget::DestinationDeathCount(TravelDestination const* destination) const
+{
+    auto const it = destinationDeaths.find(destination);
+    if (it == destinationDeaths.end() || destination_death::IsSuppressed(it->second, WorldTimer::getMSTime()))
+        return 0;
+    return it->second.source == destination_death::SourceDeath ? it->second.deaths : 0;
+}
+
 // Re-deaths at camps (AiPlayerbot.DestinationDeaths.CampBlock, CLI-ROT adds analysis 25.10.2026): the position is the key, not the
 // destination - half of the re-deaths had another travel entry than the death before, 43 % none (corpse run, on the way).
 void TravelTarget::OnCampDeath(uint32 attackers)

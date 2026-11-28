@@ -1159,6 +1159,29 @@ bool PlayerbotAIConfig::Initialize()
     plannerBrainBonusMax = config.GetFloatDefault("AiPlayerbot.Planner.BrainBonusMax", 0.0f);
     plannerTurnInWorkSec = config.GetFloatDefault("AiPlayerbot.Planner.TurnInWorkSec", 0.0f);
     plannerGrindKillsPerMin = config.GetFloatDefault("AiPlayerbot.Planner.GrindKillsPerMin", 2.0f);
+    // W2 / W3 (twow-repo#726; default 0): the value model and death as a cost. Modes 0..4; any other value is 0 (fail closed).
+    plannerValueModel = uint32(config.GetIntDefault("AiPlayerbot.Planner.ValueModel", 0));
+    if (plannerValueModel > 4)
+    {
+        sLog.outError("[Planner] config key=Planner.ValueModel value=%u result=0 (0 off, 1 all, 2 cohort B, 3 cohort A, 4 shadow)",
+            plannerValueModel);
+        plannerValueModel = 0;
+    }
+    plannerObjectiveWorkSec = std::max(0.0f, config.GetFloatDefault("AiPlayerbot.Planner.ObjectiveWorkSec", 120.0f));
+    plannerPickupWorkSec = std::max(0.0f, config.GetFloatDefault("AiPlayerbot.Planner.PickupWorkSec", 10.0f));
+    plannerFinishSec = std::max(0.0f, config.GetFloatDefault("AiPlayerbot.Planner.FinishSec", 0.0f));
+    plannerMinRemaining = std::min(1.0f, std::max(0.0f, config.GetFloatDefault("AiPlayerbot.Planner.MinRemaining", 0.1f)));
+    plannerDeathCost = uint32(config.GetIntDefault("AiPlayerbot.Planner.DeathCost", 0));
+    if (plannerDeathCost > 4)
+    {
+        sLog.outError("[Planner] config key=Planner.DeathCost value=%u result=0 (0 off, 1 all, 2 cohort B, 3 cohort A, 4 shadow)",
+            plannerDeathCost);
+        plannerDeathCost = 0;
+    }
+    plannerDeathCostSec = std::max(0.0f, config.GetFloatDefault("AiPlayerbot.Planner.DeathCostSec", 0.0f));
+    plannerRiskPerLevel = std::max(0.0f, config.GetFloatDefault("AiPlayerbot.Planner.RiskPerLevel", 0.0f));
+    plannerRiskPerDestDeath = std::max(0.0f, config.GetFloatDefault("AiPlayerbot.Planner.RiskPerDestDeath", 0.0f));
+    plannerRiskMax = std::min(0.95f, std::max(0.0f, config.GetFloatDefault("AiPlayerbot.Planner.RiskMax", 0.9f)));
     plannerMaxHoldSec = plannerSec("AiPlayerbot.Planner.MaxHoldSec", 1800, 0, 86400);
     plannerRepeatableRetakeSec = plannerSec("AiPlayerbot.Planner.RepeatableRetakeSec", 1800, 0, 86400);
     plannerRepeatableMaxPerHour = uint32(config.GetIntDefault("AiPlayerbot.Planner.RepeatableMaxPerHour", 1));
@@ -2539,6 +2562,9 @@ bool PlayerbotAIConfig::Initialize()
             {"Planner.DangerTopN", Value(plannerDangerTopN)},
             {"Planner.DeadProbeYards", Value(plannerDeadProbeYards)},
             {"Planner.DeadWaitMaxSec", Value(plannerDeadWaitMaxSec)},
+            {"Planner.DeathCost", Value(plannerDeathCost)},
+            {"Planner.DeathCostSec", Value(plannerDeathCostSec)},
+            {"Planner.FinishSec", Value(plannerFinishSec)},
             {"Planner.GiverIndex", Value(plannerGiverIndex)},
             {"Planner.GiverIndexVerify", Value(plannerGiverIndexVerify)},
             {"Planner.GiverPrefilter", Value(plannerGiverPrefilter)},
@@ -2550,14 +2576,21 @@ bool PlayerbotAIConfig::Initialize()
             {"Planner.MaxIdleSec", Value(plannerMaxIdleSec)},
             {"Planner.MinBindSec", Value(plannerMinBindSec)},
             {"Planner.MinDwellSec", Value(plannerMinDwellSec)},
+            {"Planner.MinRemaining", Value(plannerMinRemaining)},
+            {"Planner.ObjectiveWorkSec", Value(plannerObjectiveWorkSec)},
+            {"Planner.PickupWorkSec", Value(plannerPickupWorkSec)},
             {"Planner.RelocMinYards", Value(plannerRelocMinYards)},
             {"Planner.RelocSlack", Value(plannerRelocSlack)},
             {"Planner.RepeatableMaxPerHour", Value(plannerRepeatableMaxPerHour)},
             {"Planner.RepeatableRetakeSec", Value(plannerRepeatableRetakeSec)},
+            {"Planner.RiskMax", Value(plannerRiskMax)},
+            {"Planner.RiskPerDestDeath", Value(plannerRiskPerDestDeath)},
+            {"Planner.RiskPerLevel", Value(plannerRiskPerLevel)},
             {"Planner.RouteFactor", Value(plannerRouteFactor)},
             {"Planner.SwitchCost", Value(plannerSwitchCost)},
             {"Planner.TimeTrace", Value(plannerTimeTrace)},
             {"Planner.TurnInWorkSec", Value(plannerTurnInWorkSec)},
+            {"Planner.ValueModel", Value(plannerValueModel)},
             {"Planner.WriteCohort", Value(plannerWriteCohort)},
             {"PotionFind.BySpell", Value(potionFindBySpell)},
             {"ProfessionTraining.NearRadius", Value(professionTrainingNearRadius)},

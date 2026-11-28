@@ -778,6 +778,27 @@ void TestPlanMinP3()
     Require(n == std::strlen(big) && n + 1 < sizeof(big) && n > maxTail.size() &&
         std::string(big).compare(n - maxTail.size(), maxTail.size(), maxTail) == 0,
         "the longest [PlanMin] line fits kPlanMinBuf, not cut");
+    // W2 / W3 (twow-repo#726): the model fields after the P-3a ones; the longest line with them still fits.
+    std::size_t const p3Len = n;
+    n = AppendPlanMinModel(big, sizeof(big), n, full);
+    std::string const vmTail = " dc_cand=4294967295 dc_top_risk_milli=4294967295";
+    Require(n > p3Len && n == std::strlen(big) && n + 1 < sizeof(big) &&
+        std::string(big).compare(n - vmTail.size(), vmTail.size(), vmTail) == 0 &&
+        std::string(big).find(" vm_plans=4294967295 vm_diff=4294967295 ") == p3Len,
+        "the [PlanMin] line with the W2 / W3 fields fits kPlanMinBuf, not cut");
+    PlanMinCounts one;
+    one.vmPlans = 3;
+    one.vmDiff = 1;
+    one.vmToObj = 1;
+    one.dcCand = 2;
+    one.dcTopRiskMilli = 300;
+    char small[kPlanMinBuf];
+    std::size_t const baseLen = FormatPlanMin(small, sizeof(small), 'A', 7, one, false);
+    std::string const base(small);
+    std::size_t const vmLen = AppendPlanMinModel(small, sizeof(small), baseLen, one);
+    Require(std::string(small).compare(0, baseLen, base) == 0 && std::string(small).substr(baseLen) ==
+        " vm_plans=3 vm_diff=1 vm_to_obj=1 vm_to_pick=0 vm_to_turnin=0 vm_to_grind=0 dc_cand=2 dc_top_risk_milli=300" &&
+        vmLen == std::strlen(small), "the model fields only append; the P-2b part is unchanged");
 }
 
 // twow-repo#726 (OB-60 review 9f5669b7, OB-10 5a445aa4 + Nachtrag 1 1e3b50d1): F2 the #416 hold ends with a pick change or MinBind

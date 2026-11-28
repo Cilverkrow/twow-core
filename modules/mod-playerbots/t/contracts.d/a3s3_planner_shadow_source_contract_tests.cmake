@@ -65,6 +65,8 @@ set(PLANNER_KEYS Planner Planner.BrainBonusMax Planner.BudgetMs Planner.DangerCe
   Planner.DeadProbeYards Planner.DeadWaitMaxSec Planner.GiverIndex Planner.GiverIndexVerify Planner.GiverPrefilter Planner.GiverPrefilterVerify Planner.GrindKillsPerMin Planner.Margin Planner.MaxCandidates Planner.MaxHoldSec
   Planner.MaxIdleSec Planner.MinBindSec Planner.MinDwellSec Planner.RelocMinYards Planner.RelocSlack Planner.RepeatableMaxPerHour
   Planner.RepeatableRetakeSec Planner.RouteFactor Planner.SwitchCost Planner.TimeTrace Planner.TurnInWorkSec Planner.WriteCohort
+  Planner.ValueModel Planner.ObjectiveWorkSec Planner.PickupWorkSec Planner.FinishSec Planner.MinRemaining   # W2 (twow-repo#726)
+  Planner.DeathCost Planner.DeathCostSec Planner.RiskPerLevel Planner.RiskPerDestDeath Planner.RiskMax       # W3 (twow-repo#726)
   Replan Replan.Shadow)   # R9-2 (twow-repo#575): the progress meter keys in the planner tick
 
 # ---- (a) writes nothing -----------------------------------------------------------------------------------------------------

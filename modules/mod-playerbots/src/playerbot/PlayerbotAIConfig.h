@@ -1020,6 +1020,18 @@ public:
     float plannerBrainBonusMax = 0.0f;
     float plannerTurnInWorkSec = 0.0f;
     float plannerGrindKillsPerMin = 2.0f;
+    // W2 / W3 (twow-repo#726, OB-10 planner review 921038f9; default 0): the value model and death as a cost (PlannerPolicy.h
+    // ValueParams, ModelModeFor). 0 off, 1 all, 2 cohort B, 3 cohort A, 4 shadow; any other value is 0 with one error line.
+    uint32 plannerValueModel = 0;
+    float plannerObjectiveWorkSec = 120.0f;
+    float plannerPickupWorkSec = 10.0f;
+    float plannerFinishSec = 0.0f;
+    float plannerMinRemaining = 0.1f;
+    uint32 plannerDeathCost = 0;
+    float plannerDeathCostSec = 0.0f;
+    float plannerRiskPerLevel = 0.0f;
+    float plannerRiskPerDestDeath = 0.0f;
+    float plannerRiskMax = 0.9f;
     uint32 plannerMaxHoldSec = 1800;
     uint32 plannerRepeatableRetakeSec = 1800;
     uint32 plannerRepeatableMaxPerHour = 1;
