@@ -113,6 +113,10 @@ function(check_plan text out)
       "        if (liveTarget)   // W3: only with DeathCost != 0 for the bot\n            s.c.destDeaths = liveTarget->DestinationDeathCount(dest);"
       "            if (modelOn)   // W2 / W3: only with ValueModel or DeathCost != 0 for the bot\n            {\n                s.c.remaining = RemainingShare(bot, quest);"
       "    if (modelOn && !pool.empty())\n    {\n        ++c.vmPlans;"
+      "        ValueParams noDeath = modelFull;   // the full model without W3 (= W2 only, or the old rule when W2 is off)\n        noDeath.deathCost = false;"
+      "            std::size_t const nOld = Rank(pool.data(), pool.size(), w, topOld, 1);"
+      "            std::size_t const nFull = Rank(pool.data(), pool.size(), w, topFull, 1, &modelFull);\n            if (nFull && (!nNoDeath || keyOf(topFull[0]) != keyOf(topNoDeath[0])))\n                ++c.dcDiff;"
+      "                if (!cand.blockedReason && DeathRisk(cand, modelFull) > 0.0f)   // OB-60 M2: eligible candidates only"
       "        if (sPlayerbotAIConfig.plannerValueModel || sPlayerbotAIConfig.plannerDeathCost)\n            AppendPlanMinModel(buf, sizeof(buf), len, out.sums[i]);")
     set(needle "${v}")
     count_text("${text}" needle n)
@@ -215,6 +219,12 @@ string(REPLACE "        if (sPlayerbotAIConfig.plannerValueModel || sPlayerbotAI
   "        AppendPlanMinModel" m "${shadow_cpp}")
 check_plan("${m}" r)
 expect_fail("${r}" "[PlanMin] model fields at key 0")
+string(REPLACE "        noDeath.deathCost = false;" "" m "${shadow_cpp}")
+check_plan("${m}" r)
+expect_fail("${r}" "dc_diff compared against a model that still has W3")
+string(REPLACE "if (!cand.blockedReason && DeathRisk(" "if (DeathRisk(" m "${shadow_cpp}")
+check_plan("${m}" r)
+expect_fail("${r}" "dc_cand counts blocked candidates")
 string(REPLACE "        return 0;\n    return it->second.source" "        return it->second.deaths;\n    return it->second.source" m "${travel_cpp}")
 check_travel("${m}" "${travel_h}" r)
 expect_fail("${r}" "a suppressed destination counted")
