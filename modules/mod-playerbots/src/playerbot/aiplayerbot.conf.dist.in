@@ -1873,6 +1873,18 @@ AiPlayerbot.Planner.GiverIndex = 0
 # "[PlanIndex] verify" line (n_orig, n_ix, mismatch, first_idx, cand, maps, portals, buckets, wide). It runs after the plan's time
 # is read and changes no plan, but it costs a second fetch on the map thread, so a measured run keeps it 0. 0 = off (default).
 AiPlayerbot.Planner.GiverIndexVerify = 0
+# A3 step 3 planner PLAN-COST-01 C1 (twow-repo#776): the planner's turn-in and objective fetches with two or more asked quests
+# walk every quest key of the travel table; 1 = they look each asked quest up by key instead, in the walk order stored once at
+# boot (the walk rank), and return the same list in the same order (cheaper; with Planner.BudgetMs fewer plans are cut). The
+# rank is built at boot only when this is not 0 (one "[PlanFetchKey] built" line). A rank that no longer fits the table walks as
+# before and shows fetchkey=stale in [PlanTime] (a finding). Cohort rule: 0 = off (default), 1 = every bot, 2 = cohort B (odd
+# low guid), 3 = cohort A; any other value is 0 with one error line at load. [PlanTime] ends with fetchkey=<take>/<obj>
+# (key, stale, miss or -) and fkv= when it is not 0.
+AiPlayerbot.Planner.QuestFetchByKey = 0
+# The check of Planner.QuestFetchByKey: N = every N-th fetch by key also runs the walk and writes one "[PlanFetchKey]" line (stage,
+# walk_n, key_n, first_diff, mismatch). It runs after the plan's time is read and changes no plan, but it costs a second fetch, so
+# a measured run keeps it 0. 0 = off (default).
+AiPlayerbot.Planner.QuestFetchByKeyVerify = 0
 # A3 R9 / R2 (twow-repo#575, R9-REPLAN-INTERFACE v5, R9-PREREG C2; pair R9-2): the progress meter. It runs in the planner tick, so
 # both keys need AiPlayerbot.Supervisor to apply to the bot and AiPlayerbot.Planner >= 1; set alone they log nothing. Each tick it
 # measures the progress toward the bot's live travel target (distance, quest credit, skill for professions) and,
