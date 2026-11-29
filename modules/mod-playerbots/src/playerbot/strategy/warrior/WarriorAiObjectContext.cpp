@@ -140,6 +140,7 @@ namespace ai
                 creators["sword and board"] = [](PlayerbotAI* ai) { return new SwordAndBoardTrigger(ai); };
                 creators["shield bash on enemy healer"] = [](PlayerbotAI* ai) { return new ShieldBashInterruptEnemyHealerSpellTrigger(ai); };
                 creators["battle stance"] = [](PlayerbotAI* ai) { return new BattleStanceTrigger(ai); };
+                creators["charge step back"] = [](PlayerbotAI* ai) { return new ChargeStepBackTrigger(ai); };   // twow-repo#726 PULL-SELF C2
                 creators["defensive stance"] = [](PlayerbotAI* ai) { return new DefensiveStanceTrigger(ai); };
                 creators["berserker stance"] = [](PlayerbotAI* ai) { return new BerserkerStanceTrigger(ai); };
                 // TurtleWoW Prot Warrior DT 3/3 auto-Berserker swap:
@@ -190,6 +191,7 @@ namespace ai
                 creators["devastate"] = [](PlayerbotAI* ai) { return new CastDevastateAction(ai); };
                 creators["overpower"] = [](PlayerbotAI* ai) { return new CastOverpowerAction(ai); };
                 creators["charge"] = [](PlayerbotAI* ai) { return new CastChargeAction(ai); };
+                creators["charge step back"] = [](PlayerbotAI* ai) { return new ChargeStepBackAction(ai); };   // twow-repo#726 PULL-SELF C2
                 creators["bloodthirst"] = [](PlayerbotAI* ai) { return new CastBloodthirstAction(ai); };
                 creators["rend"] = [](PlayerbotAI* ai) { return new CastRendAction(ai); };
                 creators["rend on attacker"] = [](PlayerbotAI* ai) { return new CastRendOnAttackerAction(ai); };

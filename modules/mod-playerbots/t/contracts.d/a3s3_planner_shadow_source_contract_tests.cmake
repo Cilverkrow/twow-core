@@ -63,7 +63,7 @@ read_file("${PB_SOURCE_DIR}/strategy/actions/ChooseTravelTargetAction.cpp" choos
 
 set(PLANNER_KEYS Planner Planner.BrainBonusMax Planner.BudgetMs Planner.DangerCells Planner.DangerPenalty Planner.DangerTopN
   Planner.DeadProbeYards Planner.DeadWaitMaxSec Planner.GiverIndex Planner.GiverIndexVerify Planner.GiverPrefilter Planner.GiverPrefilterVerify Planner.GrindKillsPerMin Planner.Margin Planner.MaxCandidates Planner.MaxHoldSec
-  Planner.MaxIdleSec Planner.MinBindSec Planner.MinDwellSec Planner.QuestFetchByKey Planner.QuestFetchByKeyVerify Planner.RelocMinYards Planner.RelocSlack Planner.RepeatableMaxPerHour
+  Planner.MaxIdleSec Planner.MinBindSec Planner.MinDwellSec Planner.ModeGuard Planner.QuestFetchByKey Planner.QuestFetchByKeyVerify Planner.RelocMinYards Planner.RelocSlack Planner.RepeatableMaxPerHour
   Planner.RepeatableRetakeSec Planner.RouteFactor Planner.SwitchCost Planner.TimeTrace Planner.TurnInWorkSec Planner.WriteCohort
   Replan Replan.Shadow)   # R9-2 (twow-repo#575): the progress meter keys in the planner tick
 
