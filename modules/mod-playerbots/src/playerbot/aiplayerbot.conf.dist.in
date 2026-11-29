@@ -1204,6 +1204,16 @@ AiPlayerbot.QuestLoop.EmptyCampHold = 0
 # would reward it now; the turn-in at the NPC is the old one ("talk to quest giver"). Quests the bot could only take again are no
 # turn-in. Cohort mode: 0 = off (default), 1 = all bots, 2 = cohort B (odd guid), 3 = cohort A (even guid); other values act like 0.
 AiPlayerbot.QuestTurnIn.RepeatableAutoComplete = 0
+# twow-repo#786 (bug fix): with full bags a quest reward chosen from several, or a fixed reward item, was lost - the quest counted
+# as rewarded. 1 = no reward without space for it: the turn-in waits. The pick of the reward does not change. With
+# QuestFirstProgression.TurnInParkFailures > 0 a held turn-in also does not count as open and its taker is not active; with 0 the
+# bot may walk to the taker again while its bags are full (a time cost, no loss).
+# "[QuestReward] state=bags_full ... stage= applied=0|1 open=" (applied=0: a reward handed out without space; stage 0 choice
+# item, 1 fixed item, 2 free slot count) and "state=bags_full_end held_s= open=" once it fits again (written at the next quest
+# request or turn-in; a bags_full without its end was still held when the run ended). open = quests the bot holds after the line.
+# At stage 2 (free slot count) a stacking item may still fit.
+#   0 = off (default), 1 = every bot, 2 = only cohort B (odd low guid), 3 = only cohort A (even low guid); other values act like 0.
+AiPlayerbot.QuestTurnIn.BagSpaceGuard = 0
 
 # twow-repo#485: with 1, quest givers and takers that are game objects spawned
 # only by a script (gameobject.spawntimesecsmin < 0, e.g. GO 270, the taker of

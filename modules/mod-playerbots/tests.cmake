@@ -967,6 +967,21 @@ add_test(NAME far_move_policy
   COMMAND far_move_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
+# twow-repo#786 (AiPlayerbot.QuestTurnIn.BagSpaceGuard): the hold book of turn-ins without bag space (QuestRewardBagPolicy.h);
+# source contract in t/contracts.d.
+add_executable(quest_reward_bag_policy_tests
+  "${PB_MODULE_DIR}/t/quest_reward_bag_policy_tests.cpp")
+
+target_include_directories(quest_reward_bag_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(quest_reward_bag_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME quest_reward_bag_policy
+  COMMAND quest_reward_bag_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
 # twow-repo#601 owner rule R1: StaleKeepZone / StartZoneMinLevel (ZoneKeepPolicy.h); source contract in t/contracts.d.
 add_executable(zone_keep_policy_tests
   "${PB_MODULE_DIR}/t/zone_keep_policy_tests.cpp")

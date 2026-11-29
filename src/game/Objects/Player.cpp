@@ -15015,6 +15015,33 @@ bool Player::CanRewardQuest(Quest const *pQuest, uint32 reward, bool msg) const
     if (!CanRewardQuest(pQuest, msg))
         return false;
 
+    RewardSpaceStage stage = RewardSpaceStage::Choice;
+    InventoryResult const res = CheckRewardSpace(pQuest, reward, &stage);
+    if (res == EQUIP_ERR_OK)
+        return true;
+
+    if (stage == RewardSpaceStage::FreeSlots)
+        SendEquipError(EQUIP_ERR_INVENTORY_FULL, nullptr, nullptr);
+    else if (res == EQUIP_ERR_INVENTORY_FULL)
+        SendQuestFailedAtTaker(pQuest->GetQuestId(), INVALIDREASON_QUEST_FAILED_INVENTORY_FULL);
+    else if (res == EQUIP_ERR_CANT_CARRY_MORE_OF_THIS)
+        SendQuestFailedAtTaker(pQuest->GetQuestId(), INVALIDREASON_QUEST_FAILED_DUPLICATE_ITEM);
+    else if (stage == RewardSpaceStage::Choice)
+        SendEquipError(res, nullptr, nullptr, pQuest->RewChoiceItemId[reward]);
+    else
+        SendEquipError(res, nullptr, nullptr);
+    return false;
+}
+
+InventoryResult Player::CheckRewardSpace(Quest const *pQuest, uint32 reward, RewardSpaceStage* stage) const
+{
+    auto const failed = [stage](RewardSpaceStage at, InventoryResult res)
+    {
+        if (stage)
+            *stage = at;
+        return res;
+    };
+
     uint32 numRewardedItems = 0;
     if (pQuest->GetRewChoiceItemsCount() > 0)
     {
@@ -15024,15 +15051,7 @@ bool Player::CanRewardQuest(Quest const *pQuest, uint32 reward, bool msg) const
             ItemPosCountVec dest;
             InventoryResult res = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, pQuest->RewChoiceItemId[reward], pQuest->RewChoiceItemCount[reward]);
             if (res != EQUIP_ERR_OK)
-            {
-                if (res == EQUIP_ERR_INVENTORY_FULL)
-                    SendQuestFailedAtTaker(pQuest->GetQuestId(), INVALIDREASON_QUEST_FAILED_INVENTORY_FULL);
-                else if (res == EQUIP_ERR_CANT_CARRY_MORE_OF_THIS)
-                    SendQuestFailedAtTaker(pQuest->GetQuestId(), INVALIDREASON_QUEST_FAILED_DUPLICATE_ITEM);
-                else
-                    SendEquipError(res, nullptr, nullptr, pQuest->RewChoiceItemId[reward]);
-                return false;
-            }
+                return failed(RewardSpaceStage::Choice, res);
         }
     }
 
@@ -15045,25 +15064,14 @@ bool Player::CanRewardQuest(Quest const *pQuest, uint32 reward, bool msg) const
                 ItemPosCountVec dest;
                 InventoryResult res = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, pQuest->RewItemId[i], pQuest->RewItemCount[i]);
                 if (res != EQUIP_ERR_OK)
-                {
-                    if (res == EQUIP_ERR_INVENTORY_FULL)
-                        SendQuestFailedAtTaker(pQuest->GetQuestId(), INVALIDREASON_QUEST_FAILED_INVENTORY_FULL);
-                    else if (res == EQUIP_ERR_CANT_CARRY_MORE_OF_THIS)
-                        SendQuestFailedAtTaker(pQuest->GetQuestId(), INVALIDREASON_QUEST_FAILED_DUPLICATE_ITEM);
-                    else
-                        SendEquipError(res, nullptr, nullptr);
-                    return false;
-                }
+                    return failed(RewardSpaceStage::FixedItem, res);
                 numRewardedItems += dest.size();
             }
         }
     }
     if (CountFreeInventorySlots() < numRewardedItems)
-    {
-        SendEquipError(EQUIP_ERR_INVENTORY_FULL, nullptr, nullptr);
-        return false;
-    }
-    return true;
+        return failed(RewardSpaceStage::FreeSlots, EQUIP_ERR_INVENTORY_FULL);
+    return EQUIP_ERR_OK;
 }
 
 uint32 Player::CountFreeInventorySlots() const

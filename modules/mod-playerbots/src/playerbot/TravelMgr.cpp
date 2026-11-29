@@ -485,6 +485,11 @@ bool QuestRelationTravelDestination::IsActive(Player* bot, const PlayerTravelInf
     {
         if (!AI_VALUE2(bool, "group or", "following party,can turn in quest npc::" + std::to_string(GetEntry())))
             return false;
+
+        // twow-repo#786 (QuestTurnIn.BagSpaceGuard): the bot's own finished quest whose reward does not fit has no active taker -
+        // the trip to it ends (destination inactive) instead of running into a work timeout, and no refresh brings it back.
+        if (AI_VALUE(TravelTarget*, "travel target")->IsTurnInBagBlocked(GetQuestId()))
+            return false;
     }
 
     if (GetEntry() > 0)
@@ -2669,6 +2674,88 @@ uint32 TravelTarget::ParkedTurnInCount() const
     return count;
 }
 
+// twow-repo#786: the bags take reward `choice` (and the fixed reward items). Core's own check, without its packets.
+static bool RewardFits(Player* bot, Quest const* quest, uint32 choice)
+{
+    return bot->CheckRewardSpace(quest, choice) == EQUIP_ERR_OK;
+}
+
+// The switch alone: no reward without space, whatever the turn-in parking says.
+bool TravelTarget::BagSpaceGuardApplies() const
+{
+    return bot && ai::cohort::Applies(sPlayerbotAIConfig.questTurnInBagSpaceGuard, bot->GetGUIDLow());
+}
+
+// The travel side (not open, taker not active, no taker fetch) also needs turn-in parking on: only then do the turn-in gates ask
+// IsTurnInOpen - with parking off they would still count a held quest as finished work, and the bot may walk to the taker again.
+bool TravelTarget::BagSpaceGuardSteersTravel() const
+{
+    return sPlayerbotAIConfig.questFirstProgressionTurnInParkFailures && BagSpaceGuardApplies();
+}
+
+bool TravelTarget::IsTurnInBagBlocked(uint32 questId) const
+{
+    if (!BagSpaceGuardSteersTravel() || bot->GetQuestStatus(questId) != QUEST_STATUS_COMPLETE || bot->GetQuestRewardStatus(questId))
+        return false;
+
+    Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+    if (!quest)
+        return false;
+
+    Player* const player = bot;
+    return ai::reward_bags::Blocked(rewardBagHolds, questId, quest->GetRewChoiceItemsCount(),
+        [player, quest](uint32 choice) { return RewardFits(player, quest, choice); });
+}
+
+bool TravelTarget::NoteRewardBagState(uint32 questId)
+{
+    if (!BagSpaceGuardSteersTravel() || bot->GetQuestStatus(questId) != QUEST_STATUS_COMPLETE || bot->GetQuestRewardStatus(questId))
+        return false;
+
+    uint32 const now = uint32(time(nullptr));
+    if (IsTurnInBagBlocked(questId))
+    {
+        if (ai::reward_bags::Record(rewardBagHolds, questId, ai::reward_bags::AnyChoice, now))
+            sLog.outBasic("[QuestReward] state=bags_full bot=%u level=%u quest=%u choice=-1 path=travel stage=-1 result=-1 applied=1 open=%u",
+                bot->GetGUIDLow(), uint32(bot->GetLevel()), questId, uint32(rewardBagHolds.size()));
+        return true;
+    }
+
+    uint32 held = 0;
+    if (ai::reward_bags::Release(rewardBagHolds, questId, now, held))
+        sLog.outBasic("[QuestReward] state=bags_full_end bot=%u level=%u quest=%u held_s=%u open=%u", bot->GetGUIDLow(),
+            uint32(bot->GetLevel()), questId, held, uint32(rewardBagHolds.size()));
+    return false;
+}
+
+bool TravelTarget::HoldRewardForBags(Quest const* quest, uint32 choice, char const* path)
+{
+    if (!quest || !bot)
+        return false;
+
+    uint32 const questId = quest->GetQuestId();
+    uint32 const now = uint32(time(nullptr));
+    Player::RewardSpaceStage stage = Player::RewardSpaceStage::Choice;
+    InventoryResult const result = bot->CheckRewardSpace(quest, choice, &stage);
+    if (result == EQUIP_ERR_OK)
+    {
+        uint32 held = 0;
+        if (ai::reward_bags::Release(rewardBagHolds, questId, now, held))
+            sLog.outBasic("[QuestReward] state=bags_full_end bot=%u level=%u quest=%u held_s=%u open=%u", bot->GetGUIDLow(),
+                uint32(bot->GetLevel()), questId, held, uint32(rewardBagHolds.size()));
+        return false;
+    }
+
+    bool const applies = BagSpaceGuardApplies();
+    // Applied: one line per new hold (Record also keeps the pick). Off: every reward handed out without space. stage: 0 choice
+    // item, 1 fixed item, 2 free slot count (the core refuses a client there the same way). open: the quests this bot holds now.
+    if (!applies || ai::reward_bags::Record(rewardBagHolds, questId, choice, now))
+        sLog.outBasic("[QuestReward] state=bags_full bot=%u level=%u quest=%u choice=%u path=%s stage=%u result=%u applied=%u open=%u",
+            bot->GetGUIDLow(), uint32(bot->GetLevel()), questId, choice, path, uint32(stage), uint32(result), applies ? 1u : 0u,
+            uint32(rewardBagHolds.size()));
+    return applies;
+}
+
 bool TravelTarget::IsTurnInOpen(uint32 questId) const
 {
     Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
@@ -2679,6 +2766,10 @@ bool TravelTarget::IsTurnInOpen(uint32 questId) const
     // lacks the money a quest asks for: the same answer here, without the packet.
     int32 const money = quest->GetRewOrReqMoney();
     if (money < 0 && bot->GetMoney() < uint32(-money))
+        return false;
+
+    // twow-repo#786 (QuestTurnIn.BagSpaceGuard): a finished quest whose reward does not fit is not open until it does.
+    if (IsTurnInBagBlocked(questId))
         return false;
 
     return bot->CanRewardQuest(quest, false) && !IsTurnInParked(questId);
