@@ -181,6 +181,9 @@ bool QuestAction::ProcessQuests(WorldObject* questGiver)
         sServerFacade.SetFacingTo(bot, questGiver);
     }
 
+    if (sPlayerbotAIConfig.questTurnInDeferCount)
+        AI_VALUE(TravelTarget*, "travel target")->NoteTakerTalk(questGiver->GetEntry());   // twow-repo#726 W4: counting only
+
     bot->SetSelectionGuid(guid);
     bot->PrepareQuestMenu(guid);
     QuestMenu& questMenu = bot->GetPlayerMenu()->GetQuestMenu();

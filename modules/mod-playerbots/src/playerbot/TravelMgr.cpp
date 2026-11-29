@@ -1516,11 +1516,102 @@ uint32 TravelTarget::GetMaxTravelTime() const
     return (1000.0 * Distance(bot)) / speed;
 }
 
+void TravelTarget::StartTurnInDeferral(uint32 questId, ai::turnin_defer::Reason reason, uint32 takers)
+{
+    if (!turnInDeferrals.Start(questId, reason, uint32(time(nullptr))))
+        return;
+
+    uint32 const cohort = ai::cohort::InB(bot->GetGUIDLow()) ? 1 : 0;
+    ai::turnin_defer::counters[cohort].started.fetch_add(1, std::memory_order_relaxed);
+    ai::turnin_defer::counters[cohort].open.fetch_add(1, std::memory_order_relaxed);
+    sLog.outBasic("[TurnInDefer] start bot=%u level=%u cohort=%c quest=%u reason=%s takers=%u", bot->GetGUIDLow(),
+        uint32(bot->GetLevel()), ai::cohort::Letter(bot->GetGUIDLow()), questId, ai::turnin_defer::Name(reason), takers);
+}
+
+void TravelTarget::EndTurnInDeferral(uint32 questId, ai::turnin_defer::End end)
+{
+    ai::turnin_defer::Episode closed;
+    if (!turnInDeferrals.Close(questId, closed))
+        return;
+
+    uint32 const cohort = ai::cohort::InB(bot->GetGUIDLow()) ? 1 : 0;
+    ai::turnin_defer::counters[cohort].ended[uint32(end)].fetch_add(1, std::memory_order_relaxed);
+    ai::turnin_defer::counters[cohort].open.fetch_sub(1, std::memory_order_relaxed);
+    uint32 const now = uint32(time(nullptr));
+    sLog.outBasic("[TurnInDefer] end bot=%u level=%u cohort=%c quest=%u reason=%s held_s=%u ended=%s", bot->GetGUIDLow(),
+        uint32(bot->GetLevel()), ai::cohort::Letter(bot->GetGUIDLow()), questId, ai::turnin_defer::Name(closed.reason),
+        now > closed.sinceSec ? now - closed.sinceSec : 0u, ai::turnin_defer::Name(end));
+}
+
+void TravelTarget::CheckTurnInDeferrals()
+{
+    // "targeted" is not checked here: at a choice the target still holds the previous destination (setNewTarget ends those).
+    for (ai::turnin_defer::Episode const& episode : turnInDeferrals.open)
+    {
+        uint32 const questId = episode.quest;   // a copy: ending frees the slot
+        if (!questId)
+            continue;
+        bool const inLog = bot->FindQuestSlot(questId) < MAX_QUEST_LOG_SIZE;
+        // A repeatable quest never answers GetQuestRewardStatus; once it left the log its rewarded mark says it was handed in
+        // (also true for one dropped after an earlier hand-in: counted as rewarded).
+        QuestStatusData const* const data = inLog ? nullptr : bot->GetQuestStatusData(questId);
+        if (bot->GetQuestRewardStatus(questId) || (data && data->m_rewarded))
+            EndTurnInDeferral(questId, ai::turnin_defer::End::Rewarded);
+        else if (!inLog || bot->GetQuestStatus(questId) != QUEST_STATUS_COMPLETE)
+            EndTurnInDeferral(questId, ai::turnin_defer::End::Gone);
+        else if (IsTurnInParked(questId))
+            EndTurnInDeferral(questId, ai::turnin_defer::End::Parked);
+    }
+}
+
+void TravelTarget::CloseTurnInDeferrals()
+{
+    for (ai::turnin_defer::Episode const& episode : turnInDeferrals.open)
+        if (uint32 const questId = episode.quest)
+            EndTurnInDeferral(questId, ai::turnin_defer::End::Logout);
+}
+
+void TravelTarget::NoteTakerSameTargetSkip()
+{
+    QuestRelationTravelDestination const* const destination = dynamic_cast<QuestRelationTravelDestination*>(tDestination);
+    if (destination && destination->GetPurpose() == TravelDestinationPurpose::QuestTaker)
+        ai::turnin_defer::counters[ai::cohort::InB(bot->GetGUIDLow()) ? 1 : 0].rpgSameTarget.fetch_add(1, std::memory_order_relaxed);
+}
+
+void TravelTarget::NoteTakerTalk(uint32 npcEntry)
+{
+    takerWork.Talk(npcEntry);
+}
+
+// Called with the new status before it is applied: the one point every end of a work phase passes (expiry, cooldown, a new
+// choice). A logout ends nothing here.
+void TravelTarget::NoteTakerWork(TravelStatus status)
+{
+    QuestRelationTravelDestination const* const destination = dynamic_cast<QuestRelationTravelDestination*>(tDestination);
+    bool const takerWorks = status == TravelStatus::TRAVEL_STATUS_WORK && destination &&
+        destination->GetPurpose() == TravelDestinationPurpose::QuestTaker;
+    if (takerWorks && takerWork.Is(destination->GetQuestId(), destination->GetEntry()))
+        return;
+
+    if (uint32 const questId = takerWork.quest)
+    {
+        bool const stillOpen = bot->GetQuestStatus(questId) == QUEST_STATUS_COMPLETE && !bot->GetQuestRewardStatus(questId);
+        if (takerWork.End(stillOpen))
+            ai::turnin_defer::counters[ai::cohort::InB(bot->GetGUIDLow()) ? 1 : 0].workNoTalk.fetch_add(1, std::memory_order_relaxed);
+    }
+
+    if (takerWorks)
+        takerWork.Begin(destination->GetQuestId(), destination->GetEntry());
+}
+
 void TravelTarget::SetStatus(TravelStatus status) {
     // twow-repo#594 / P3-b: a direct-target trip also ends where its target goes into cooldown, expires or is cleared on it
     // (destination inactive, work time out, a gathering purpose ended, a reset).
     if (ai::direct_targets::AnyBuilt())
         ai::direct_targets::OnTargetStatus(ai, tDestination, status);
+
+    if (sPlayerbotAIConfig.questTurnInDeferCount)
+        NoteTakerWork(status);   // twow-repo#726 W4: counting only
 
     m_status = status;
     startTime = WorldTimer::getMSTime();
