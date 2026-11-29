@@ -127,6 +127,21 @@ void TestBufferBound()
     Require(xlen + 1 < sizeof(xbuf), "every field, the prefilter and the index suffix at their maximum fit kPlanTimeBuf");
     Require(std::strstr(xbuf, " give_ixt=4294967295/4294967295/4294967295/4294967295 ixv=1") != nullptr,
         "the index suffix is not cut");
+    // PLAN-COST-01 C1: the fetch-by-key suffix at its longest fits too, after the index suffix
+    t.fetchKey = true;
+    t.fetchKeyTake = "stale";
+    t.fetchKeyObj = "stale";
+    t.fetchKeyVerify = true;
+    char kbuf[kPlanTimeBuf];
+    std::size_t const klen = FormatPlanTimeLine(kbuf, sizeof(kbuf), t);
+    Require(klen + 1 < sizeof(kbuf), "every suffix at its maximum fits kPlanTimeBuf");
+    Require(std::string(kbuf).size() > 27 && std::string(kbuf).substr(std::string(kbuf).size() - 27) ==
+        " fetchkey=stale/stale fkv=1", "the fetch-by-key suffix is last and not cut");
+    t.fetchKey = false;
+    t.fetchKeyTake = t.fetchKeyObj = "-";
+    t.fetchKeyVerify = false;
+    std::size_t const offLen = FormatPlanTimeLine(kbuf, sizeof(kbuf), t);
+    Require(offLen == xlen && std::string(kbuf) == std::string(xbuf), "fetch by key off: the line is as before");
     t.giveIx = false;
     t.giveIxVerify = false;
 

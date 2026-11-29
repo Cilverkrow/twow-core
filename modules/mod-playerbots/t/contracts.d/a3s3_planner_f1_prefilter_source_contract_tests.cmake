@@ -254,8 +254,9 @@ function(check_d shadow_cpp out)
   # the verify runs after the plan's ms and the [PlanTime] end clocks are read (it changes no slot, no cut, no measured time):
   # right after the TimeTrace end block, before the minute max
   set(after "        planTime.cohort = ai::cohort::Letter(guid);\n    }\n    // S5 F1 verify:")
-  # (S5 F1-IX: its own verify follows; it is pinned by a3s3_planner_f1ix_index to end right before the minute max)
-  set(before "        sLog.outBasic(\"%s\", vbuf);\n    }\n    // S5 F1-IX verify")
+  # (PLAN-COST-01 C1: its verify follows, pinned by a3s3_planner_fetchkey to end right before the S5 F1-IX verify; that one is
+  # pinned by a3s3_planner_f1ix_index to end right before the minute max)
+  set(before "        sLog.outBasic(\"%s\", vbuf);\n    }\n    // PLAN-COST-01 C1 verify")
   check_times("${shadow_cpp}" "PlannerShadow.cpp verify place" 1 r after before)
   if(NOT "${r}" STREQUAL "")
     set(${out} "${r}" PARENT_SCOPE)

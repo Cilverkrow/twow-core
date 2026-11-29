@@ -3550,6 +3550,7 @@ TravelState TravelTarget::GetTravelState() {
 void TravelMgr::Clear()
 {
     giverIndex.reset();   // S5 F1-IX: the index points at the destinations deleted below
+    questKeyRank.reset();   // PLAN-COST-01 C1: the rank describes the map cleared below
     ai::supervisor::WriterScope writerScope(ai::supervisor::WriterId::Manager);
 #ifndef MANGOSBOT_ZERO
     sObjectAccessor.ExecuteOnAllPlayers([this](Player* plr) { TravelMgr::SetNullTravelTarget(plr); });
@@ -4329,6 +4330,10 @@ void TravelMgr::LoadQuestTravelTable()
     // destination writer (the giver destinations are final here); key 0 builds nothing.
     if (sPlayerbotAIConfig.plannerGiverIndex)
         BuildGiverIndex();
+    // A3 step 3 planner PLAN-COST-01 C1 (twow-repo#776; AiPlayerbot.Planner.QuestFetchByKey, default 0): boot only, after the last
+    // destination writer, as the giver index; key 0 builds nothing.
+    if (sPlayerbotAIConfig.plannerQuestFetchByKey)
+        BuildQuestKeyRank();
 
     // twow-repo#601 S5a (AiPlayerbot.QuestFirstProgression.BandLadder, default 0): boot only, after the travel nodes are final.
     ai::quest_band::LoadLadder();
@@ -5397,6 +5402,8 @@ thread_local ai::DestFetchStats* ai::tDestFetchStats = nullptr;
 thread_local ai::giver_prefilter::Counts* ai::tDestRangePrefilter = nullptr;
 // A3 step 3 planner S5 F1-IX (twow-repo#726): null = no giver index (TravelMgr.h tDestGiverIndex).
 thread_local ai::giver_index::Counts* ai::tDestGiverIndex = nullptr;
+// A3 step 3 planner PLAN-COST-01 C1 (twow-repo#776): null = no fetch by key (TravelMgr.h tDestFetchByKey).
+thread_local ai::fetch_key::Counts* ai::tDestFetchByKey = nullptr;
 
 DestinationList TravelMgr::GetDestinations(const PlayerTravelInfo& info, uint32 purposeFlag, const std::vector<int32>& entries, bool onlyPossible, float maxDistance) const
 {
@@ -5508,6 +5515,28 @@ DestinationList TravelMgr::GetDestinations(const PlayerTravelInfo& info, uint32 
         }
     }
 
+    // PLAN-COST-01 C1 (twow-repo#776, DESIGN-PLAN-COST-01 section 3 (b); AiPlayerbot.Planner.QuestFetchByKey): the planner's turn-in
+    // and objective fetches look each asked key up in walk-rank order and append through the same appendDestinations - the same
+    // list in the same order as the key walk below, at Perf.TravelInfoReuse 0 or 1 (both branches below run the same checks per
+    // destination). No rank, a stale rank or another call shape: the walk below, as before.
+    if (tDestFetchByKey && !entries.empty())
+    {
+        fetch_key::Counts& byKey = *tDestFetchByKey;
+        if (!questKeyRank)
+            byKey.miss = true;
+        else if (fetch_key::ByKey(*questKeyRank, destinationMap, purposeFlag, entries, appendDestinations))
+        {
+            byKey.used = true;
+            if (fetchStats != nullptr)   // the walk's ret count, as at the end of the walk
+                fetchStats->ret += uint32(retDests.size());
+            return retDests;
+        }
+        else if (!fetch_key::Fresh(*questKeyRank, destinationMap))
+            byKey.stale = true;
+        else
+            byKey.miss = true;
+    }
+
     for (auto& [purpose, entryDests] : destinationMap)
     {
 
@@ -5581,6 +5610,23 @@ void TravelMgr::GetPartitionsLock(bool getLock)
     
     sTravelMgr.availableDestinationWorkers++;
     sTravelMgr.getDestinationVar.notify_one();
+}
+
+// A3 step 3 planner PLAN-COST-01 C1 (twow-repo#776): the walk rank of QuestTaker and QuestObjective1-4 (QuestFetchKeyPolicy.h
+// BuildRank: each purpose's position in the outer walk, each key's position in its inner walk). One [PlanFetchKey] boot line.
+void TravelMgr::BuildQuestKeyRank()
+{
+    questKeyRank.reset();
+    std::chrono::steady_clock::time_point const startAt = std::chrono::steady_clock::now();
+    uint32 const mask = (uint32)TravelDestinationPurpose::QuestTaker | (uint32)TravelDestinationPurpose::QuestAllObjective;
+    std::unique_ptr<fetch_key::Rank> rank = std::make_unique<fetch_key::Rank>(fetch_key::BuildRank(destinationMap, mask));
+    std::size_t keys = 0;
+    for (fetch_key::PurposeRank const& p : rank->purposes)
+        keys += p.keys;
+    sLog.outString("[PlanFetchKey] built purposes=%u keys=%u outer=%u ms=%u", uint32(rank->purposes.size()), uint32(keys),
+        uint32(rank->outerKeys), uint32(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() -
+        startAt).count()));
+    questKeyRank = std::move(rank);
 }
 
 // A3 step 3 planner S5 F1-IX (twow-repo#726, IX-ENTWURF-v0.2 section 2.3/2.4): the giver index over destinationMap[QuestGiver], in
