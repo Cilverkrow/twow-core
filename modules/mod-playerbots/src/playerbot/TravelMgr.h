@@ -2,9 +2,11 @@
 
 #include "ProgressAwareTurnInRecoveryPolicy.h"
 #include "QuestTurnInParkPolicy.h"
+#include "QuestRewardBagPolicy.h"
 #include "TransportStallPolicy.h"
 #include "DestinationDeathPolicy.h"
 #include "CampBlockPolicy.h"
+#include "QuestTurnInDeferPolicy.h"
 #include "QuestLoopPolicy.h"
 #include "AreaLevelPolicy.h"
 #include "PosStuckPolicy.h"
@@ -113,6 +115,14 @@ namespace ai
 		bool HasQuestBook() const { return questBook; }
 		uint32 GetQuestBookGreyLevel() const { return questBookGreyLevel; }
 		uint32 GetQuestBookGuid() const { return questBookGuid; }
+		// WS30-ELITE-QUEST-01 (AiPlayerbot.QuestElite.Defer, default 0): the elite rule judges this bot (PlayerbotAI::IsEliteQuestDefer),
+		// with its alive group members in its zone (itself included, only members on its own Map object) and their lowest level - set
+		// in the constructor on the bot thread, read by QuestObjectiveTravelDestination::IsPossible only as values. false / 0 for
+		// every other bot (switch 0: nothing is read).
+		bool HasEliteRule() const { return eliteRule; }
+		uint32 GetEliteMembers() const { return eliteMembers; }
+		uint32 GetEliteMinLevel() const { return eliteMinLevel; }
+		uint32 GetEliteGuid() const { return eliteGuid; }
 		// A3 step 2 QB-S (AiPlayerbot.QuestBook.SourceChoice, default 0): source choice and quest order apply to this bot (an active
 		// quest book in the SourceChoice cohort). The needs and XP of the quests in the log are filled in the constructor on the bot
 		// thread (Quest::XPValue needs the Player) and read by the async quest fetch (ai::questsource::RankQuestSources). false / empty
@@ -164,6 +174,10 @@ namespace ai
 		bool questBook = false;          // A3 step 2: an active quest book (QuestBook applies to this roster bot on its own)
 		uint32 questBookGreyLevel = 0;
 		uint32 questBookGuid = 0;        // the cohort of the [QuestBookMin] counters
+		bool eliteRule = false;          // WS30-ELITE-QUEST-01: QuestElite.Defer judges this bot
+		uint32 eliteMembers = 0;
+		uint32 eliteMinLevel = 0;
+		uint32 eliteGuid = 0;            // the cohort of the [QuestElite] counters
 		bool questSourceChoice = false;  // A3 step 2 QB-S: SourceChoice applies to this bot (implies questBook)
 		bool questBundle = false;        // A3 step 2 QB-B: Bundle applies to this bot (implies questBook)
 		bool objectiveWindow = false;    // twow-repo#575 SZF-Q: the objective window applies to this bot
@@ -523,6 +537,8 @@ namespace ai
 
 		uint32 GetRetryCount(bool isMove) const { return isMove ? moveRetryCount : extendRetryCount; }
 		int32 GetTimeLeft() const { return statusTime - GetExpiredTime(); }
+		// twow-repo#726 W10: false = the status has no clock (statusTime 0: progress-aware quest travel).
+		bool HasStatusClock() const { return statusTime != 0; }
 		int32 GetExpiredTime() const { return WorldTimer::getMSTime() - startTime; }
 
 		void SetRetry(bool isMove, uint32 newCount = 0) { if (isMove) moveRetryCount = newCount; else extendRetryCount = newCount; }
@@ -592,9 +608,32 @@ namespace ai
         // True when this failure parked the quest.
         bool NoteTurnInFailure(uint32 questId, char const* reason);
         bool IsTurnInParked(uint32 questId) const;
+        // twow-repo#726 W4 (QuestTurnIn.DeferCount): counting only, on the bot's own travel target. Start / end one deferral
+        // episode with its line; Check ends the ones whose quest is rewarded, gone (left the log or no longer finished) or parked;
+        // Close ends all (logout).
+        void StartTurnInDeferral(uint32 questId, ai::turnin_defer::Reason reason, uint32 takers);
+        void EndTurnInDeferral(uint32 questId, ai::turnin_defer::End end);
+        void CheckTurnInDeferrals();
+        void CloseTurnInDeferrals();
+        // Same key, counts only: the bot's taker was skipped as an rpg target (too many bots), and the bot processed an npc's
+        // quests (ends the "no talk" case of its running taker work phase).
+        void NoteTakerSameTargetSkip();
+        void NoteTakerTalk(uint32 npcEntry);
         uint32 ParkedTurnInCount() const;
         // The bot can hand the quest in now and has not parked it (what the taker fetch offers).
         bool IsTurnInOpen(uint32 questId) const;
+
+        // twow-repo#786 (QuestTurnIn.BagSpaceGuard). All false while it does not apply to the bot.
+        bool BagSpaceGuardApplies() const;
+        // With turn-in parking on, too: the travel side.
+        bool BagSpaceGuardSteersTravel() const;
+        // The finished quest's reward does not fit: not open, its taker not active. Reads only.
+        bool IsTurnInBagBlocked(uint32 questId) const;
+        // The same, and keeps the hold book ([QuestReward] state=bags_full / bags_full_end). The bot's own thread only.
+        bool NoteRewardBagState(uint32 questId);
+        // A reward path is about to hand out reward `choice`: true = hold the turn-in. A reward without space is logged in
+        // every mode (applied=0 / 1), the count of the lost rewards with the switch off.
+        bool HoldRewardForBags(Quest const* quest, uint32 choice, char const* path);
         // twow-repo#601 S1 (FailureClasses): a structural failure parks the turn-in at once for TurnInParkSeconds
         // (roster bots on their own, parking on - as NoteTurnInFailure). True when this parked it; abandonDue = the
         // second abandonable structural park in a row (ai::turnin_park::ParkNow).
@@ -695,6 +734,9 @@ namespace ai
         struct CommitTrace { uint32 nextAt = 0; uint32 repeats = 0; };
         std::map<std::string, CommitTrace> commitTrace;
         std::map<TravelDestination const*, destination_death::Record> destinationDeaths;
+        turnin_defer::Book turnInDeferrals;  // twow-repo#726 W4: open deferral episodes (bounded, bot thread)
+        turnin_defer::TakerWork takerWork;   // twow-repo#726 W4: the running taker work phase
+        void NoteTakerWork(TravelStatus status);
         camp_block::Ring campDeaths;   // re-deaths at camps: the last CampBlockPolicy.h MaxDeaths death positions (bounded)
         // twow-repo#601 (QuestLoop.InactiveAfterProgress): the objective's count when the target was set, -1 = none.
         int32 objectiveCountAtStart = -1;
@@ -715,6 +757,7 @@ namespace ai
         turnin_park::Book turnInParks;
         // twow-repo#601 no-route gate: finished quests whose last turn-in route request found no taker route (at most 32, in memory only).
         std::set<uint32> noRouteTurnIns;
+        ai::reward_bags::Book rewardBagHolds;   // twow-repo#786
         // twow-repo#601 S1: quests abandoned after two structural parks (at most 8, in memory only).
         turnin_park::AbandonMarks abandonedTurnIns;
         // twow-repo#601 S3c (ZoneExit.TurnInTravelStall): quests of the last turn-in work timeouts (at most 8, in memory only).

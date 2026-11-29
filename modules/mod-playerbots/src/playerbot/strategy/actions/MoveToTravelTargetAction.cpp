@@ -10,6 +10,7 @@
 #include "playerbot/TravelMgr.h"
 #include "playerbot/strategy/values/FreeMoveValues.h"
 #include "playerbot/StartupTravelPolicy.h"
+#include "playerbot/CohortPolicy.h"   // twow-repo#726 W10 (TravelTarget.LeaderWaitClockFix)
 #include <chrono>
 #include <iomanip>
 
@@ -109,7 +110,20 @@ bool MoveToTravelTargetAction::Execute(Event& event)
 
             // Introduce a random delay between 80% and 120% of maxWaitForMove to make waiting more natural
             uint32 randomDelay = sPlayerbotAIConfig.maxWaitForMove * (urand(80, 120) / 100.0f);
-            target->SetExpireIn(target->GetTimeLeft() + randomDelay);
+            // twow-repo#726 W10 (AiPlayerbot.TravelTarget.LeaderWaitClockFix, default 0): a progress-aware quest trip has no status
+            // clock (statusTime 0, TravelTarget::SetStatus). The extension below gave it a clock of one wait, counted from the
+            // trip's start, and the next CheckStatus dropped the trip. With the switch such a trip keeps no clock.
+            bool const clockless = !target->HasStatusClock();
+            bool const keepClockless = clockless &&
+                ai::cohort::Applies(sPlayerbotAIConfig.travelTargetLeaderWaitClockFix, bot->GetGUIDLow());
+            if (clockless && time(nullptr) >= clocklessLogAt)
+            {
+                clocklessLogAt = time(nullptr) + MINUTE;
+                sLog.outBasic("[LeaderWait] state=clockless bot=%u level=%u applied=%u", bot->GetGUIDLow(), uint32(bot->GetLevel()),
+                    keepClockless ? 1u : 0u);
+            }
+            if (!keepClockless)
+                target->SetExpireIn(target->GetTimeLeft() + randomDelay);
 
             SetDuration(randomDelay);
 

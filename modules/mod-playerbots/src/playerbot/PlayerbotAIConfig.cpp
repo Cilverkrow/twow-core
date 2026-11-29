@@ -5,6 +5,7 @@
 #include "playerbot/IslandGuardPolicy.h"   // twow-repo#575 A3 step 4 M-c: Path.IslandGuard loader clamps
 #include "playerbot/CorpseRunFirstPolicy.h"   // twow-repo#575 A3 step 4 S4-1: Revive.CorpseRunFirst loader clamps
 #include "playerbot/LootHoldPolicy.h"   // twow-repo#575 H1: Loot.HoldTravelWhileLootable.MaxSeconds clamp
+#include "playerbot/GroupDeadQuestPolicy.h"   // twow-repo#627 GRP2030: QuestGroups.Manager.DeadQuestHours clamp
 #include "playerbot/RepopDeadOnlyPolicy.h"    // twow-repo#575 A3 step 4 S4-2: Rescue.RepopDeadOnly loader clamp
 #include "playerbot/PosStuckPolicy.h"
 #include "playerbot/CombatRulePolicy.h"   // A3 step 5: CombatRule.RestStartHp / RestStartMana loader clamps
@@ -17,6 +18,7 @@
 #include "playerbot/DamageLogPolicy.h"   // twow-repo#653: AiPlayerbot.ActionLog.DamageSampleEvery
 #include "playerbot/QuestFeasibilityPolicy.h"
 #include "playerbot/LowLevelWindowPolicy.h"   // OB-10 22.11.: Grind.LowLevelWindow mode
+#include "playerbot/EliteQuestPolicy.h"   // WS30-ELITE-QUEST-01: QuestElite.Defer mode and clamps
 #include "playerbot/SpecPathPolicy.h"
 #include "playerbot/EmergencyLadderPolicy.h"
 #include "playerbot/RestGatePolicy.h"
@@ -527,6 +529,7 @@ bool PlayerbotAIConfig::Initialize()
     buffRealPlayerStyle = config.GetBoolDefault("AiPlayerbot.Buff.RealPlayerStyle", false);
     buffStrangerCooldownSeconds = uint32(std::max<int32>(0, config.GetIntDefault("AiPlayerbot.Buff.StrangerCooldownSeconds", 900)));
     lootGroupQuestLoot = config.GetBoolDefault("AiPlayerbot.Loot.GroupQuestLoot", false);   // twow-repo#780
+    lootGroupQuestLootBotLeader = config.GetBoolDefault("AiPlayerbot.Loot.GroupQuestLoot.BotLeader", false);   // twow-repo#627 GRP2030
     lootHoldTravelWhileLootable = config.GetBoolDefault("AiPlayerbot.Loot.HoldTravelWhileLootable", false);   // twow-repo#575 H1
     lootHoldTravelWhileLootableMaxSeconds = ai::loot_hold::ClampMaxSeconds(config.GetIntDefault("AiPlayerbot.Loot.HoldTravelWhileLootable.MaxSeconds", int(ai::loot_hold::DefaultMaxSeconds)));   // twow-repo#575 H1
     lootMoveGiveUp = config.GetIntDefault("AiPlayerbot.Loot.MoveGiveUp", 1);   // twow-repo#703 item 3 (default 1 since 703H u3 ADOPT; 0 = rollback)
@@ -707,6 +710,9 @@ bool PlayerbotAIConfig::Initialize()
     rotationKnownSpellNodes = config.GetIntDefault("AiPlayerbot.Rotation.KnownSpellNodes", 1);   // twow-repo#602 known-spell nodes
     if (rotationKnownSpellNodes > 3)
         rotationKnownSpellNodes = 1;   // an unknown mode is the default (0 off = rollback, 1 all, 2 cohort B, 3 cohort A)
+    fleeRingDistance = config.GetIntDefault("AiPlayerbot.Flee.RingDistance", 0);   // twow-repo#784
+    if (fleeRingDistance > 3)
+        fleeRingDistance = 0;   // an unknown mode is off (CohortPolicy.h: 0 off, 1 all, 2 cohort B, 3 cohort A)
     rotationFleeAway = config.GetIntDefault("AiPlayerbot.Rotation.FleeAway", 0);   // twow-repo#602 (c)
     if (rotationFleeAway > 2)
         rotationFleeAway = 0;   // an unknown mode is off (0 off, 1 all, 2 cohort B)
@@ -783,6 +789,13 @@ bool PlayerbotAIConfig::Initialize()
     questFirstProgressionQuestAreaLevelMargin = config.GetIntDefault("AiPlayerbot.QuestFirstProgression.QuestAreaLevelMargin", 5);
     destinationDeathsMax = config.GetIntDefault("AiPlayerbot.DestinationDeaths.Max", 2);
     destinationDeathsCooldownSeconds = std::max<uint32>(1, config.GetIntDefault("AiPlayerbot.DestinationDeaths.CooldownSeconds", 3600));
+    // twow-repo#726 W4 (QuestTurnIn.DeferCount): counting only; an unknown value is off.
+    questTurnInDeferCount = uint32(config.GetIntDefault("AiPlayerbot.QuestTurnIn.DeferCount", 0));
+    if (questTurnInDeferCount > 1)
+    {
+        sLog.outError("[TurnInDefer] config key=QuestTurnIn.DeferCount value=%u result=off (0 off, 1 on)", questTurnInDeferCount);
+        questTurnInDeferCount = 0;
+    }
     // Re-deaths at camps (CampBlock): an unknown mode is off (CampBlockPolicy.h: 0 off, 1 all, 2 cohort B, 3 cohort A, 4 shadow).
     destinationDeathsCampBlock = config.GetIntDefault("AiPlayerbot.DestinationDeaths.CampBlock", 0);
     if (destinationDeathsCampBlock > 4)
@@ -833,6 +846,12 @@ bool PlayerbotAIConfig::Initialize()
         sLog.outError("[QuestLoop] config key=TurnInWorkDeathNotRoute value=%u result=off (0 off, 1 all, 2 cohort B)", questLoopTurnInWorkDeathNotRoute);
         questLoopTurnInWorkDeathNotRoute = 0;
     }
+    travelTargetLeaderWaitClockFix = config.GetIntDefault("AiPlayerbot.TravelTarget.LeaderWaitClockFix", 0);
+    if (travelTargetLeaderWaitClockFix > 3)
+    {
+        sLog.outError("[LeaderWait] config key=LeaderWaitClockFix value=%u result=off (0 off, 1 all, 2 cohort B, 3 cohort A)", travelTargetLeaderWaitClockFix);
+        travelTargetLeaderWaitClockFix = 0;
+    }
     // twow-repo#716 BOT-16 (QuestTurnIn.RepeatableAutoComplete): an unknown mode is off (RepeatableTurnInPolicy.h: 0 off, 1 all,
     // 2 cohort B, 3 cohort A).
     questTurnInRepeatableAutoComplete = uint32(config.GetIntDefault("AiPlayerbot.QuestTurnIn.RepeatableAutoComplete", 0));
@@ -840,6 +859,12 @@ bool PlayerbotAIConfig::Initialize()
     {
         sLog.outError("[QuestTurnIn] config key=RepeatableAutoComplete value=%u result=off (0 off, 1 all, 2 cohort B, 3 cohort A)", questTurnInRepeatableAutoComplete);
         questTurnInRepeatableAutoComplete = 0;
+    }
+    questTurnInBagSpaceGuard = config.GetIntDefault("AiPlayerbot.QuestTurnIn.BagSpaceGuard", 0);
+    if (questTurnInBagSpaceGuard > 3)
+    {
+        sLog.outError("[QuestTurnIn] config key=BagSpaceGuard value=%u result=off (0 off, 1 all, 2 cohort B, 3 cohort A)", questTurnInBagSpaceGuard);
+        questTurnInBagSpaceGuard = 0;
     }
     // twow-repo#601 InactiveAfterProgress: an unknown mode is off (CohortPolicy.h: 0 off, 1 all, 2 cohort B).
     questLoopInactiveAfterProgress = config.GetIntDefault("AiPlayerbot.QuestLoop.InactiveAfterProgress", 0);
@@ -1297,6 +1322,58 @@ bool PlayerbotAIConfig::Initialize()
     questGroupsMaxAttempts = std::max<uint32>(1, config.GetIntDefault("AiPlayerbot.QuestGroups.MaxAttempts", 3));
     questGroupsRetryCooldownMinutes = (uint32)config.GetIntDefault("AiPlayerbot.QuestGroups.RetryCooldownMinutes", 30);
     questGroupsSuggestedPlayers = config.GetBoolDefault("AiPlayerbot.QuestGroups.SuggestedPlayers", true);
+    // twow-repo#627 GRP2030 dose levers 1 and 2 (default 0): WishScope 0/1 (other = 0 + error line); DeadQuestEnds 0 = off,
+    // negative = 0 + error line; DeadQuestHours 1..48 (0 / negative = 6, above = 48, one error line).
+    questGroupsManagerWishScope = uint32(config.GetIntDefault("AiPlayerbot.QuestGroups.Manager.WishScope", 0));
+    if (questGroupsManagerWishScope > 1)
+    {
+        sLog.outError("[GroupMgr] config key=QuestGroups.Manager.WishScope value=%d result=0 (0 or 1)", int32(questGroupsManagerWishScope));
+        questGroupsManagerWishScope = 0;
+    }
+    questGroupsManagerDeadQuestEnds = uint32(config.GetIntDefault("AiPlayerbot.QuestGroups.Manager.DeadQuestEnds", 0));
+    if (int32(questGroupsManagerDeadQuestEnds) < 0)
+    {
+        sLog.outError("[GroupMgr] config key=QuestGroups.Manager.DeadQuestEnds value=%d result=0 (off)", int32(questGroupsManagerDeadQuestEnds));
+        questGroupsManagerDeadQuestEnds = 0;
+    }
+    questGroupsManagerDeadQuestHours = uint32(config.GetIntDefault("AiPlayerbot.QuestGroups.Manager.DeadQuestHours", int32(ai::dead_quest::kHoursDefault)));
+    {
+        int32 const hoursRaw = int32(questGroupsManagerDeadQuestHours);
+        questGroupsManagerDeadQuestHours = ai::dead_quest::ClampHours(hoursRaw);
+        if (int64(hoursRaw) != int64(questGroupsManagerDeadQuestHours))
+            sLog.outError("[GroupMgr] config key=QuestGroups.Manager.DeadQuestHours value=%d result=%u (1..%u)", hoursRaw,
+                questGroupsManagerDeadQuestHours, ai::dead_quest::kHoursMax);
+    }
+    // twow-repo#627 GRP2030 wish skip (OB-00 28.11. R1; default 0): WishSkipBlocked 0/1 (other = 0 + error line).
+    questGroupsManagerWishSkipBlocked = uint32(config.GetIntDefault("AiPlayerbot.QuestGroups.Manager.WishSkipBlocked", 0));
+    if (questGroupsManagerWishSkipBlocked > 1)
+    {
+        sLog.outError("[GroupMgr] config key=QuestGroups.Manager.WishSkipBlocked value=%d result=0 (0 or 1)", int32(questGroupsManagerWishSkipBlocked));
+        questGroupsManagerWishSkipBlocked = 0;
+    }
+    // WS30-ELITE-QUEST-01 (OB-20 rule f6ab4497): a cohort mode (EliteQuestPolicy.h); an unknown mode is off. MinGroup / SoloLevelsAbove
+    // outside their range: one error line, the default (never the nearest bound - ultracode review 28.11.). A negative value wraps
+    // to a large uint32 (invalid too) and prints as the raw %d.
+    questEliteDefer = uint32(config.GetIntDefault("AiPlayerbot.QuestElite.Defer", 0));
+    if (!ai::elite_quest::ValidMode(questEliteDefer))
+    {
+        sLog.outError("[QuestElite] config key=QuestElite.Defer value=%d result=off (0 off, 1 all, 2 cohort B, 3 cohort A)", int32(questEliteDefer));
+        questEliteDefer = 0;
+    }
+    questEliteMinGroup = uint32(config.GetIntDefault("AiPlayerbot.QuestElite.MinGroup", int32(ai::elite_quest::DefaultMinGroup)));
+    if (!ai::elite_quest::ValidMinGroup(int32(questEliteMinGroup)))
+    {
+        sLog.outError("[QuestElite] config key=QuestElite.MinGroup value=%d result=%u (valid 2..5)", int32(questEliteMinGroup),
+            ai::elite_quest::DefaultMinGroup);
+        questEliteMinGroup = ai::elite_quest::DefaultMinGroup;
+    }
+    questEliteSoloLevelsAbove = uint32(config.GetIntDefault("AiPlayerbot.QuestElite.SoloLevelsAbove", int32(ai::elite_quest::DefaultSoloLevelsAbove)));
+    if (!ai::elite_quest::ValidSoloLevelsAbove(int32(questEliteSoloLevelsAbove)))
+    {
+        sLog.outError("[QuestElite] config key=QuestElite.SoloLevelsAbove value=%d result=%u (valid 0..99, 99 = rule 1b off)",
+            int32(questEliteSoloLevelsAbove), ai::elite_quest::DefaultSoloLevelsAbove);
+        questEliteSoloLevelsAbove = ai::elite_quest::DefaultSoloLevelsAbove;
+    }
     farFollowMaxWalkDistance = config.GetFloatDefault("AiPlayerbot.FarFollowMaxWalkDistance", 400.0f);
     formationSpacing = config.GetFloatDefault("AiPlayerbot.Formation.Spacing", 2.0f);
     formationCircleMaxRadius = config.GetFloatDefault("AiPlayerbot.Formation.CircleMaxRadius", 15.0f);
@@ -1550,6 +1627,7 @@ bool PlayerbotAIConfig::Initialize()
     pathTransportWaitTimeoutMin = ai::transport_board::ClampWaitTimeoutMin(config.GetIntDefault("AiPlayerbot.Path.TransportWaitTimeoutMin", 15));
     pathTransportBoardFix = config.GetBoolDefault("AiPlayerbot.Path.TransportBoardFix", true);
     pathTransportSameMapGuard = config.GetBoolDefault("AiPlayerbot.Path.TransportSameMapGuard", true);   // twow-repo#575 H4
+    pathTransportTeleportTrace = config.GetBoolDefault("AiPlayerbot.Path.TransportTeleportTrace", false);   // twow-repo#790
     if (pathTransportBoardFix && transportTeleportType == 0)   // twow-repo#342 (S3b-1)
         sLog.outError("AiPlayerbot.Path.TransportBoardFix is built for TransportTeleportType 1 / 2; walking onto transports (0) is not supported");
     pathTaxiCancelForm = config.GetBoolDefault("AiPlayerbot.Path.TaxiCancelForm", false);
@@ -1859,6 +1937,9 @@ bool PlayerbotAIConfig::Initialize()
     grindQuestFirstOrder = config.GetIntDefault("AiPlayerbot.Grind.QuestFirstOrder", 0);   // twow-repo#601 decision order
     if (grindQuestFirstOrder > 2)
         grindQuestFirstOrder = 0;   // an unknown mode is off (CohortPolicy.h: 0 off, 1 all, 2 cohort B)
+    grindCrowdPenalty = config.GetIntDefault("AiPlayerbot.Grind.CrowdPenalty", 0);   // crowded-candidate penalty added, not assigned
+    if (grindCrowdPenalty > 3)
+        grindCrowdPenalty = 0;   // an unknown mode is off (CohortPolicy.h: 0 off, 1 all, 2 cohort B, 3 cohort A)
     grindNeighbourAware = config.GetIntDefault("AiPlayerbot.Grind.NeighbourAware", 0);   // twow-repo#602 #2
     if (grindNeighbourAware > 3)
         grindNeighbourAware = 0;   // an unknown mode is off (0 off, 1 all, 2 cohort B, 3 shadow only)
@@ -2053,6 +2134,13 @@ bool PlayerbotAIConfig::Initialize()
     autoTrainSpells = config.GetStringDefault("AiPlayerbot.AutoTrainSpells", "no");
     professionTrainingFreeForPersistentRoster = config.GetBoolDefault("AiPlayerbot.ProfessionTraining.FreeForPersistentRoster", false);
     professionTrainingStartLevel = std::max<uint32>(1, config.GetIntDefault("AiPlayerbot.ProfessionTraining.StartLevel", 1));
+    // twow-repo#333 GrantOnInit: an unknown mode is off (CohortPolicy.h: 0 off, 1 all, 2 cohort B, 3 cohort A).
+    professionTrainingGrantOnInit = config.GetIntDefault("AiPlayerbot.ProfessionTraining.GrantOnInit", 0);
+    if (professionTrainingGrantOnInit > 3)
+    {
+        sLog.outError("[ProfessionGrant] config key=GrantOnInit value=%u result=off (0 off, 1 all, 2 cohort B, 3 cohort A)", professionTrainingGrantOnInit);
+        professionTrainingGrantOnInit = 0;
+    }
     professionTrainingLocalTrainerRadius = std::max<float>(0.0f, config.GetFloatDefault("AiPlayerbot.ProfessionTraining.LocalTrainerRadius", 120.0f));
     professionTrainingTrace = config.GetBoolDefault("AiPlayerbot.ProfessionTraining.Trace", false);
     professionTrainingTraceCooldownSeconds = std::max<uint32>(1, config.GetIntDefault("AiPlayerbot.ProfessionTraining.TraceCooldownSeconds", 300));
@@ -2419,6 +2507,10 @@ bool PlayerbotAIConfig::Initialize()
     if (sPlayerbotAIConfig.questFeasibilityCraftOnlySkip)
         PlayerbotAI::BuildCraftOnlyQuests();
 
+    // WS30-ELITE-QUEST-01 (QuestElite.Defer): the elite scope table, once, only with the key on - off, nothing is built.
+    if (sPlayerbotAIConfig.questEliteDefer)
+        PlayerbotAI::BuildEliteQuestScope();
+
     sLog.outString("Loading named locations...");
     sRandomPlayerbotMgr.LoadNamedLocations();
 
@@ -2500,11 +2592,13 @@ bool PlayerbotAIConfig::Initialize()
             {"EnableActionLog", Value(enableActionLog)},
             {"Equip.AfterRollWon", Value(equipAfterRollWon)},
             {"EquipDiagnostics.Trace", Value(equipDiagnosticsTrace)},
+            {"Flee.RingDistance", Value(fleeRingDistance)},
             {"Gather.FishingSkillCheck", Value(gatherFishingSkillCheck)},
             {"Gather.QuestHerbFilter", Value(gatherQuestHerbFilter)},
             {"Gathering.PaceReach", Value(gatheringPaceReach)},
             {"Gathering.PaceReachYards", Value(gatheringPaceReachYards)},
             {"Gathering.Trace", Value(gatheringTrace)},
+            {"Grind.CrowdPenalty", Value(grindCrowdPenalty)},
             {"Grind.GreyByLevel", Value(grindGreyByLevel)},
             {"Grind.LowLevelWindow", Value(grindLowLevelWindow)},
             {"Grind.NeighbourAware", Value(grindNeighbourAware)},
@@ -2519,6 +2613,7 @@ bool PlayerbotAIConfig::Initialize()
             {"GrindAvoid.Lever.MaxDeaths", Value(grindAvoidLeverMaxDeaths)},
             {"LogInGroupOnly", Value(logInGroupOnly)},
             {"Loot.GroupQuestLoot", Value(lootGroupQuestLoot)},
+            {"Loot.GroupQuestLoot.BotLeader", Value(lootGroupQuestLootBotLeader)},
             {"Loot.HoldTravelWhileLootable", Value(lootHoldTravelWhileLootable)},
             {"Loot.HoldTravelWhileLootable.MaxSeconds", Value(lootHoldTravelWhileLootableMaxSeconds)},
             {"Loot.MoveGiveUp", Value(lootMoveGiveUp)},
@@ -2536,6 +2631,7 @@ bool PlayerbotAIConfig::Initialize()
             {"Path.TransportDeckProbe", Value(pathTransportDeckProbe)},
             {"Path.TransportEdgeTrace", Value(pathTransportEdgeTrace)},
             {"Path.TransportSameMapGuard", Value(pathTransportSameMapGuard)},
+            {"Path.TransportTeleportTrace", Value(pathTransportTeleportTrace)},
             {"Path.TransportWaitTimeoutMin", Value(pathTransportWaitTimeoutMin)},
             {"Perf.BindAreaFromHomebind", Value(perfBindAreaFromHomebind)},
             {"Perf.DispatchPrecomputedPath", Value(perfDispatchPrecomputedPath)},
@@ -2569,6 +2665,7 @@ bool PlayerbotAIConfig::Initialize()
             {"Planner.TurnInWorkSec", Value(plannerTurnInWorkSec)},
             {"Planner.WriteCohort", Value(plannerWriteCohort)},
             {"PotionFind.BySpell", Value(potionFindBySpell)},
+            {"ProfessionTraining.GrantOnInit", Value(professionTrainingGrantOnInit)},
             {"ProfessionTraining.NearRadius", Value(professionTrainingNearRadius)},
             {"ProfessionTraining.Travel", Value(professionTrainingTravel)},
             {"ProfessionTraining.TripDoneAtTarget", Value(professionTrainingTripDoneAtTarget)},
@@ -2592,6 +2689,9 @@ bool PlayerbotAIConfig::Initialize()
             {"QuestBook.SingleSpawnMargin", Value(questBookSingleSpawnMargin)},
             {"QuestBook.SourceChoice", Value(questBookSourceChoice)},
             {"QuestBook.StaleCompleteSeconds", Value(questBookStaleCompleteSeconds)},
+            {"QuestElite.Defer", Value(questEliteDefer)},
+            {"QuestElite.MinGroup", Value(questEliteMinGroup)},
+            {"QuestElite.SoloLevelsAbove", Value(questEliteSoloLevelsAbove)},
             {"QuestFeasibility.Blocklist.count", Value(uint32(questFeasibilityBlocklist.size()))},
             {"QuestFeasibility.BlocklistWhileNoCustomStarts.count", Value(uint32(questFeasibilityBlocklistWhileNoCustomStarts.size()))},
             {"QuestFeasibility.CraftOnlySkip", Value(questFeasibilityCraftOnlySkip)},
@@ -2637,6 +2737,10 @@ bool PlayerbotAIConfig::Initialize()
             {"QuestFirstProgression.TurnInParkFailures", Value(questFirstProgressionTurnInParkFailures)},
             {"QuestGiver.MaxLevelZeroFix", Value(questGiverMaxLevelZeroFix)},
             {"QuestGroups.Enable", Value(questGroupsEnable)},
+            {"QuestGroups.Manager.DeadQuestEnds", Value(questGroupsManagerDeadQuestEnds)},
+            {"QuestGroups.Manager.DeadQuestHours", Value(questGroupsManagerDeadQuestHours)},
+            {"QuestGroups.Manager.WishScope", Value(questGroupsManagerWishScope)},
+            {"QuestGroups.Manager.WishSkipBlocked", Value(questGroupsManagerWishSkipBlocked)},
             {"QuestGroups.OneHeavyStep", Value(questGroupsOneHeavyStep)},
             {"QuestGroups.ScanBudgetUs", Value(questGroupsScanBudgetUs)},
             {"QuestGroups.ScanSlices", Value(questGroupsScanSlices)},
@@ -2656,6 +2760,8 @@ bool PlayerbotAIConfig::Initialize()
             {"QuestRescue.KeepRequestWhenFull", Value(questRescueKeepRequestWhenFull)},
             {"QuestRescue.NoTargetFreeSlot", Value(questRescueNoTargetFreeSlot)},
             {"QuestRescue.StartValleyFix", Value(questRescueStartValleyFix)},
+            {"QuestTurnIn.BagSpaceGuard", Value(questTurnInBagSpaceGuard)},
+            {"QuestTurnIn.DeferCount", Value(questTurnInDeferCount)},
             {"QuestTurnIn.RepeatableAutoComplete", Value(questTurnInRepeatableAutoComplete)},
             {"Replan", Value(replan)},
             {"Replan.Shadow", Value(replanShadow)},
@@ -2723,6 +2829,7 @@ bool PlayerbotAIConfig::Initialize()
             {"ThrownUsageFix", Value(thrownUsageFix)},
             {"Travel.ElevatorScanCache", Value(travelElevatorScanCache)},
             {"Travel.RpgAreaLevelFromSpawn", Value(travelRpgAreaLevelFromSpawn)},
+            {"TravelTarget.LeaderWaitClockFix", Value(travelTargetLeaderWaitClockFix)},
             {"Unstuck.CombatFightClock", Value(unstuckCombatFightClock)},
             {"ZoneExit.TurnInNearRadius", Value(zoneExitTurnInNearRadius)},
             {"ZoneExit.TurnInStallCounts", Value(zoneExitTurnInStallCounts)},

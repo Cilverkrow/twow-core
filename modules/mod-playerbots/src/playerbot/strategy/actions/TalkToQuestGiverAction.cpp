@@ -8,6 +8,7 @@
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/RandomPlayerbotMgr.h"
 #include "playerbot/LootRolePolicy.h"
+#include "playerbot/TravelMgr.h"   // twow-repo#786: HoldRewardForBags
 
 using namespace ai;
 
@@ -118,10 +119,13 @@ void TalkToQuestGiverAction::RewardNoItem(Quest const* quest, WorldObject* quest
     std::map<std::string, std::string> args;
     args["%quest"] = chat->formatQuest(quest);
 
-    if (bot->CanRewardQuest(quest, false))
+    // twow-repo#786 (QuestTurnIn.BagSpaceGuard): the 2-argument check has no bag space test.
+    if (bot->CanRewardQuest(quest, false) &&
+        !AI_VALUE(TravelTarget*, "travel target")->HoldRewardForBags(quest, 0, "no_choice"))
     {
         bot->RewardQuest(quest, 0, questGiver, false);
         ai->NoteQuestRewarded(quest->GetQuestId());   // twow-repo#724: announce = false sends no reward packet
+        ai->NoteEliteQuestReward(quest->GetQuestId());   // WS30-ELITE-QUEST-01: [QuestElite] reward line (key 0: one config read)
         out = BOT_TEXT2("quest_status_completed", args);
 
         BroadcastHelper::BroadcastQuestTurnedIn(ai, bot, quest);
@@ -267,6 +271,12 @@ void TalkToQuestGiverAction::RewardMultipleItem(Player* requester, Quest const* 
         //Pick the first item of the best rewards (#308 RoleWeights: the one with the largest gain).
         bestIds = BestRewards(quest);
         uint32 const rewardIndex = PickReward(quest, bestIds);
+        // twow-repo#786: the pick stays as it is; without space for it the turn-in is held.
+        if (AI_VALUE(TravelTarget*, "travel target")->HoldRewardForBags(quest, rewardIndex, "auto_pick"))
+        {
+            out = BOT_TEXT2("quest_status_unable_to_complete", args);
+            return;
+        }
         ItemPrototype const* proto = sObjectMgr.GetItemPrototype(quest->RewChoiceItemId[rewardIndex]);
         if(proto)
         {
@@ -295,6 +305,12 @@ void TalkToQuestGiverAction::RewardMultipleItem(Player* requester, Quest const* 
         else
         {
             uint32 rewardIndex = bestIds.empty() ? 0 : *bestIds.begin();
+            // twow-repo#786: as above.
+            if (AI_VALUE(TravelTarget*, "travel target")->HoldRewardForBags(quest, rewardIndex, "pick"))
+            {
+                out = BOT_TEXT2("quest_status_unable_to_complete", args);
+                return;
+            }
             ItemPrototype const* proto = sObjectMgr.GetItemPrototype(quest->RewChoiceItemId[rewardIndex]);
             if (proto)
             {

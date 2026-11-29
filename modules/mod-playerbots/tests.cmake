@@ -213,6 +213,20 @@ add_test(NAME progress_aware_turnin_recovery_policy
   COMMAND progress_aware_turnin_recovery_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
+# twow-repo#726 W4 (QuestTurnIn.DeferCount): QuestTurnInDeferPolicy.h; source contract in t/contracts.d.
+add_executable(quest_turnin_defer_policy_tests
+  "${PB_MODULE_DIR}/t/quest_turnin_defer_policy_tests.cpp")
+
+target_include_directories(quest_turnin_defer_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(quest_turnin_defer_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME quest_turnin_defer_policy
+  COMMAND quest_turnin_defer_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
 # twow-repo#485: turn-ins that keep failing are parked - the park book (policy) and the
 # hooks that count failures, skip parked turn-ins and refuse a parked taker (contract).
 add_executable(quest_turnin_park_policy_tests
@@ -338,6 +352,21 @@ set_target_properties(low_level_window_policy_tests PROPERTIES
 
 add_test(NAME low_level_window_policy
   COMMAND low_level_window_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+# WS30-ELITE-QUEST-01 (AiPlayerbot.QuestElite.Defer, default 0): mode and clamps, population, scope, the 1a / 1b rule, the wish
+# and form floors and the minute line (EliteQuestPolicy.h).
+add_executable(elite_quest_policy_tests
+  "${PB_MODULE_DIR}/t/elite_quest_policy_tests.cpp")
+
+target_include_directories(elite_quest_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(elite_quest_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME elite_quest_policy
+  COMMAND elite_quest_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
 # twow-repo#601 R01 v4: S1Cohort / S3Cohort - for which bots the S1 / S3 key groups act (cohort mode in one realm).
@@ -952,6 +981,21 @@ add_test(NAME far_move_policy
   COMMAND far_move_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
+# twow-repo#786 (AiPlayerbot.QuestTurnIn.BagSpaceGuard): the hold book of turn-ins without bag space (QuestRewardBagPolicy.h);
+# source contract in t/contracts.d.
+add_executable(quest_reward_bag_policy_tests
+  "${PB_MODULE_DIR}/t/quest_reward_bag_policy_tests.cpp")
+
+target_include_directories(quest_reward_bag_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(quest_reward_bag_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME quest_reward_bag_policy
+  COMMAND quest_reward_bag_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
 # twow-repo#601 owner rule R1: StaleKeepZone / StartZoneMinLevel (ZoneKeepPolicy.h); source contract in t/contracts.d.
 add_executable(zone_keep_policy_tests
   "${PB_MODULE_DIR}/t/zone_keep_policy_tests.cpp")
@@ -1437,6 +1481,23 @@ add_test(NAME group_quest_loot_policy
   COMMAND group_quest_loot_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
+# twow-repo#627 GRP2030 dose levers 1 and 2 (QuestGroups.Manager.WishScope / DeadQuestEnds): the wish order and the dead-quest store.
+add_executable(grp2030_dose_policy_tests
+  "${PB_MODULE_DIR}/t/grp2030_dose_policy_tests.cpp")
+
+target_include_directories(grp2030_dose_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+# twow-repo#627 GRP2030 wish skip (OB-00 28.11. R1): the test now runs quest_groups::QueueStore (std::mutex).
+target_link_libraries(grp2030_dose_policy_tests PRIVATE Threads::Threads)
+
+set_target_properties(grp2030_dose_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME grp2030_dose_policy
+  COMMAND grp2030_dose_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
 # twow-repo#575 H3: Revive.DelayResurrectRequest mode (guid bit 1, orthogonal to the cohort parity).
 add_executable(resurrect_delay_policy_tests
   "${PB_MODULE_DIR}/t/resurrect_delay_policy_tests.cpp")
@@ -1463,6 +1524,20 @@ set_target_properties(area_level_policy_tests PROPERTIES
 
 add_test(NAME area_level_policy
   COMMAND area_level_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+# twow-repo#333 GrantOnInit: mode, starter tools, apprentice resolver and retry rule of the profession grant.
+add_executable(profession_grant_policy_tests
+  "${PB_MODULE_DIR}/t/profession_grant_policy_tests.cpp")
+
+target_include_directories(profession_grant_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(profession_grant_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME profession_grant_policy
+  COMMAND profession_grant_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
 add_test(NAME area_level_source_contract
@@ -2793,6 +2868,25 @@ add_test(NAME grind_pick_source_contract
     "-DPB_SOURCE_DIR=${PB_MODULE_DIR}/src/playerbot"
     -P "${PB_MODULE_DIR}/t/grind_pick_source_contract_tests.cmake")
 
+# twow-repo#784: CleanQuestLogAction's quest counter (no wrap when a failed quest is dropped).
+add_executable(quest_log_count_policy_tests
+  "${PB_MODULE_DIR}/t/quest_log_count_policy_tests.cpp")
+
+target_include_directories(quest_log_count_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(quest_log_count_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME quest_log_count_policy
+  COMMAND quest_log_count_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME quest_log_count_source_contract
+  COMMAND "${CMAKE_COMMAND}"
+    "-DPB_SOURCE_DIR=${PB_MODULE_DIR}/src/playerbot"
+    -P "${PB_MODULE_DIR}/t/quest_log_count_source_contract_tests.cmake")
+
 # twow-repo#602 ROT-01 #2 (AiPlayerbot.Grind.NeighbourAware, default 0; 3 = shadow only): the stage-2 grind pick of solo free bots
 # prefers a candidate with fewer neighbours that would join the fight (assist, on sight, AGGRO_TOGETHER group, call for help).
 add_executable(grind_neighbour_policy_tests
@@ -2812,6 +2906,25 @@ add_test(NAME grind_neighbour_source_contract
   COMMAND "${CMAKE_COMMAND}"
     "-DPB_SOURCE_DIR=${PB_MODULE_DIR}/src/playerbot"
     -P "${PB_MODULE_DIR}/t/grind_neighbour_source_contract_tests.cmake")
+
+# AiPlayerbot.Grind.CrowdPenalty (default 0): the crowded-candidate penalty of the grind pick is added, not assigned.
+add_executable(grind_crowd_policy_tests
+  "${PB_MODULE_DIR}/t/grind_crowd_policy_tests.cpp")
+
+target_include_directories(grind_crowd_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(grind_crowd_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME grind_crowd_policy
+  COMMAND grind_crowd_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME grind_crowd_source_contract
+  COMMAND "${CMAKE_COMMAND}"
+    "-DPB_SOURCE_DIR=${PB_MODULE_DIR}/src/playerbot"
+    -P "${PB_MODULE_DIR}/t/grind_crowd_source_contract_tests.cmake")
 
 # twow-repo#656 BOT-PULL-01-L1 (AiPlayerbot.Grind.SafePull, default 0; 2 cohort B, 3 cohort A, 4 = shadow only; #653 lever 1): the stage-2 grind pick of
 # solo free bots orders its candidates by the creatures that would join the fight at the target, the fight spot or on the approach.
@@ -2848,6 +2961,12 @@ set_target_properties(pull_self_policy_tests PROPERTIES
 add_test(NAME pull_self_policy
   COMMAND pull_self_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+# twow-repo#607 point 1: the (still unassigned) ads strategy asks for the registered "possible adds" trigger.
+add_test(NAME possible_adds_trigger_source_contract
+  COMMAND "${CMAKE_COMMAND}"
+    "-DPB_SOURCE_DIR=${PB_MODULE_DIR}/src/playerbot"
+    -P "${PB_MODULE_DIR}/t/possible_adds_trigger_source_contract_tests.cmake")
 
 # twow-repo#563 X5 (AiPlayerbot.ThreadSafeTeleportAck, default 1 since 06.11.2026; CLI-ROT 02.11.2026): a master's bot holder no longer acks the
 # near teleport of a bot in world on another thread - the bot's own UpdateAI does (crash 02.11.2026, MotionMaster::DirectClean);
@@ -3030,6 +3149,20 @@ add_test(NAME flee_memo_source_contract
   COMMAND "${CMAKE_COMMAND}"
     "-DPB_SOURCE_DIR=${PB_MODULE_DIR}/src/playerbot"
     -P "${PB_MODULE_DIR}/t/flee_memo_source_contract_tests.cmake")
+
+# twow-repo#784 (AiPlayerbot.Flee.RingDistance, default 0): the flee candidate lies on its distance ring.
+add_executable(flee_ring_policy_tests
+  "${PB_MODULE_DIR}/t/flee_ring_policy_tests.cpp")
+
+target_include_directories(flee_ring_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(flee_ring_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME flee_ring_policy
+  COMMAND flee_ring_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
 # twow-repo#541 (audit A02): find corpse skips the unused safe revive spot (AiPlayerbot.FindCorpseLazySpot, default 0).
 add_test(NAME find_corpse_lazy_spot_source_contract
@@ -5110,6 +5243,27 @@ set_target_properties(rescue_hub_policy_tests PROPERTIES
 add_test(NAME rescue_hub_policy
   COMMAND rescue_hub_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+# twow-repo#784: reading the async destination search (ready only, a job exception caught).
+add_executable(travel_search_result_policy_tests
+  "${PB_MODULE_DIR}/t/travel_search_result_policy_tests.cpp")
+
+target_include_directories(travel_search_result_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+target_link_libraries(travel_search_result_policy_tests PRIVATE Threads::Threads)
+
+set_target_properties(travel_search_result_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME travel_search_result_policy
+  COMMAND travel_search_result_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME travel_search_result_source_contract
+  COMMAND "${CMAKE_COMMAND}"
+    "-DPB_SOURCE_DIR=${PB_MODULE_DIR}/src/playerbot"
+    -P "${PB_MODULE_DIR}/t/travel_search_result_source_contract_tests.cmake")
 
 # twow-repo#575 R2 (AiPlayerbot.QuestRescue.StartValleyFix, OB-10 22.11.2026): the rescue start-valley candidates (RescueValleyPolicy.h:
 # own race only, dedupe, last target without progress, rescue distance; human / dwarf / gnome / goblin); source contract in t/contracts.d.

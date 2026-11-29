@@ -431,6 +431,7 @@ public:
     uint32 grindQuestFirstOrder = 0;  // twow-repo#601 decision order (owner 20.10.2026): AiPlayerbot.Grind.QuestFirstOrder - "attack anything" of quest-first roster bots only on quest objectives, attackers and mobs in the way; 0 off, 1 all, 2 cohort B (odd low guid)
     uint32 grindNeighbourAware = 0;  // twow-repo#602 #2 (adds analysis 25.10.2026): the stage-2 grind pick prefers a candidate with fewer neighbours that would join the fight (GrindNeighbourPolicy.h); 0 off, 1 all, 2 cohort B (A in shadow), 3 shadow only
     uint32 grindSafePull = 0;  // twow-repo#656 (#653 lever 1, OB-00 31.10.2026): the stage-2 grind pick orders the candidates by the creatures that would join the fight at the target, the fight spot or on the approach (SafePullPolicy.h); 0 off, 1 all, 2 cohort B, 3 cohort A (crossover; the other cohort in shadow), 4 shadow only
+    uint32 grindCrowdPenalty = 0;  // bug fix (OB-10 27.11.2026): the grind pick ADDS the 5-yd-per-bot penalty of a crowded candidate to its distance instead of replacing the distance with it (GrindCrowdPolicy.h); 0 off (default until acceptance), 1 all, 2 cohort B, 3 cohort A
     bool threadSafeTeleportAck = true;  // twow-repo#563 X5 (CLI-ROT 02.11.2026, OB-00): a master's holder no longer acks the near teleport of a bot in world on another thread - the bot's own UpdateAI does (TeleportAckThreadPolicy.h); default on since twow-repo#676 crash B (OB-00 06.11.2026), 0 = rollback, anything else on
     uint32 grindSafePullReadyHp = 80;  // twow-repo#656: HP % a bot needs for a pick with risk >= 2 (below: no target, at most 90 s)
     uint32 grindSafePullReadyMana = 50;  // twow-repo#656: the same for mana % (mana users only)
@@ -537,6 +538,9 @@ public:
     // action reads these values. Generic trainer behaviour is unchanged.
     bool professionTrainingFreeForPersistentRoster = false;
     uint32 professionTrainingStartLevel = 1;
+    // twow-repo#333 GrantOnInit (owner 27./28.11.2026; ProfessionGrantPolicy.h): a roster bot learns the missing apprentice ranks of its
+    // profession pair at login (no trainer, no money) and gets their starter tools; 0 off (default), 1 all, 2 cohort B, 3 cohort A.
+    uint32 professionTrainingGrantOnInit = 0;
     float professionTrainingLocalTrainerRadius = 120.0f;
     bool professionTrainingTrace = false;
     uint32 professionTrainingTraceCooldownSeconds = 300;
@@ -652,6 +656,7 @@ public:
     bool parkHideFromBots = false;  // twow-repo#541/#551: parked bots invisible to other bots (core Player flag)
     bool buffRealPlayerStyle = false;  // twow-repo#588 (owner 14.10): buff group, then guild, strangers only once per cooldown
     uint32 buffStrangerCooldownSeconds = 900;
+    bool lootGroupQuestLootBotLeader = false;  // twow-repo#627 GRP2030 (default 0): the #780 rules for a follower of a manager QUEST group (bot leader)
     bool lootGroupQuestLoot = false;  // twow-repo#780 (bug fix; code default 0 until the owner group test on realm C, then 1, 0 = rollback): group bots with a player master loot their own quest items (GroupQuestLootPolicy.h)
     bool lootHoldTravelWhileLootable = false;  // twow-repo#575 H1 (bug fix; code default 0 until its acceptance unit, then the flip pair): move to rpg / travel target and the rpg-target heal stand back while the loot target is open (LootHoldPolicy.h), 0 = as before
     uint32 lootHoldTravelWhileLootableMaxSeconds = 60;  // twow-repo#575 H1 (OB-10 review): seconds a loot target may hold the bot at most (10..600); then that loot target holds no more ([LootHold] result=expired)
@@ -761,6 +766,7 @@ public:
     bool rotationMeleeFleeBreakRanged = false;  // twow-repo#602 (step 2, 21.10.): the same hold for ranged bots (cohort from Rotation.MeleeFleeBreak); kite triggers untouched
     uint32 rotationFleeAway = 0;  // twow-repo#602 (c) (hunter + adds analysis 25.10.): flee chase angle relative to the enemy's facing, a kept chase (1 s), hunter flee only in the dead zone while the pet holds the enemy (FleeAwayPolicy.h); 0 off, 1 all, 2 cohort B
     uint32 rotationFleeAwayScope = 0;  // twow-repo#602 (c) scope (hunter restart 26.10.): which bots of Rotation.FleeAway's cohort get it; 0 every bot (as before), 1 hunters, 2 hunters + bots with a living pet out
+    uint32 fleeRingDistance = 0;  // twow-repo#784 (bug fix, OB-10 27.11.2026): the flee search places each candidate on its distance ring instead of always at the maximum (FleeRingPolicy.h); 0 off (default until acceptance), 1 all, 2 cohort B, 3 cohort A
     uint32 rotationDarkRuneGate = 0;  // twow-repo#602 ROT-01 3c (priest Farathil loop, 24.10.): "dark rune" is pushed only while it or "mana potion" is usable, a failed check waits (DarkRuneGatePolicy.h); 0 off, 1 all, 2 cohort B
     uint32 rotationDarkRuneGateRecheckSeconds = 10;  // ... the wait after a failed check
     uint32 rotationReachLosClose = 0;  // twow-repo#594 (Linalella, 23.10.): a hostile reach target out of sight is chased to half the distance until in sight, never inside the floor (ReachLosPolicy.h); 0 off, 1 all, 2 cohort B (odd guid)
@@ -821,6 +827,7 @@ public:
     uint32 destinationDeathsCampBlockSeconds = 1800;
     float destinationDeathsCampBlockRadius = 60.0f;
     uint32 destinationDeathsCampBlockMinAttackers = 2;
+    uint32 questTurnInDeferCount = 0;   // twow-repo#726 W4: counting only
     // #405: quest objectives whose work phase ran out Max times are skipped.
     uint32 questWorkTimeoutsMax = 0;
     uint32 questWorkTimeoutsCooldownSeconds = 3600;
@@ -841,10 +848,12 @@ public:
     uint32 questLoopRelationWorkNoGrind = 0;
     uint32 questLoopRelationArriveRpgTarget = 0;
     uint32 questLoopTurnInWorkDeathNotRoute = 0;
+    uint32 travelTargetLeaderWaitClockFix = 0;   // twow-repo#726 W10: the leader wait gives a clock-less quest trip no expiry (cohort mode)
     // twow-repo#716 BOT-16 (bug fix; 1 after the acceptance unit, 0 = rollback): "can turn in quest npc" also while the bot holds a
     // complete repeatable auto-complete quest of that taker (RepeatableTurnInPolicy.h). Cohort mode 0 off (default), 1 all,
     // 2 cohort B, 3 cohort A; other values act like 0.
     uint32 questTurnInRepeatableAutoComplete = 0;
+    uint32 questTurnInBagSpaceGuard = 0;   // twow-repo#786: no reward without bag space; the turn-in waits (cohort mode)
     // twow-repo#601 (CLI-Deep 25.10.2026): an inactive objective whose count grew since the target was set is progress, not an
     // emptied camp - no QL-1, no QL-2, a 1 s cooldown. Mode 0 off (default), 1 all, 2 cohort B.
     uint32 questLoopInactiveAfterProgress = 0;
@@ -1131,6 +1140,21 @@ public:
     uint32 questGroupsMaxAttempts = 3;
     uint32 questGroupsRetryCooldownMinutes = 30;
     bool questGroupsSuggestedPlayers = true;
+    // twow-repo#627 GRP2030 dose levers (default 0, only bots of the group manager's cohort; OB-00 (A) 27.11.2026):
+    // 1 WishScope: a normal quest may be a bot's manager group wish (QuestGroupPolicy.h BetterWish).
+    // 2 DeadQuestEnds: a quest whose QUEST groups end that many times in a row without any progress is dead for DeadQuestHours.
+    uint32 questGroupsManagerWishScope = 0;
+    uint32 questGroupsManagerDeadQuestEnds = 0;
+    uint32 questGroupsManagerDeadQuestHours = 6;
+    // twow-repo#627 GRP2030 wish skip (OB-00 28.11. R1; default 0): 1 = the wish skips a quest the manager blocks for the bot
+    // (retry cooldown, attempts used up, its own end reasons); an exhausted quest stays blocked for DeadQuestHours.
+    uint32 questGroupsManagerWishSkipBlocked = 0;
+    // WS30-ELITE-QUEST-01 (OB-20 rule f6ab4497, EliteQuestPolicy.h): AiPlayerbot.QuestElite.Defer - elite quests only with a group of
+    // >= MinGroup in the zone at >= the effective quest level (1a) or a bot >= that level + SoloLevelsAbove (1b), else deferred
+    // (kept, not abandoned); 0 off, 1 all, 2 cohort B (odd low guid), 3 cohort A (even low guid)
+    uint32 questEliteDefer = 0;
+    uint32 questEliteMinGroup = 3;          // AiPlayerbot.QuestElite.MinGroup, clamp 2..5
+    uint32 questEliteSoloLevelsAbove = 5;   // AiPlayerbot.QuestElite.SoloLevelsAbove, clamp 0..99 (99 = rule 1b off)
     // #303 part 2: a bot does not walk more than this far to a real-player
     // master (0 = no limit); beyond it the bot waits and asks to be summoned.
     float farFollowMaxWalkDistance = 400.0f;
@@ -1308,6 +1332,7 @@ public:
     uint32 unstuckCombatFightClock = 0;
     bool pathTaxiTrace = false;  // twow-repo#575 (PATH-01 b): [TaxiUse] / [TransportWait] lines and a minute summary of bot flights and ship waits, 0 = off
     bool pathTransportEdgeTrace = false;  // twow-repo#342 (S1): [TransportWait] state= lines per transport edge episode (attempt / board / arrive / fail) + summary, 0 = off
+    bool pathTransportTeleportTrace = false;  // twow-repo#790 (S3b-2 step 3): [TransportTeleport] ack / felloff lines for a bot passenger across a transport map change, 0 = off
     bool pathTransportDeckProbe = false;  // twow-repo#342 (S3b-0): once per dock wait 8 fixed vessel deck probes, one [TransportDeck] line (30/min) + [TransportBoard] summary, 0 = off
     uint32 pathTransportWaitTimeoutMin = 15;  // twow-repo#342 (S3b-0): minutes at a dock / aboard before the S1 wait_timeout / overrun, 1-240 (<= 0 -> 15)
     bool pathTransportBoardFix = true;  // twow-repo#342 (S3b-1): bots board ships / zeppelins (deck hit, stop gate, dock-hop entry, ride record, exit at the arrival dock, lost-ride recovery), 0 = off

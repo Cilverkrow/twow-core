@@ -8,6 +8,7 @@
 #include "ChooseTravelTargetAction.h"
 #include "playerbot/BotUpdateTrace.h"   // OB-10 18.10.: NowUs/SinceUs/Prevalidate for "TIME:prevalidate" and [PreValidate]
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/TravelSearchResultPolicy.h"   // twow-repo#784: reading the async destination search
 #include "playerbot/GatherNodePolicy.h"
 #include "playerbot/strategy/values/TravelValues.h"
 #include "playerbot/QuestSource.h"   // A3 step 2 QB-S (AiPlayerbot.QuestBook.SourceChoice): source choice and order
@@ -675,6 +676,33 @@ PostActiveDeferral PostActiveDeferralOf(PlayerbotAI* ai, Player* bot, TravelTarg
     return PostActiveDeferral::None;
 }
 
+// twow-repo#726 W4 (QuestTurnIn.DeferCount): what the main loop's deferral answer means for a quest's taker. Route danger =
+// EnemyZone / CrossMap / ZoneLevel / DangerMap; every other answer, also another deferral, makes the quest not "only route
+// danger" in this choice. Counting only.
+void NoteTurnInTaker(ai::turnin_defer::Choice& choice, Player* bot, TravelDestination* destination, PostActiveDeferral deferral)
+{
+    if (destination->GetPurpose() != TravelDestinationPurpose::QuestTaker)
+        return;
+    QuestTravelDestination const* const taker = dynamic_cast<QuestTravelDestination const*>(destination);
+    if (!taker)
+        return;
+
+    ai::turnin_defer::Reason reason;
+    switch (deferral)
+    {
+        case PostActiveDeferral::EnemyZone: reason = ai::turnin_defer::Reason::EnemyZone; break;
+        case PostActiveDeferral::CrossMap: reason = ai::turnin_defer::Reason::CrossMap; break;
+        case PostActiveDeferral::ZoneLevel: reason = ai::turnin_defer::Reason::ZoneLevel; break;
+        case PostActiveDeferral::DangerMap: reason = ai::turnin_defer::Reason::DangerMap; break;
+        default:
+            choice.NotDeferred(taker->GetQuestId());
+            return;
+    }
+    choice.Deferred(taker->GetQuestId(), reason);
+    ai::turnin_defer::counters[ai::cohort::InB(bot->GetGUIDLow()) ? 1 : 0].takerDefer[uint32(reason)].fetch_add(1,
+        std::memory_order_relaxed);
+}
+
 // twow-repo#601 S1: the route danger rule of SetBestTarget (#307, #485 CrossMapContinentsOnly, #575 start-zone
 // exemption) for one taker point of the taker pre-validation - the same inputs as the main loop's check.
 route_danger::Reason TakerRouteDanger(PlayerbotAI* ai, Player* bot, WorldPosition* point)
@@ -1008,26 +1036,39 @@ bool ChooseTravelTargetAction::Execute(Event& event)
     std::string futureTravelPurposeName = GetTravelPurposeName(futureTravelPurpose);
     uint32 targetRelevance = AI_VALUE2(int, "manual int", "future travel relevance");
 
-    if (!futureDestinations->valid())
+    // twow-repo#784: only a ready search is read; one that threw is consumed (invalid) and ends like any invalid one below,
+    // so the bot asks again.
+    PartitionedTravelList destinationList;
+    bool haveDestinations = false;
+    if (futureDestinations->valid())
+    {
+        std::string searchError;
+        ai::travel_search::Read const read = ai::travel_search::ReadSearch(*futureDestinations, destinationList, searchError);
+        if (read == ai::travel_search::Read::Pending)
+            return false;
+        haveDestinations = read == ai::travel_search::Read::Done;
+        if (read == ai::travel_search::Read::Failed)
+            sLog.outError("[TravelChoose] bot=%u state=search_failed purpose=\"%s\" error=\"%s\"", bot->GetGUIDLow(),
+                futureTravelPurposeName.c_str(), searchError.c_str());
+    }
+
+    if (!haveDestinations)
     {
         if (futureTravelPurpose == "quest")
             TraceQuestRouteRejection(bot, AI_VALUE2(std::string, "manual string", "future travel condition"), 0,
                 "future_destination_invalid");
         travelTarget->TakeInactiveReselectPending();   // twow-repo#601 (QuestLoop.InactiveReselect): no stale fallback
         travelTarget->SetStatus(TravelStatus::TRAVEL_STATUS_NONE);
-        context->ClearValues("no active travel destinations");        
+        context->ClearValues("no active travel destinations");
         return false;
     }
-
-    if (futureDestinations->wait_for(std::chrono::seconds(0)) == std::future_status::timeout)
-        return false;
-
-    PartitionedTravelList destinationList = futureDestinations->get();
 
     // twow-repo#601 (QuestLoop.InactiveReselect): whether this choice is the one right after an emptied camp - taken once per
     // choice (any purpose), before the status goes to NONE below.
     bool const reselectPending = travelTarget->TakeInactiveReselectPending();
     travelTarget->SetStatus(TravelStatus::TRAVEL_STATUS_NONE);
+    if (sPlayerbotAIConfig.questTurnInDeferCount)
+        travelTarget->CheckTurnInDeferrals();   // twow-repo#726 W4: counting only
 
     ai->TellDebug(ai->GetMaster(), "Got " + std::to_string(destinationList.size()) + " new destination ranges for " + futureTravelPurposeName, "debug travel");
 
@@ -1175,6 +1216,8 @@ bool ChooseTravelTargetAction::Execute(Event& event)
         }
     }
 
+    // twow-repo#726 W4: deferral episodes start only in a choice over the whole list (not a plan attempt, not a group copy).
+    turnInDeferFullList = !planFeed.fed;
     if (!planFeed.fed && !SetBestTarget(requester, &newTarget, destinationList, true, travelTarget))
     {
         // #416: out of time, not out of targets - the next list goes on.
@@ -1716,6 +1759,8 @@ bool ChooseTravelTargetAction::setNewTarget(Player* requester, TravelTarget* new
     }
     else if (QuestRelationTravelDestination* dest = dynamic_cast<QuestRelationTravelDestination*>(oldTarget->GetDestination()))
     {
+        if (sPlayerbotAIConfig.questTurnInDeferCount && dest->GetPurpose() == TravelDestinationPurpose::QuestTaker)
+            oldTarget->EndTurnInDeferral(dest->GetQuestId(), ai::turnin_defer::End::Targeted);   // twow-repo#726 W4
         std::string condition, qualifier = std::to_string(dest->GetEntry());
         if (dest->GetPurpose() == TravelDestinationPurpose::QuestGiver)
 
@@ -1957,6 +2002,12 @@ bool ChooseTravelTargetAction::SetBestTarget(Player* requester, TravelTarget* ta
     lastSkillLocked = 0;
     lastStaleObjective = 0;
     uint32 deferredCrossMap = 0, deferredZoneLevel = 0;
+    // twow-repo#726 W4 (QuestTurnIn.DeferCount): taken once per call; empty and unused while off.
+    bool const deferFullList = turnInDeferFullList;
+    turnInDeferFullList = false;
+    std::optional<ai::turnin_defer::Choice> deferChoice;
+    if (sPlayerbotAIConfig.questTurnInDeferCount && deferFullList)
+        deferChoice.emplace();
     uint32 deferredDeathCluster = 0, deathClusterCells = 0, deathClusterWorstKillerLevel = 0;
     // twow-repo#601 cand4 lever (ii): [FarMoveGuard] lines of this choice. A3 step 3 planner P-3a (Nachtrag 2 F1-OB60): a choice
     // with a plan attempt shares one cap between its two SetBestTarget calls (the feed's guardLogged); otherwise per call as before.
@@ -2187,6 +2238,8 @@ bool ChooseTravelTargetAction::SetBestTarget(Player* requester, TravelTarget* ta
                     ai::level_guard::SharedCounters().zFiltered.fetch_add(guardHit.zFiltered, std::memory_order_relaxed);
                 if (guardHit.eventFiltered)
                     ai::level_guard::SharedCounters().eventFiltered.fetch_add(guardHit.eventFiltered, std::memory_order_relaxed);
+                if (deferChoice)
+                    NoteTurnInTaker(*deferChoice, bot, destination, deferral);
                 switch (deferral)
                 {
                     case PostActiveDeferral::BattlegroundQuest:
@@ -2372,6 +2425,26 @@ bool ChooseTravelTargetAction::SetBestTarget(Player* requester, TravelTarget* ta
     if ((deferredCrossMap || deferredZoneLevel) && sPlayerbotAIConfig.questFirstProgressionTraceTravelDecisions)
         sLog.outBasic("[QuestFirstRoute] state=deferred bot=%u level=%u reason=route_danger cross_map=%u target_zone_level=%u selected_other=%u",
             bot->GetGUIDLow(), bot->GetLevel(), deferredCrossMap, deferredZoneLevel, hasTarget ? 1u : 0u);
+
+    // twow-repo#726 W4: a finished, unparked quest whose judged takers were all route-danger deferrals and that is not the new
+    // target starts an episode. Not on a partial pass (out of time, or resumed after candidates this pass did not judge).
+    if (deferChoice && !chooseBudgetExceeded && !resumeSkip)
+    {
+        ai::turnin_defer::counters[ai::cohort::InB(bot->GetGUIDLow()) ? 1 : 0].choicesFull.fetch_add(1, std::memory_order_relaxed);
+        TravelTarget* const ownTarget = AI_VALUE(TravelTarget*, "travel target");
+        QuestTravelDestination const* const chosen = hasTarget ? dynamic_cast<QuestTravelDestination*>(target->GetDestination()) : nullptr;
+        for (std::size_t i = 0; i < deferChoice->size; ++i)
+        {
+            ai::turnin_defer::Note const& note = deferChoice->notes[i];
+            if (!ai::turnin_defer::OnlyRouteDanger(note) || (chosen && chosen->GetPurpose() == TravelDestinationPurpose::QuestTaker &&
+                    chosen->GetQuestId() == note.quest))
+                continue;
+            if (bot->GetQuestStatus(note.quest) != QUEST_STATUS_COMPLETE || bot->GetQuestRewardStatus(note.quest) ||
+                ownTarget->IsTurnInParked(note.quest))
+                continue;
+            ownTarget->StartTurnInDeferral(note.quest, note.reason, note.takers);
+        }
+    }
 
     // Always visible (BASIC): acceptance signal for the shared danger map.
     if (deferredDeathCluster)
@@ -3728,6 +3801,10 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
                 // a group member's copy of that quest (its CopyTarget would refuse the taker on
                 // every request). The targets of the other quests come back.
                 if (parkTarget->IsTurnInParked(questId))
+                    continue;
+
+                // twow-repo#786 (QuestTurnIn.BagSpaceGuard): nor the bot's own taker while the reward does not fit its bags.
+                if (player == bot && parkTarget->NoteRewardBagState(questId))
                     continue;
 
                 flag = (uint32)TravelDestinationPurpose::QuestTaker;

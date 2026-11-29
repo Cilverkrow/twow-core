@@ -3,6 +3,7 @@
 #include "RewardAction.h"
 #include "playerbot/strategy/ItemVisitors.h"
 #include "playerbot/strategy/values/ItemCountValue.h"
+#include "playerbot/TravelMgr.h"   // twow-repo#786: HoldRewardForBags
 
 using namespace ai;
 
@@ -71,8 +72,17 @@ bool RewardAction::Reward(Player* requester, uint32 itemId, Object* questGiver)
                 ItemPrototype const * const pRewardItem = sObjectMgr.GetItemPrototype(pQuest->RewChoiceItemId[rewardIdx]);
                 if (itemId == pRewardItem->ItemId)
                 {
+                    // twow-repo#786 (QuestTurnIn.BagSpaceGuard): the check above has no bag space test.
+                    if (AI_VALUE(TravelTarget*, "travel target")->HoldRewardForBags(pQuest, rewardIdx, "command"))
+                    {
+                        std::map<std::string, std::string> heldArgs;
+                        heldArgs["%quest"] = chat->formatQuest(pQuest);
+                        ai->TellPlayer(requester, BOT_TEXT2("quest_status_unable_to_complete", heldArgs));
+                        return false;
+                    }
                     bot->RewardQuest(pQuest, rewardIdx, questGiver ? ToWorldObject(questGiver) : nullptr, false);
                     ai->NoteQuestRewarded(questID);   // twow-repo#724: announce = false sends no reward packet
+                    ai->NoteEliteQuestReward(questID);   // WS30-ELITE-QUEST-01: [QuestElite] reward line (key 0: one config read)
 
                     std::map<std::string, std::string> args;
                     args["%item"] = chat->formatItem(pRewardItem);

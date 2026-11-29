@@ -15,6 +15,8 @@
 #include "playerbot/PersistentRosterBagPolicy.h"
 #include "playerbot/PersistentRosterStarterOutfitPolicy.h"
 #include "playerbot/ProfessionPair.h"
+#include "playerbot/ProfessionGrantPolicy.h"   // twow-repo#333 GrantOnInit
+#include "playerbot/strategy/actions/RosterProfessionTrainerAction.h"
 #include "PlayerbotDatabaseContract.h"
 #include "playerbot/ActionBudgetPolicy.h"
 #include "playerbot/PacketTracePolicy.h"
@@ -1590,6 +1592,41 @@ void ReportPullSelf()
     }
 }
 
+// twow-repo#726 W4 (AiPlayerbot.QuestTurnIn.DeferCount): one [TurnInDefer] minute line per cohort, left out when every value is 0.
+void ReportTurnInDefer()
+{
+    static uint32 lastReport = 0;
+    uint32 const now = uint32(time(nullptr));
+    if (!sPlayerbotAIConfig.questTurnInDeferCount || now < lastReport + 60)
+        return;
+    lastReport = now;
+    auto take = [](std::atomic<std::uint64_t>& counter) { return (unsigned long long)counter.exchange(0, std::memory_order_relaxed); };
+    for (uint32 cohort = 0; cohort < 2; ++cohort)
+    {
+        ai::turnin_defer::Counters& c = ai::turnin_defer::counters[cohort];
+        unsigned long long const started = take(c.started);
+        unsigned long long ended[ai::turnin_defer::Ends];
+        unsigned long long defer[ai::turnin_defer::Reasons];
+        long long const open = (long long)c.open.load(std::memory_order_relaxed);
+        unsigned long long sum = started;
+        for (std::size_t i = 0; i < ai::turnin_defer::Ends; ++i)
+            sum += ended[i] = take(c.ended[i]);
+        for (std::size_t i = 0; i < ai::turnin_defer::Reasons; ++i)
+            sum += defer[i] = take(c.takerDefer[i]);
+        unsigned long long const sameTarget = take(c.rpgSameTarget);
+        unsigned long long const noTalk = take(c.workNoTalk);
+        unsigned long long const choicesFull = take(c.choicesFull);
+        sum += sameTarget + noTalk + choicesFull;
+        if (!sum && !open)
+            continue;
+        sLog.outBasic("[TurnInDefer] minute cohort=%c started=%llu ended_targeted=%llu ended_parked=%llu ended_rewarded=%llu "
+            "ended_gone=%llu ended_logout=%llu open=%lld taker_defer_enemy=%llu taker_defer_crossmap=%llu taker_defer_zonelevel=%llu "
+            "taker_defer_danger=%llu taker_rpg_sametarget=%llu taker_work_no_talk=%llu choices_full=%llu", cohort ? 'B' : 'A', started,
+            ended[0], ended[1], ended[2], ended[3], ended[4], open, defer[0], defer[1], defer[2], defer[3], sameTarget, noTalk,
+            choicesFull);
+    }
+}
+
 // Lever 2 shadow (CLI-ROT 22.11.2026, AiPlayerbot.DestinationDeaths.CampBlock): one [CampBlock] line per minute and cohort with choices
 // or records - the counters of CampBlockPolicy.h as increments. Nothing is written when off or for a cohort without both.
 void ReportCampBlock()
@@ -1946,6 +1983,31 @@ void ReportLowLevelWindow()
     lastReport = now;
 
     std::string const line = PlayerbotAI::TakeLowLevelWindowMinuteLine();
+    if (!line.empty())
+        sLog.outBasic("%s", line.c_str());
+}
+
+// WS30-ELITE-QUEST-01 (AiPlayerbot.QuestElite.Defer): one "[QuestElite] minute travel_deferred_a= _b= target_skipped_a= _b=
+// wish_skipped_a= _b= form_refused_a= _b= pursued_a= _b=" line per minute, per cohort (a = even low guid, b = odd), counted
+// on the map / world threads since the last line (atomics in PlayerbotAI.cpp). Gated by the switch alone and omitted when
+// every count is 0. World thread only, as ReportLowLevelWindow.
+void ReportQuestElite()
+{
+    if (!sPlayerbotAIConfig.questEliteDefer)
+        return;   // 0: not even the clock is read
+
+    static uint32 lastReport = 0;
+    uint32 const now = uint32(time(nullptr));
+    if (!lastReport)
+    {
+        lastReport = now;
+        return;
+    }
+    if (now < lastReport + 60)
+        return;
+    lastReport = now;
+
+    std::string const line = PlayerbotAI::TakeEliteQuestMinuteLine();
     if (!line.empty())
         sLog.outBasic("%s", line.c_str());
 }
@@ -2338,6 +2400,7 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
     ReportGrindNeighbour();   // twow-repo#602 #2: [GrindNeighbour] once per minute (AiPlayerbot.Grind.NeighbourAware)
     ReportSafePull();   // twow-repo#656: [SafePull] once per minute (AiPlayerbot.Grind.SafePull)
     ReportPullSelf();   // twow-repo#726 PULL-SELF: [PullSelf] once per minute per cohort (AiPlayerbot.Grind.PullToSelf)
+    ReportTurnInDefer();  // twow-repo#726 W4: [TurnInDefer] minute (AiPlayerbot.QuestTurnIn.DeferCount)
     ReportCampBlock();  // lever 2 shadow: [CampBlock] once per minute per cohort (AiPlayerbot.DestinationDeaths.CampBlock)
     ReportGrindAvoidLever();  // lever 2: [GrindAvoid] once per minute per cohort (AiPlayerbot.GrindAvoid.Lever)
     ReportKnownSpellNodes();   // twow-repo#602: [KnownSpellNodes] once per minute (AiPlayerbot.Rotation.KnownSpellNodes)
@@ -2357,6 +2420,7 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
     ReportQuestIdle();    // twow-repo#601 GrindMode: [QuestIdle] minute once per minute (AiPlayerbot.QuestFirstProgression.GrindMode = 2)
     ReportGrindWindow();  // twow-repo#601 S2 / S4: [GrindWindow] minute once per minute, not when empty (GrindMode = 1)
     ReportLowLevelWindow();  // OB-10 22.11.: [LowLevelWindow] minute once per minute, not when empty (Grind.LowLevelWindow > 0)
+    ReportQuestElite();   // WS30-ELITE-QUEST-01: [QuestElite] minute once per minute, not when empty (QuestElite.Defer > 0)
     ReportQuestOrder();   // twow-repo#601 decision order: [QuestOrder] minute once per minute (AiPlayerbot.Grind.QuestFirstOrder)
     ReportQuestBand();    // twow-repo#601 S5a: [QuestBand] minute once per minute per cohort, not when empty (BandLadder > 0)
     ReportRotCast();      // twow-repo#602 ROT-01 D0: [RotCast] once per minute (AiPlayerbot.Rotation.CastTrace)
@@ -6954,6 +7018,9 @@ bool RandomPlayerbotMgr::ProcessBot(uint32 bot)
             SetEventValue(bot, "login", 0, 0);
         ClearPersistentRosterRetry(bot);
         persistentRoster->RecordOnline(bot);
+        // twow-repo#333 GrantOnInit: a rank refused at login (e.g. Alchemy, Engineering or Jewelcrafting below level 5) is granted on a later
+        // check; off and with both planned skills learned this returns after a mode check and two HasSkill calls.
+        GrantPersistentRosterProfessions(player, false);
     }
 
     // twow-repo#541/#551 (HERE:1600, 33 [Park] state=lost): with random bots (PersistentActiveRoster 0)
@@ -9182,6 +9249,8 @@ void RandomPlayerbotMgr::OnBotLoginInternal(Player * const bot)
         PlayerbotFactory(bot, bot->GetLevel()).EnsureProfessionPairPlan();
         ProvisionPersistentRosterStarterOutfit(bot);
         ProvisionPersistentRosterBags(bot);
+        // twow-repo#333 GrantOnInit: after the plan (above) and the bags (room for the starter tools).
+        GrantPersistentRosterProfessions(bot, true);
     }
 	//if (loginProgressBar && playerBots.size() < sRandomPlayerbotMgr.GetMaxAllowedBotCount()) { loginProgressBar->step(); }
 	//if (loginProgressBar && playerBots.size() >= sRandomPlayerbotMgr.GetMaxAllowedBotCount() - 1) {
@@ -9361,6 +9430,183 @@ void RandomPlayerbotMgr::OnPlayerLoginError(uint32 bot)
     SetEventValue(bot, "add", 0, 0);
     SetEventValue(bot, "login", 0, 0);
     currentBots.remove(bot);
+}
+
+namespace
+{
+// twow-repo#333 GrantOnInit: the apprentice teaching spell of each primary skill, read once from every tradeskill
+// trainer list (npc_trainer of the entry and npc_trainer_template of its TrainerTemplateId, as Creature reads them).
+// `spell` is a copy of one TrainerSpell row, so the core state check sees the trainer's own reqLevel / reqSkill.
+struct ProfessionGrantEntry
+{
+    TrainerSpell spell;
+    bool ambiguous = false;
+};
+
+std::map<uint32, ProfessionGrantEntry> const& ProfessionGrantTable()
+{
+    static std::map<uint32, ProfessionGrantEntry> const table = []()
+    {
+        std::vector<std::pair<uint32, uint32>> skillSpells;
+        std::map<uint32, TrainerSpell> rows;
+        auto const collect = [&](TrainerSpellData const* data)
+        {
+            if (!data)
+                return;
+            for (auto const& [spellId, tSpell] : data->spellList)
+            {
+                SpellEntry const* proto = sServerFacade.LookupSpellInfo(tSpell.spell);
+                if (!proto)
+                    continue;
+                bool teachesFirstRank = false;
+                for (uint32 j = 0; j < MAX_EFFECT_INDEX; ++j)
+                    if (proto->Effect[j] == SPELL_EFFECT_LEARN_SPELL &&
+                        sSpellMgr.IsPrimaryProfessionFirstRankSpell(proto->EffectTriggerSpell[j]))
+                        teachesFirstRank = true;
+                uint32 const skill = RosterProfessionTrainerAction::GetTrainerSpellSkill(&tSpell);
+                if (!ai::profession_grant::IsApprenticeCandidate(tSpell.reqSkill, teachesFirstRank, skill))
+                    continue;
+                skillSpells.emplace_back(skill, tSpell.spell);
+                // The same teaching spell has reqlevel 0 at some trainers and 5 at others (Alchemy 2275, Engineering 4039,
+                // Jewelcrafting 30219; OB-40 e550df1c). Keep the strictest row: never more permissive than any trainer,
+                // and independent of the load order.
+                auto const [row, inserted] = rows.emplace(tSpell.spell, tSpell);
+                if (!inserted && tSpell.reqLevel > row->second.reqLevel)
+                    row->second = tSpell;
+            }
+        };
+
+        for (uint32 id : sCreatureStorage.Ids())
+        {
+            CreatureInfo const* info = sCreatureStorage.LookupEntry<CreatureInfo>(id);
+            if (!info || info->TrainerType != TRAINER_TYPE_TRADESKILLS)
+                continue;
+            collect(sObjectMgr.GetNpcTrainerSpells(info->Entry));
+            if (info->TrainerTemplateId)
+                collect(sObjectMgr.GetNpcTrainerTemplateSpells(info->TrainerTemplateId));
+        }
+
+        std::map<uint32, ProfessionGrantEntry> built;
+        auto const resolved = ai::profession_grant::ResolveApprentice(skillSpells);
+        // One line at the first use with the key on: every primary as <skill>=<spell>@L<reqlevel of the strictest row>,
+        // <skill>=ambiguous or <skill>=none - the acceptance run reads which professions are skipped.
+        std::ostringstream summary;
+        uint32 ok = 0, ambiguous = 0, missing = 0;
+        for (uint32 const skill : ai::profession_grant::kPrimaries)
+        {
+            auto const found = resolved.find(skill);
+            if (found == resolved.end())
+            {
+                ++missing;
+                summary << ' ' << skill << "=none";
+                sLog.outError("[ProfessionGrant] table skill=%u result=no_apprentice_spell (no trainer list has an apprentice teaching spell; no grant)", skill);
+                continue;
+            }
+            ProfessionGrantEntry entry;
+            entry.ambiguous = found->second == ai::profession_grant::kAmbiguous;
+            if (entry.ambiguous)
+            {
+                ++ambiguous;
+                summary << ' ' << skill << "=ambiguous";
+                sLog.outError("[ProfessionGrant] table skill=%u result=ambiguous_spell (more than one apprentice teaching spell; no grant)", skill);
+            }
+            else
+            {
+                ++ok;
+                entry.spell = rows[found->second];
+                summary << ' ' << skill << '=' << found->second << "@L" << entry.spell.reqLevel;
+            }
+            built[skill] = entry;
+        }
+        sLog.outBasic("[ProfessionGrant] table skills=%u ambiguous=%u missing=%u%s", ok, ambiguous, missing, summary.str().c_str());
+        return built;
+    }();
+    return table;
+}
+}
+
+void RandomPlayerbotMgr::GrantPersistentRosterProfessions(Player* bot, bool login)
+{
+    if (!bot || !ai::profession_grant::Applies(sPlayerbotAIConfig.professionTrainingGrantOnInit, bot->GetGUIDLow()))
+        return;
+
+    uint32 const guid = bot->GetGUIDLow();
+    if (login)
+        for (auto it = professionGrantFinal.lower_bound({ guid, 0 }); it != professionGrantFinal.end() && it->first == guid;)
+            it = professionGrantFinal.erase(it);
+
+    uint32 const pair = GetProfessionPair(guid);
+    ai::profession::Definition const* plan = ai::profession::Find(static_cast<ai::profession::Pair>(pair));
+    if (!plan || !IsPersistentRosterMember(guid))
+        return;
+    if (bot->HasSkill(plan->first) && bot->HasSkill(plan->second))
+        return;
+    if (bot->InBattleGround() || bot->GetLevel() < sPlayerbotAIConfig.professionTrainingStartLevel)
+        return;
+
+    for (uint32 const skill : { plan->first, plan->second })
+    {
+        if (bot->HasSkill(skill) || professionGrantFinal.count({ guid, skill }))
+            continue;
+
+        using ai::profession_grant::Result;
+        Result result = Result::Ok;
+        uint32 spellId = 0;
+        std::ostringstream tools;
+        auto const& table = ProfessionGrantTable();
+        auto const found = table.find(skill);
+        if (found == table.end())
+            result = Result::NoApprenticeSpell;
+        else if (found->second.ambiguous)
+            result = Result::AmbiguousSpell;
+        else
+        {
+            TrainerSpell const& tSpell = found->second.spell;
+            spellId = tSpell.spell;
+            // The same state check and level handling as TrainerAction::Iterate: GREEN only, so the core keeps the
+            // level, race / class and primary-profession limits (GREEN_DISABLED when both primary slots are used).
+            uint32 const reqLevel = tSpell.reqLevel;   // Iterate: isProvidedReqLevel ? reqLevel : max(0, reqLevel)
+            SpellEntry const* proto = sServerFacade.LookupSpellInfo(tSpell.spell);
+            if (!proto || bot->GetTrainerSpellState(&tSpell, reqLevel) != TRAINER_SPELL_GREEN)
+                result = Result::NotGreen;
+            else
+            {
+                // TrainerAction::Learn (MANGOSBOT_ZERO): learn each spell the teaching spell teaches; no cast, no money.
+                for (uint32 j = 0; j < MAX_EFFECT_INDEX; ++j)
+                    if (proto->Effect[j] == SPELL_EFFECT_LEARN_SPELL)
+                        bot->learnSpell(proto->EffectTriggerSpell[j], false);
+                result = bot->HasSkill(skill) ? Result::Ok : Result::LearnFailed;
+            }
+        }
+
+        if (result == Result::Ok)
+        {
+            // Owner economy decision 28.11.2026 via OB-00 ("schenken"): the starter tools of the granted skill, if missing.
+            for (uint32 const item : ai::profession_grant::StarterTools(skill))
+            {
+                if (!item || bot->HasItemCount(item, 1))
+                    continue;
+                // Bags only, like PlayerbotFactory::StoreItem: the "best slots" store equips first and would put a knife,
+                // hammer or spanner into an empty weapon slot.
+                ItemPosCountVec dest;
+                bool const stored = sObjectMgr.GetItemPrototype(item) &&
+                    bot->CanStoreNewItem(INVENTORY_SLOT_BAG_0, NULL_SLOT, dest, item, 1) == EQUIP_ERR_OK &&
+                    bot->StoreNewItem(dest, item, true, Item::GenerateItemRandomPropertyId(item)) != nullptr;
+                tools << (tools.tellp() > 0 ? "," : "") << item << (stored ? "" : ":failed");
+                if (!stored)
+                    sLog.outError("[ProfessionGrant] guid=%u skill=%u tool=%u result=store_failed (bag full or unknown item; not retried while the skill is held; a vendor that sells the tool stays the way to get it)",
+                        guid, skill, item);
+            }
+        }
+
+        if (!ai::profession_grant::RetryOnTick(result))
+            professionGrantFinal.insert({ guid, skill });
+        if (ai::profession_grant::ShouldLog(result, login))
+            sLog.outBasic("[ProfessionGrant] guid=%u level=%u pair=%u skill=%u spell=%u source=%s result=%s value=%u tools=%s",
+                guid, bot->GetLevel(), pair, skill, spellId, login ? "login" : "tick",
+                ai::profession_grant::ToString(result), uint32(bot->GetSkillValuePure(skill)),
+                tools.tellp() > 0 ? tools.str().c_str() : "-");
+    }
 }
 
 Player* RandomPlayerbotMgr::GetRandomPlayer()

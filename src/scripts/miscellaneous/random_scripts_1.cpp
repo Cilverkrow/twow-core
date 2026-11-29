@@ -490,7 +490,7 @@ bool ItemUseSpell_shop_racechange(Player* pPlayer, Item* pItem, const SpellCastT
     {
         pPlayer->GetSession()->SendNotification("Race change failed. You will be disconnected.");
         //have to disconnect to restore proper state back.
-        pPlayer->GetSession()->LogoutPlayer(false);
+        pPlayer->GetSession()->ForceLogout(false);   // twow-repo#600: item use runs on the map thread
     }
     return false;
 }

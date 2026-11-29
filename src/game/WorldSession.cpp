@@ -408,6 +408,10 @@ bool WorldSession::Update(PacketFilter& updater)
     //logout procedure should happen only in World::UpdateSessions() method!!!
     if (updater.ProcessLogout())
     {
+        // twow-repo#600: before the socket handling, so a kicked session logs out now and not after the disconnect delay.
+        if (uint8 const forced = m_forcedLogout.exchange(0))
+            LogoutPlayer(forced == 2);
+
         // Penqle stub's m_bot/PB_STATE_OFFLINE early-logout removed. cmangos
         // adds its own logout handling for offline bots 
         if (_clientHashComputeStep == HASH_COMPUTED && GetPlayer())
@@ -640,6 +644,17 @@ bool WorldSession::UpdateDisconnected(uint32 diff)
         return false; // Delete this session
     m_disconnectTimer -= diff;
     return true;
+}
+
+void WorldSession::ForceLogout(bool save)
+{
+    if (!sWorld.getConfig(CONFIG_BOOL_FORCED_LOGOUT_ON_WORLD_THREAD))
+    {
+        LogoutPlayer(save);
+        return;
+    }
+
+    m_forcedLogout.store(save ? 2 : 1);
 }
 
 /// %Log the player out

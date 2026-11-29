@@ -10,6 +10,7 @@
 #include "playerbot/QuestAreaLevelPolicy.h"
 #include "playerbot/QuestGrindModePolicy.h"
 #include "playerbot/LowLevelWindowPolicy.h"   // OB-10 22.11.: Grind.LowLevelWindow
+#include "playerbot/EliteQuestPolicy.h"   // WS30-ELITE-QUEST-01: QuestElite.Defer travel rule
 #include "playerbot/QuestSearchPolicy.h"
 #include "playerbot/QuestFeasibilityPolicy.h"
 #include "playerbot/QuestBook.h"         // A3 step 2 K2/K3 (AiPlayerbot.QuestBook): the one level window and the QB5 list
@@ -177,6 +178,16 @@ PlayerTravelInfo::PlayerTravelInfo(Player* player, bool gapGrind)
     questBook = ai->ActiveQuestBook() != nullptr;
     questBookGreyLevel = questBook ? MaNGOS::XP::GetGrayLevel(level) : 0;
     questBookGuid = questBook ? player->GetGUIDLow() : 0;
+
+    // WS30-ELITE-QUEST-01 (AiPlayerbot.QuestElite.Defer, default 0): the rule bit and the group facts of rule 1a, here on the bot
+    // thread (PlayerbotAI::EliteGroupFacts: only members on this bot's own Map object, alive, in its zone). The switch 0 and every
+    // other bot: false / 0, nothing is read.
+    eliteRule = ai->EliteRuleJudges();   // a manager / S7 formed group is judged at form time (E4), not here
+    if (eliteRule)
+    {
+        eliteGuid = player->GetGUIDLow();
+        ai->EliteGroupFacts(eliteMembers, eliteMinLevel);
+    }
 
     // A3 step 2 QB-S (AiPlayerbot.QuestBook.SourceChoice, default 0): the needs and XP of the quests in the log, here on the bot
     // thread; the async quest fetch ranks the sources by them. Every other bot: false / empty, nothing is read.
@@ -474,6 +485,11 @@ bool QuestRelationTravelDestination::IsActive(Player* bot, const PlayerTravelInf
     {
         if (!AI_VALUE2(bool, "group or", "following party,can turn in quest npc::" + std::to_string(GetEntry())))
             return false;
+
+        // twow-repo#786 (QuestTurnIn.BagSpaceGuard): the bot's own finished quest whose reward does not fit has no active taker -
+        // the trip to it ends (destination inactive) instead of running into a work timeout, and no refresh brings it back.
+        if (AI_VALUE(TravelTarget*, "travel target")->IsTurnInBagBlocked(GetQuestId()))
+            return false;
     }
 
     if (GetEntry() > 0)
@@ -511,6 +527,24 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
 
     if (forceThisQuest && !info.IsFocusQuest(GetQuestId()))
         return false;
+
+    // WS30-ELITE-QUEST-01 (AiPlayerbot.QuestElite.Defer, default 0; OB-20 rule f6ab4497, OB-10 review 8b4ddc3c): an elite-scope
+    // quest of a bot the rule judges, outside instances, is pursued only under rule 1a / 1b AND the old readiness ("can fight
+    // elite" in a group, "can fight equal" alone, OB-10 A1); else the destination is deferred (the quest stays in the log). A
+    // focus quest keeps its bypass. eliteScope is null for every other bot, quest or place: the old tests below, unchanged.
+    ai::elite_quest::ScopeEntry const* const eliteScope =
+        (!forceThisQuest && info.HasEliteRule() && IsOverWorld(info.GetPosition())) ? PlayerbotAI::EliteQuestScope(GetQuestId()) : nullptr;
+    if (eliteScope)
+    {
+        uint32 const eliteLevel = eliteScope->level ? eliteScope->level : info.GetLevel();
+        bool const ready = info.GetEliteMembers() > 1 ? info.GetBoolValue("can fight elite") : info.GetBoolValue("can fight equal");
+        if (!ready || !ai::elite_quest::Pursue(info.GetEliteMembers(), info.GetEliteMinLevel(), info.GetLevel(), eliteLevel,
+                sPlayerbotAIConfig.questEliteMinGroup, sPlayerbotAIConfig.questEliteSoloLevelsAbove))
+        {
+            PlayerbotAI::NoteEliteQuest(uint8(ai::elite_quest::Event::TravelDeferred), info.GetEliteGuid());
+            return false;
+        }
+    }
 
     bool skipShouldGrindCheck = false;
 
@@ -600,7 +634,9 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
                 return false;
 
             //Do not try to hand-in dungeon/elite quests in instances without a group.
-            if (cInfo->Rank > CREATURE_ELITE_NORMAL)
+            // QuestElite.Defer: an elite-scope target (rank 1 / 2 / 3) of a scope quest was judged above (eliteScope); a rank 4 target
+            // keeps this old veto with the key on (OB-10 28.11.: not in scope, Pursue does not apply).
+            if (cInfo->Rank > CREATURE_ELITE_NORMAL && !(eliteScope && ai::elite_quest::EliteRank(cInfo->Rank)))
             {
                 if (!IsOverWorld(info.GetPosition()) && info.GetPosition().getMapId() != 609 && !info.GetBoolValue("can fight boss"))
                     return false;
@@ -612,7 +648,8 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
 
     if (!forceThisQuest)
     {
-        if (!skipKillableCheck && GetQuestTemplate()->GetType() == QUEST_TYPE_ELITE && !info.GetBoolValue("can fight elite"))
+        // QuestElite.Defer: a Type 1 scope quest was judged above (eliteScope), so this old group-only veto is not asked again.
+        if (!skipKillableCheck && !eliteScope && GetQuestTemplate()->GetType() == QUEST_TYPE_ELITE && !info.GetBoolValue("can fight elite"))
             return false;
 
         //Do not try to do dungeon/elite quests in instances without a group.
@@ -630,6 +667,8 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
         }
     }
 
+    if (eliteScope)
+        PlayerbotAI::NoteEliteQuest(uint8(ai::elite_quest::Event::Pursued), info.GetEliteGuid());
     return true;
 }
 
@@ -1013,6 +1052,14 @@ bool GrindTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info)
         std::vector<int32> const& needed = AI_VALUE(std::vector<int32>, "needed quest entries");
         if (!ai::quest_grind_mode::GrindDestinationActive(true, std::binary_search(needed.begin(), needed.end(), GetEntry())))
             return false;
+        // WS30-ELITE-QUEST-01 (QuestElite.Defer, OB-10 E2): an elite target of a deferred quest no other quest needs is not needed
+        // here either (its own value, read only with the key on; empty for every bot the rule does not judge).
+        if (sPlayerbotAIConfig.questEliteDefer)
+        {
+            std::vector<int32> const& deferredElite = AI_VALUE(std::vector<int32>, "deferred elite entries");
+            if (std::binary_search(deferredElite.begin(), deferredElite.end(), GetEntry()))
+                return false;
+        }
     }
 
     return GuidPosition(bot).IsHostileTo(GuidPosition(HIGHGUID_UNIT, GetEntry()), bot->GetInstanceId());
@@ -1474,11 +1521,102 @@ uint32 TravelTarget::GetMaxTravelTime() const
     return (1000.0 * Distance(bot)) / speed;
 }
 
+void TravelTarget::StartTurnInDeferral(uint32 questId, ai::turnin_defer::Reason reason, uint32 takers)
+{
+    if (!turnInDeferrals.Start(questId, reason, uint32(time(nullptr))))
+        return;
+
+    uint32 const cohort = ai::cohort::InB(bot->GetGUIDLow()) ? 1 : 0;
+    ai::turnin_defer::counters[cohort].started.fetch_add(1, std::memory_order_relaxed);
+    ai::turnin_defer::counters[cohort].open.fetch_add(1, std::memory_order_relaxed);
+    sLog.outBasic("[TurnInDefer] start bot=%u level=%u cohort=%c quest=%u reason=%s takers=%u", bot->GetGUIDLow(),
+        uint32(bot->GetLevel()), ai::cohort::Letter(bot->GetGUIDLow()), questId, ai::turnin_defer::Name(reason), takers);
+}
+
+void TravelTarget::EndTurnInDeferral(uint32 questId, ai::turnin_defer::End end)
+{
+    ai::turnin_defer::Episode closed;
+    if (!turnInDeferrals.Close(questId, closed))
+        return;
+
+    uint32 const cohort = ai::cohort::InB(bot->GetGUIDLow()) ? 1 : 0;
+    ai::turnin_defer::counters[cohort].ended[uint32(end)].fetch_add(1, std::memory_order_relaxed);
+    ai::turnin_defer::counters[cohort].open.fetch_sub(1, std::memory_order_relaxed);
+    uint32 const now = uint32(time(nullptr));
+    sLog.outBasic("[TurnInDefer] end bot=%u level=%u cohort=%c quest=%u reason=%s held_s=%u ended=%s", bot->GetGUIDLow(),
+        uint32(bot->GetLevel()), ai::cohort::Letter(bot->GetGUIDLow()), questId, ai::turnin_defer::Name(closed.reason),
+        now > closed.sinceSec ? now - closed.sinceSec : 0u, ai::turnin_defer::Name(end));
+}
+
+void TravelTarget::CheckTurnInDeferrals()
+{
+    // "targeted" is not checked here: at a choice the target still holds the previous destination (setNewTarget ends those).
+    for (ai::turnin_defer::Episode const& episode : turnInDeferrals.open)
+    {
+        uint32 const questId = episode.quest;   // a copy: ending frees the slot
+        if (!questId)
+            continue;
+        bool const inLog = bot->FindQuestSlot(questId) < MAX_QUEST_LOG_SIZE;
+        // A repeatable quest never answers GetQuestRewardStatus; once it left the log its rewarded mark says it was handed in
+        // (also true for one dropped after an earlier hand-in: counted as rewarded).
+        QuestStatusData const* const data = inLog ? nullptr : bot->GetQuestStatusData(questId);
+        if (bot->GetQuestRewardStatus(questId) || (data && data->m_rewarded))
+            EndTurnInDeferral(questId, ai::turnin_defer::End::Rewarded);
+        else if (!inLog || bot->GetQuestStatus(questId) != QUEST_STATUS_COMPLETE)
+            EndTurnInDeferral(questId, ai::turnin_defer::End::Gone);
+        else if (IsTurnInParked(questId))
+            EndTurnInDeferral(questId, ai::turnin_defer::End::Parked);
+    }
+}
+
+void TravelTarget::CloseTurnInDeferrals()
+{
+    for (ai::turnin_defer::Episode const& episode : turnInDeferrals.open)
+        if (uint32 const questId = episode.quest)
+            EndTurnInDeferral(questId, ai::turnin_defer::End::Logout);
+}
+
+void TravelTarget::NoteTakerSameTargetSkip()
+{
+    QuestRelationTravelDestination const* const destination = dynamic_cast<QuestRelationTravelDestination*>(tDestination);
+    if (destination && destination->GetPurpose() == TravelDestinationPurpose::QuestTaker)
+        ai::turnin_defer::counters[ai::cohort::InB(bot->GetGUIDLow()) ? 1 : 0].rpgSameTarget.fetch_add(1, std::memory_order_relaxed);
+}
+
+void TravelTarget::NoteTakerTalk(uint32 npcEntry)
+{
+    takerWork.Talk(npcEntry);
+}
+
+// Called with the new status before it is applied: the one point every end of a work phase passes (expiry, cooldown, a new
+// choice). A logout ends nothing here.
+void TravelTarget::NoteTakerWork(TravelStatus status)
+{
+    QuestRelationTravelDestination const* const destination = dynamic_cast<QuestRelationTravelDestination*>(tDestination);
+    bool const takerWorks = status == TravelStatus::TRAVEL_STATUS_WORK && destination &&
+        destination->GetPurpose() == TravelDestinationPurpose::QuestTaker;
+    if (takerWorks && takerWork.Is(destination->GetQuestId(), destination->GetEntry()))
+        return;
+
+    if (uint32 const questId = takerWork.quest)
+    {
+        bool const stillOpen = bot->GetQuestStatus(questId) == QUEST_STATUS_COMPLETE && !bot->GetQuestRewardStatus(questId);
+        if (takerWork.End(stillOpen))
+            ai::turnin_defer::counters[ai::cohort::InB(bot->GetGUIDLow()) ? 1 : 0].workNoTalk.fetch_add(1, std::memory_order_relaxed);
+    }
+
+    if (takerWorks)
+        takerWork.Begin(destination->GetQuestId(), destination->GetEntry());
+}
+
 void TravelTarget::SetStatus(TravelStatus status) {
     // twow-repo#594 / P3-b: a direct-target trip also ends where its target goes into cooldown, expires or is cleared on it
     // (destination inactive, work time out, a gathering purpose ended, a reset).
     if (ai::direct_targets::AnyBuilt())
         ai::direct_targets::OnTargetStatus(ai, tDestination, status);
+
+    if (sPlayerbotAIConfig.questTurnInDeferCount)
+        NoteTakerWork(status);   // twow-repo#726 W4: counting only
 
     m_status = status;
     startTime = WorldTimer::getMSTime();
@@ -2627,6 +2765,88 @@ uint32 TravelTarget::ParkedTurnInCount() const
     return count;
 }
 
+// twow-repo#786: the bags take reward `choice` (and the fixed reward items). Core's own check, without its packets.
+static bool RewardFits(Player* bot, Quest const* quest, uint32 choice)
+{
+    return bot->CheckRewardSpace(quest, choice) == EQUIP_ERR_OK;
+}
+
+// The switch alone: no reward without space, whatever the turn-in parking says.
+bool TravelTarget::BagSpaceGuardApplies() const
+{
+    return bot && ai::cohort::Applies(sPlayerbotAIConfig.questTurnInBagSpaceGuard, bot->GetGUIDLow());
+}
+
+// The travel side (not open, taker not active, no taker fetch) also needs turn-in parking on: only then do the turn-in gates ask
+// IsTurnInOpen - with parking off they would still count a held quest as finished work, and the bot may walk to the taker again.
+bool TravelTarget::BagSpaceGuardSteersTravel() const
+{
+    return sPlayerbotAIConfig.questFirstProgressionTurnInParkFailures && BagSpaceGuardApplies();
+}
+
+bool TravelTarget::IsTurnInBagBlocked(uint32 questId) const
+{
+    if (!BagSpaceGuardSteersTravel() || bot->GetQuestStatus(questId) != QUEST_STATUS_COMPLETE || bot->GetQuestRewardStatus(questId))
+        return false;
+
+    Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+    if (!quest)
+        return false;
+
+    Player* const player = bot;
+    return ai::reward_bags::Blocked(rewardBagHolds, questId, quest->GetRewChoiceItemsCount(),
+        [player, quest](uint32 choice) { return RewardFits(player, quest, choice); });
+}
+
+bool TravelTarget::NoteRewardBagState(uint32 questId)
+{
+    if (!BagSpaceGuardSteersTravel() || bot->GetQuestStatus(questId) != QUEST_STATUS_COMPLETE || bot->GetQuestRewardStatus(questId))
+        return false;
+
+    uint32 const now = uint32(time(nullptr));
+    if (IsTurnInBagBlocked(questId))
+    {
+        if (ai::reward_bags::Record(rewardBagHolds, questId, ai::reward_bags::AnyChoice, now))
+            sLog.outBasic("[QuestReward] state=bags_full bot=%u level=%u quest=%u choice=-1 path=travel stage=-1 result=-1 applied=1 open=%u",
+                bot->GetGUIDLow(), uint32(bot->GetLevel()), questId, uint32(rewardBagHolds.size()));
+        return true;
+    }
+
+    uint32 held = 0;
+    if (ai::reward_bags::Release(rewardBagHolds, questId, now, held))
+        sLog.outBasic("[QuestReward] state=bags_full_end bot=%u level=%u quest=%u held_s=%u open=%u", bot->GetGUIDLow(),
+            uint32(bot->GetLevel()), questId, held, uint32(rewardBagHolds.size()));
+    return false;
+}
+
+bool TravelTarget::HoldRewardForBags(Quest const* quest, uint32 choice, char const* path)
+{
+    if (!quest || !bot)
+        return false;
+
+    uint32 const questId = quest->GetQuestId();
+    uint32 const now = uint32(time(nullptr));
+    Player::RewardSpaceStage stage = Player::RewardSpaceStage::Choice;
+    InventoryResult const result = bot->CheckRewardSpace(quest, choice, &stage);
+    if (result == EQUIP_ERR_OK)
+    {
+        uint32 held = 0;
+        if (ai::reward_bags::Release(rewardBagHolds, questId, now, held))
+            sLog.outBasic("[QuestReward] state=bags_full_end bot=%u level=%u quest=%u held_s=%u open=%u", bot->GetGUIDLow(),
+                uint32(bot->GetLevel()), questId, held, uint32(rewardBagHolds.size()));
+        return false;
+    }
+
+    bool const applies = BagSpaceGuardApplies();
+    // Applied: one line per new hold (Record also keeps the pick). Off: every reward handed out without space. stage: 0 choice
+    // item, 1 fixed item, 2 free slot count (the core refuses a client there the same way). open: the quests this bot holds now.
+    if (!applies || ai::reward_bags::Record(rewardBagHolds, questId, choice, now))
+        sLog.outBasic("[QuestReward] state=bags_full bot=%u level=%u quest=%u choice=%u path=%s stage=%u result=%u applied=%u open=%u",
+            bot->GetGUIDLow(), uint32(bot->GetLevel()), questId, choice, path, uint32(stage), uint32(result), applies ? 1u : 0u,
+            uint32(rewardBagHolds.size()));
+    return applies;
+}
+
 bool TravelTarget::IsTurnInOpen(uint32 questId) const
 {
     Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
@@ -2637,6 +2857,10 @@ bool TravelTarget::IsTurnInOpen(uint32 questId) const
     // lacks the money a quest asks for: the same answer here, without the packet.
     int32 const money = quest->GetRewOrReqMoney();
     if (money < 0 && bot->GetMoney() < uint32(-money))
+        return false;
+
+    // twow-repo#786 (QuestTurnIn.BagSpaceGuard): a finished quest whose reward does not fit is not open until it does.
+    if (IsTurnInBagBlocked(questId))
         return false;
 
     return bot->CanRewardQuest(quest, false) && !IsTurnInParked(questId);

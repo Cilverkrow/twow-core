@@ -31,6 +31,7 @@
 #include "playerbot/SupervisorPolicy.h"   // A3 step 5: the CombatLoop event a ProgressGuard break leaves (plain data)
 #include "playerbot/PlannerShadow.h"      // A3 step 3 planner P-2b: the reward note and the relocation source (plain data)
 #include "playerbot/ManagerInboxPolicy.h"   // A3 step 6 T30-0: the last group edge this bot posted (plain data)
+#include "playerbot/EliteQuestPolicy.h"   // WS30-ELITE-QUEST-01: the scope entry of EliteQuestScope (plain data)
 #include <atomic>
 #include <functional>
 #include <mutex>
@@ -1416,6 +1417,39 @@ public:
     // relaxed); world thread: "[LowLevelWindow] minute ..." with the counts since the last call (reset), empty when all are 0.
     static void NoteLowLevelWindow(uint8 event, uint32 guidLow, uint32 n = 1);
     static std::string TakeLowLevelWindowMinuteLine();
+    // WS30-ELITE-QUEST-01 (AiPlayerbot.QuestElite.Defer, EliteQuestPolicy.h): a persistent roster bot on its own in the mode's
+    // cohort - the bots the elite rule judges. Always false with the switch 0 (the config is read first).
+    bool IsEliteQuestDefer();
+    // QuestElite.Defer (ultracode review 28.11., OB-00 OK): a group the manager (T02-GROUP goal) or S7 formed is judged at form time
+    // (E4), not by E1 / E2 mid-work - a member death or zone change does not drop its camp, and a group formed before E4 is
+    // not left without a destination. EliteRuleJudges = IsEliteQuestDefer() && !EliteFormedGroup(): the bots E1 / E2 judge.
+    bool EliteFormedGroup();
+    bool EliteRuleJudges();
+    // QuestElite.Defer, bot thread, from NoteQuestRewarded: one [QuestElite] reward line for a rewarded scope quest of a persistent
+    // roster bot on its own, both cohorts (OB-00 28.11.: accepted for the PREREG). Key 0: one config read.
+    void NoteEliteQuestReward(uint32 questId);
+    // QuestElite.Defer, the bot's own thread: rule 1a's group facts - alive group members in the bot's zone (itself included, only
+    // members on its own Map object: HARM-RACE guard pair SameMapObject) and their lowest level. Solo: 1 / own level.
+    void EliteGroupFacts(uint32& members, uint32& minLevel) const;
+    // QuestElite.Defer, the bot's own thread: the quest is elite-scope, the bot is judged by the rule, outside instances, and the rule
+    // does not let it pursue the quest now (Pursue && the old readiness, OB-10 A1). False for every other bot / quest / place.
+    bool EliteQuestDeferred(uint32 questId);
+    // QuestElite.Defer E3 (wish floor), the bot's thread (manager wish, ReadWish) or the world thread (S7 scan): the bot is judged by
+    // the rule and the scope quest's effective level is above the bot (MayWish), so the quest is not its group wish and the bot
+    // wishes its next waiting quest. Counts wish_skipped. Callers read the key first (key 0: one config read).
+    bool EliteWishSkipped(uint32 questId);
+    // QuestElite.Defer E4 (form floor), any thread (manager or world): a group of size members whose lowest level is minLevel may
+    // be formed for the quest (MayForm). True outside scope, with the key 0, or when the leader is no persistent roster bot of
+    // the mode's cohort (the group is judged by its leader; with cohort modes 2 / 3 the buckets hold one cohort).
+    static bool EliteMayForm(uint32 questId, uint32 leaderLow, uint32 size, uint32 minLevel);
+    // QuestElite.Defer, world thread at start, only with the key on: the scope table (quest id -> effective level), built once,
+    // published, never rebuilt on reload. EliteQuestScope: nullptr = not built or not in scope (one pointer load, one search).
+    static void BuildEliteQuestScope();
+    static ai::elite_quest::ScopeEntry const* EliteQuestScope(uint32 questId);
+    // QuestElite.Defer: adds n to one minute counter of the bot's cohort (ai::elite_quest::Event as uint8; any thread, relaxed);
+    // world thread: "[QuestElite] minute ..." with the counts since the last call (reset), empty when all are 0.
+    static void NoteEliteQuest(uint8 event, uint32 guidLow, uint32 n = 1);
+    static std::string TakeEliteQuestMinuteLine();
     // twow-repo#601 S5a (AiPlayerbot.QuestFirstProgression.BandLadder, QuestBand.cpp): the band step. Every member reads the switch
     // first or touches only state the band path writes; nothing with BandLadder 0.
     // The band episode of this bot (bot thread only): the last two zones it left by a band step and the band it left them in,
@@ -1456,6 +1490,12 @@ public:
     void SetLastRelocSource(ai::replan::RelocSource source);   // a site, only after a teleport that started (D12)
     void MarkRelocHop();                                         // D6: a movement hop of a non-detailed bot (no relocation)
     void NoteTeleportAck();                                      // HandleTeleportAck: the ack confirms the site (D7)
+    // twow-repo#790 (S3b-2 step 3 diagnosis, AiPlayerbot.Path.TransportTeleportTrace, default 0, log only): a bot passenger
+    // across a ship's / zeppelin's map change. One [TransportTeleport] ack line per far ack while on a transport, one
+    // [TransportTeleport] felloff line per fell-off removal; transportFarAckMs (0 = none) is written only with the key on.
+    void TraceTransportTeleportAck(uint32 entry, uint32 destMap, float destX, float destY);
+    void TraceTransportTeleportFellOff();
+    uint32 transportFarAckMs = 0;
     ai::replan_wire::Taken TakeLastRelocSource(std::uint32_t nowMs);
     void ExpireLastRelocSource(std::uint32_t nowMs);
     // R9-2: the [Unreachable] results of this bot (Sample.unreachable, a diagnosis field); counted only while ReplanWired().

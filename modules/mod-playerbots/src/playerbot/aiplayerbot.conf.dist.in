@@ -237,6 +237,11 @@ AiPlayerbot.Loot.FeralFixedSpec = 1
 # One [GroupQuestLoot] line per accepted corpse and per leash hold / expiry. 0 = as before (default until the owner test;
 # then 1, 0 = rollback).
 AiPlayerbot.Loot.GroupQuestLoot = 0
+# twow-repo#627 GRP2030 (lever, default 0, no behaviour change; OB-00 F2 (A) 27.11.2026): the same #780 rules (own party-loot
+# quest drops only, the same range, hostile and leash bounds and lines) for a follower of a group-manager QUEST group, whose
+# master is the bot leader (BotGroups.Manager.Types bit 2; only bots of the manager's cohort can be such followers). A bot with
+# an active player master keeps following Loot.GroupQuestLoot alone; ad-hoc and S7 followers are not covered.
+AiPlayerbot.Loot.GroupQuestLoot.BotLeader = 0
 # twow-repo#575 H1 (BUG FIX, loot ping-pong; A3-HARM-UPSTREAM, OB-00 09.11.2026; heal branch CLI-ROT): "move to rpg target",
 # "move to travel target" and the heal of the rpg target stand back while the bot's loot target is still open: set, within
 # LootDistance of the bot and still lootable. Before, they stood back only while the "available loot" list offered loot; that
@@ -853,6 +858,12 @@ AiPlayerbot.Grind.QuestFirstOrder = 0
 # computes and is counted, nobody's pick changes - the log-only run). Any other value acts like 0.
 AiPlayerbot.Grind.NeighbourAware = 0
 
+# Grind pick, crowded candidate (bug fix): a creature that more bots target than the assist allows should get a penalty of
+# 5 yards per targeting bot on its distance score. The old code replaced the distance by that penalty, so crowded creatures
+# looked near. Grouped bots score by member distance and are not affected. 0 = old behaviour (default until the acceptance
+# test), 1 = add the penalty for every bot, 2 = only cohort B (odd low guid), 3 = only cohort A. Any other value acts like 0.
+AiPlayerbot.Grind.CrowdPenalty = 0
+
 # twow-repo#656 BOT-PULL-01-L1 (#653 lever 1, OB-00 31.10.2026): the stage-2 grind pick of solo free bots orders its candidates
 # by risk - the idle creatures of the pass's own target list that would join the fight: linked to the candidate (AGGRO_TOGETHER
 # group, same-faction assist, call for help along its run to a ranged bot; weight 2) or seeing the bot at the candidate, at the
@@ -1132,6 +1143,18 @@ AiPlayerbot.DestinationDeaths.CampBlock.Seconds = 1800
 AiPlayerbot.DestinationDeaths.CampBlock.Radius = 60
 AiPlayerbot.DestinationDeaths.CampBlock.MinAttackers = 2
 
+# twow-repo#726 W4 (counting only, no behaviour change): how long finished quests wait because every taker the destination
+# choice judged was deferred for route danger. 1 = "[TurnInDefer] start / end" lines per bot and quest and one
+# "[TurnInDefer] minute" line per cohort. Episodes start only in a full destination choice (not a plan attempt, not a group
+# copy, not an aborted or resumed pass); a start without an end line was still open when the run ended. The minute line also
+# counts taker_rpg_sametarget= (the bot's quest taker skipped as an rpg target because too many bots are on it) and
+# taker_work_no_talk= (a taker trip's work phase ended, quest still finished, without the bot processing that npc's quests).
+# End kinds: gone = the quest left the log or is no longer finished (items sold or used, a timed quest failed). choices_full=
+# counts the completed full destination choices (the ones that can start an episode); with planner writing a bot has fewer of
+# them, so compare episode numbers only per full choice, or on a cohort the planner does not write.
+# Default 0.
+AiPlayerbot.QuestTurnIn.DeferCount = 0
+
 # #405: a quest objective whose work phase (at the objective, e.g. a quest
 # chest) ran out QuestWorkTimeouts.Max times without the travel target
 # finishing is skipped by that roster bot for CooldownSeconds, logged as
@@ -1179,6 +1202,11 @@ AiPlayerbot.QuestLoop.GiverTakerDone = 0
 AiPlayerbot.QuestLoop.RelationWorkNoGrind = 0
 AiPlayerbot.QuestLoop.RelationArriveRpgTarget = 0
 AiPlayerbot.QuestLoop.TurnInWorkDeathNotRoute = 0
+# twow-repo#726 W10 (bug fix): a group leader waiting for a member added the wait to the travel target's clock. A progress-aware
+# quest trip has no clock, so it got one of a few seconds from the trip start and was dropped. 1 = such a trip keeps no clock; the
+# wait itself is unchanged. "[LeaderWait] state=clockless applied=0|1" counts the case in every mode (at most one per bot and minute).
+#   0 = off (default), 1 = every bot, 2 = only cohort B (odd low guid), 3 = only cohort A (even low guid); other values act like 0.
+AiPlayerbot.TravelTarget.LeaderWaitClockFix = 0
 # twow-repo#601 (CLI-Deep 25.10.2026, root cause of the cand-v466r standing): an objective goes inactive as soon as no living
 # target of its entry is in sight - also right after the bot killed the visible ones. QL-1/QL-2 booked that normal progress as
 # an emptied camp (a failure + InactiveCooldownSeconds of standing; cohort B spent 32 % of its time between an inactive objective
@@ -1215,6 +1243,16 @@ AiPlayerbot.QuestLoop.EmptyCampHold = 0
 # would reward it now; the turn-in at the NPC is the old one ("talk to quest giver"). Quests the bot could only take again are no
 # turn-in. Cohort mode: 0 = off (default), 1 = all bots, 2 = cohort B (odd guid), 3 = cohort A (even guid); other values act like 0.
 AiPlayerbot.QuestTurnIn.RepeatableAutoComplete = 0
+# twow-repo#786 (bug fix): with full bags a quest reward chosen from several, or a fixed reward item, was lost - the quest counted
+# as rewarded. 1 = no reward without space for it: the turn-in waits. The pick of the reward does not change. With
+# QuestFirstProgression.TurnInParkFailures > 0 a held turn-in also does not count as open and its taker is not active; with 0 the
+# bot may walk to the taker again while its bags are full (a time cost, no loss).
+# "[QuestReward] state=bags_full ... stage= applied=0|1 open=" (applied=0: a reward handed out without space; stage 0 choice
+# item, 1 fixed item, 2 free slot count) and "state=bags_full_end held_s= open=" once it fits again (written at the next quest
+# request or turn-in; a bags_full without its end was still held when the run ended). open = quests the bot holds after the line.
+# At stage 2 (free slot count) a stacking item may still fit.
+#   0 = off (default), 1 = every bot, 2 = only cohort B (odd low guid), 3 = only cohort A (even low guid); other values act like 0.
+AiPlayerbot.QuestTurnIn.BagSpaceGuard = 0
 
 # twow-repo#485: with 1, quest givers and takers that are game objects spawned
 # only by a script (gameobject.spawntimesecsmin < 0, e.g. GO 270, the taker of
@@ -2031,6 +2069,61 @@ AiPlayerbot.QuestGroups.MaxQuestMinutes = 60
 AiPlayerbot.QuestGroups.MaxAttempts = 3
 AiPlayerbot.QuestGroups.RetryCooldownMinutes = 30
 AiPlayerbot.QuestGroups.SuggestedPlayers = 1
+# twow-repo#627 GRP2030 dose levers of the group manager (BotGroups.Manager.Types bit 2; default 0 = no behaviour change; OB-00
+# (A) 27.11.2026). Both act only on bots of the manager's cohort (BotGroups.Manager); the other cohort keeps the old wish.
+# WishScope: 0 = a bot's manager group wish is a group-help quest only (elite / SuggestedPlayers above), as before; 1 = a normal
+# quest may be the wish too (no dungeon, raid or PvP quest). A group-help quest still wins; between normal quests the lowest
+# quest id wins (a shared order, so neighbours holding the same quests wish the same one). Other values = 0 (one error line).
+# DeadQuestEnds: 0 = off; N = a quest whose manager QUEST groups end N times in a row with no_progress and without any objective
+# progress of any member is dead for DeadQuestHours: no QUEST candidate for it, and the cohort's bots wish another quest.
+# Progress or a turn-in in one of its groups resets the count. One line "[GroupMgr] event=quest_dead quest= group= ends= hours="
+# per death. DeadQuestHours: 1..48 (0 or negative = 6, above = 48; one error line).
+AiPlayerbot.QuestGroups.Manager.WishScope = 0
+AiPlayerbot.QuestGroups.Manager.DeadQuestEnds = 0
+AiPlayerbot.QuestGroups.Manager.DeadQuestHours = 6
+# twow-repo#627 GRP2030 wish skip (OB-00 28.11. R1; default 0 = no behaviour change). Only bots of the manager's cohort.
+# WishSkipBlocked: 0 = off, as before (a bot keeps wishing a quest the manager blocks for it, and is no QUEST candidate for that
+# time); 1 = the bot's wish skips a quest the manager blocks for this bot (the retry cooldown after a failed group, attempts used
+# up, the manager's own end reasons), so it wishes its next waiting quest. The block stays while skipped. The attempts of a
+# quest add up (up to QuestGroups.MaxAttempts) within DeadQuestHours after its last failed group, even while the bot does not
+# wish it; once the retry cooldown ran out the bot may wish it again. A quest with all attempts used up is skipped for
+# DeadQuestHours after the last failure and may then be tried again. Other values = 0 (one error line). The "[GroupMgr]
+# minute" line counts in wish_blocked= (its last field, key on or off) the fresh wishes whose quest the manager blocks.
+AiPlayerbot.QuestGroups.Manager.WishSkipBlocked = 0
+# WS30-ELITE-QUEST-01 (OB-20 rule 27.11.2026 f6ab4497; finding CLI-GRP 27.11.: 539 of 815 manager QUEST groups on quest 255
+# "Mercenaries", 0 turn-ins): a quest is "elite" when its Type is 1 or one of its kill objectives is a creature of rank 1, 2 or 3
+# (elite, rare elite, boss; rank 4 rare is not - its old "can fight elite" test stays); never dungeon (81) / raid (62), never
+# inside an instance. The level it is judged at = the quest level, raised to the highest MaxLevel of those elite targets.
+# Defer: a persistent roster bot on its own pursues such a quest (travel target, target choice) only
+#   (1a) in a group of >= MinGroup members alive in its zone whose lowest level is >= that level, or
+#   (1b) at >= that level + SoloLevelsAbove, solo or in a group (then it may also pick the quest's elite targets on site);
+# and still only when the old readiness holds ("can fight elite" for a group, "can fight equal" alone). Otherwise the quest is
+# deferred: accepted as before, kept in the log, never abandoned by this key; its elite targets (kill objectives and droppers of
+# open quest items) count as not needed unless another quest of the bot needs them. It is a candidate again as soon as the rule
+# holds. 1b loosens: today a solo bot never travels to an elite target. A group the manager (group goal) or S7 formed is judged
+# when it is formed, not during its work. Wish floor: a bot below that level does not wish such a quest as its group quest
+# (manager wish and S7 scan) and wishes its next waiting quest. Form floor: the manager / S7 forms a group for such a quest only
+# when its size and lowest level pass 1a or 1b (every member >= that level + SoloLevelsAbove); the group is judged by its
+# leader, and with 2 / 3 the group buckets are split by cohort, so a group holds one cohort (in both arms; smaller pools in
+# both alike). With QuestGroups.Manager.WishSkipBlocked = 1 a bucket the manager refuses locks its bots on that quest up to
+# the next multiple of RetryCooldownMinutes on the clock (no attempt is charged; all locks end at the same boundary, so bots
+# refused at different times come back together), so their wish moves on to the next waiting quest; with WishSkipBlocked = 0
+# the wish stays on the refused quest. A deferred or refused quest gets no queue age: its age (S5a / QFO) starts over once the
+# bot reaches the floor or the lock ends, and QuestGroups.Manager.DeadQuestEnds never ends such a quest (deferred, not dead).
+# A group can still end up below the floor when an invite fails while it forms (the reward line, written at reward time,
+# shows formed=1 rule=none; it also counts a group that lost members later). Lines: "[QuestElite] minute travel_deferred_a=
+# _b= target_skipped_a= _b= wish_skipped_a= _b= form_refused_a= _b= pursued_a= _b= refusal_locked_a= _b=" once per minute
+# (counts of checks, omitted when all are 0) and one "[QuestElite]
+# reward guid= cohort= quest= level= bot_level= members= min_level= rule= judged= formed=" line per rewarded elite quest of a
+# roster bot, in both cohorts. A cohort mode: 0 = off (default), 1 = all bots, 2 = only cohort B (odd low guid), 3 = only cohort
+# A (even low guid). Any other value = off (one error line at load); form_refused counts once per group bucket and minute. A
+# flip to 1 only by a frozen ADOPT or an owner OK.
+AiPlayerbot.QuestElite.Defer = 0
+# Rule 1a group size (alive members in the zone, the bot included), 2..5; any other value: the default 3 and one error line.
+AiPlayerbot.QuestElite.MinGroup = 3
+# Rule 1b margin above the effective quest level, 0..99; 99 turns 1b off and leaves 1a as it is; any other value: the default 5
+# and one error line.
+AiPlayerbot.QuestElite.SoloLevelsAbove = 5
 # #303: a bot of a real player does not walk more than this many yards to its
 # master; beyond it the bot keeps its own activity and asks to be summoned
 # ("far_follow_hold"). 0 = no limit (old behaviour: walk any distance).
@@ -2598,6 +2691,13 @@ AiPlayerbot.Path.TransportBoardFix = 1
 # region layout any region). The [TransportWait] trace keeps counting the wait (cand=0 on a cross-map wait).
 # 1 = the guard (default since its acceptance unit passed: H1+H4 u1, 10.11.2026, OB-10 OK); 0 = as before (rollback).
 AiPlayerbot.Path.TransportSameMapGuard = 1
+# twow-repo#790 (S3b-2 step 3, diagnosis, log only, no behaviour change): ABBA-1 dropped 11 of 198 boarded bots at the map change
+# of their vessel (all at its map-entry point; 164871 Undercity -> Orgrimmar 8 of 58). 1 = one [TransportTeleport] ack line per
+# far teleport ack of a bot that is on a transport (destination, position after the ack, transport map / instance / position,
+# distance, passenger offset) and one [TransportTeleport] felloff line per fell-off removal (distance, static and deck answer
+# of the on-transport test, ride record, ms since the last such ack, both maps and instances). Both are rare, no line budget.
+# 0 = off (default).
+AiPlayerbot.Path.TransportTeleportTrace = 0
 # twow-repo#575 (PATH-01 b, flight A/B 18.10.2026): a res=failed [TaxiUse] line names the refusal: reason=logout|combat|
 # disable_move|unknown_node|mounted|shapeshift|casting|no_path|money|other (first core check that holds; trace only).
 # twow-repo#575 (PATH-01 b, BUG FIX, profile 1 after the A/B): with a flight master the core refuses a flight in a
@@ -2777,6 +2877,23 @@ AiPlayerbot.ProfessionTraining.FreeForPersistentRoster = 0
 # The core/trainer remains authoritative for level and rank requirements. This
 # gate merely allows a roster bot to use a valid local profession trainer at L1.
 AiPlayerbot.ProfessionTraining.StartLevel = 1
+# twow-repo#333 Berufe GrantOnInit (owner 27.11.2026 via OB-00: roster bots get their professions at start). A persistent
+# roster bot that lacks a primary of its persisted profession pair learns its apprentice rank at login, the way the bots'
+# trainer path does: the core trainer state check (GREEN - level, race / class and the two-primary limit stay with the
+# core), then the spell the apprentice teaching spell teaches (skill 1/75 and the starter recipes). No trainer visit, no
+# money, no follow rank (journeyman and up stay with the trainer), no change to a learned skill, never a third primary.
+# The teaching spells come from the tradeskill trainer lists (npc_trainer and npc_trainer_template), read once; a skill
+# with more than one apprentice teaching spell gets no grant and an error line. A rank refused at login (the trainer level:
+# Alchemy, Engineering and Jewelcrafting need level 5) is granted on a later roster check. With a granted rank the bot gets its missing
+# starter tools for free, into its bags
+# (owner economy decision 28.11.2026 via OB-00): Mining Pick 2901, Skinning Knife 7005, Blacksmith Hammer 5956
+# (Blacksmithing, Engineering), Arclight Spanner 6219, Runed Copper Rod 6218, Jewelers Kit 55155. Lines:
+# "[ProfessionGrant] table skills= ambiguous= missing= <skill>=<spell>@L<level>|ambiguous|none ..." once (all ten
+# primaries; a skipped one also gets an error line), and per skill "[ProfessionGrant] guid= level= pair= skill=
+# spell= source=login|tick result=ok|learn_failed|no_apprentice_spell|ambiguous_spell|not_green value= tools=" (not_green
+# only at login). Mode (in-realm A/B, cohort parity): 0 = off (default), 1 = every roster bot, 2 = only cohort B (odd low
+# guid), 3 = only cohort A (even low guid). Any other value acts like 0.
+AiPlayerbot.ProfessionTraining.GrantOnInit = 0
 # A planned profession never creates autonomous travel. Persistent roster bots
 # add tradeskill trainers within LocalTrainerRadius (yards) to their ordinary
 # RPG candidates, beyond the generic AiPlayerbot.RpgDistance reach, so a bot
@@ -4572,6 +4689,11 @@ AiPlayerbot.Rotation.FleeAway = 0
 # outside the scope keeps the old flee chase; its passes are counted as out_of_scope in the [FleeAway] line. The hunter dead zone
 # is hunter-only in every scope. 0 = every bot (as before, default), 1 = hunters only, 2 = hunters and bots with a living pet out.
 AiPlayerbot.Rotation.FleeAway.Scope = 0
+
+# twow-repo#784 (bug fix): the flee search (FleeManager) walks distance rings but placed every candidate at the maximum flee
+# distance, so all rings tested the same far points. With the switch each candidate lies on its ring. 0 = as before (default
+# until the acceptance test), 1 = every bot, 2 = only cohort B (odd low guid), 3 = only cohort A. Any other value acts like 0.
+AiPlayerbot.Flee.RingDistance = 0
 
 # twow-repo#602 ROT-01 3c-B (priest Farathil loop, OB-00 24.10.2026, BEHAVIOUR CHANGE, enable only after A/B + owner go): an
 # out-of-mana caster without a wand stood in combat for hours - every AI tick (~7/s) pushed its whole rotation, each spell and
