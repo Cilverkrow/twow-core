@@ -40,6 +40,7 @@
 #include "playerbot/QuestFeasibilityPolicy.h"
 #include "playerbot/QuestCraftOnlyPolicy.h"   // twow-repo#750 QuestFeasibility.CraftOnlySkip (Path, plain rules)
 #include "playerbot/BotActivityPolicy.h"
+#include "playerbot/TeleHourPolicy.h"   // twow-repo#640 TELE-01 Stage B (Telemetry.Enable): the [BotHour] clock and snapshots (plain data)
 #include "playerbot/GrindIdlePolicy.h"   // twow-repo#601 (ActivityTrace.GrindIdleDetail): the grind pass tally (plain data)
 #include "playerbot/StuckReasonPolicy.h"   // A3-HARM-UPSTREAM T40 follow-up: the [StuckReason] records (plain data)
 #include "playerbot/FarMovePolicy.h"
@@ -1132,6 +1133,32 @@ protected:
     // twow-repo#601 R01 L1 (AiPlayerbot.ActivityTrace): one activity sample a minute, [BotActivity] per clock hour.
     ai::bot_activity::Clock activityClock;
     void SampleActivity(uint32 now);
+    // twow-repo#640 TELE-01 Stage B (AiPlayerbot.Telemetry.Enable, default 0): the bot's own hour clock and the snapshots of the
+    // last two hours (gear, skills, XP, gear score); one [BotHour] line per clock hour. Bot thread only.
+    struct TeleHourSnap
+    {
+        ai::tele_hour::Slot gear[ai::tele_hour::GearSlots];
+        std::uint16_t skills[ai::tele_hour::SkillCount] = {};
+        std::uint64_t xpTotal = 0;
+        std::uint32_t gs = 0;
+        float ilvlAvg = 0.0f;
+        std::uint32_t emptySlots = 0;
+    };
+    struct TeleHourState
+    {
+        ai::tele_hour::Clock clock;
+        bool baseline = false;      // the first snapshot after the start is a baseline, never a change
+        bool havePrev2 = false;
+        TeleHourSnap prev;
+        TeleHourSnap prev2;
+        std::uint32_t turnins = 0;  // reward notes of the hour (TeleNoteTurnIn)
+        std::uint32_t turninsRep = 0;  // of those: repeatable quests
+        std::uint32_t deaths = 0;   // alive -> dead steps of the hour
+        bool wasDead = false;
+    };
+    TeleHourState teleHour_;
+    void TeleHourTick(uint32 now);
+    void TeleSnapshot(TeleHourSnap& snap, TeleHourSnap const* last);
     // twow-repo#601 (AiPlayerbot.ActivityTrace.StuckDetail): one [StuckDetail] line per stuck episode.
     ai::bot_activity::StuckEpisode stuckEpisode;
     void ReportStuckDetail(ai::bot_activity::State const& state);
@@ -1479,6 +1506,9 @@ public:
     // twow-repo#724 (logging only): the bot rewarded this quest without a reward packet (RewardQuest with announce = false);
     // the quest book (active or shadow, if made) labels it turned_in when it left the log. Bot thread only.
     void NoteQuestRewarded(uint32 questId);
+    // twow-repo#640 TELE-01 Stage B (AiPlayerbot.Telemetry.Enable, default 0): one turn-in for the bot's [BotHour] line, called next
+    // to both reward sources (the NoteQuestRewarded calls and the reward packet). Off: one config read. Bot thread only.
+    void TeleNoteTurnIn(uint32 questId);
     // A3 step 3 planner P-2b (AiPlayerbot.Planner, default 0; OB-10 B2): the planner's own reward note, filled by the two reward
     // sources with or without a quest book, taken by Supervisor::PlanTick. Bot thread only.
     ai::planner::RewardNotes& PlannerRewardNotes() { return plannerRewardNotes_; }
