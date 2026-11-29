@@ -35,6 +35,7 @@
 #include "playerbot/ZoneKeepPolicy.h"   // twow-repo#601 R1: StartZoneMinLevel.Complete parse
 #include "playerbot/LockoutPolicy.h"   // L1: BotGroups.ResetRaidsRealInviterOnly parse
 #include "playerbot/LootChancePolicy.h"   // OB-00 08.11.: LootChance.GameObjectEntryFix / QuestRelation.GameObjectChanceDrops
+#include "playerbot/PullSelfPolicy.h"   // twow-repo#726 PULL-SELF: Grind.PullToSelf.Radius / StepBack clamps
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
@@ -1173,6 +1174,14 @@ bool PlayerbotAIConfig::Initialize()
     plannerMinBindSec = plannerSec("AiPlayerbot.Planner.MinBindSec", 120, 1, 3600);
     plannerMaxIdleSec = plannerSec("AiPlayerbot.Planner.MaxIdleSec", 300, 0, 3600);
     plannerMinDwellSec = plannerSec("AiPlayerbot.Planner.MinDwellSec", 120, 0, 3600);
+    // twow-repo#776: the mode guard bits (PlannerShadowPolicy.h ValidModeGuard); a bit not built yet makes it 0 (fail closed).
+    plannerModeGuard = uint32(config.GetIntDefault("AiPlayerbot.Planner.ModeGuard", 0));
+    if (!ai::planner::ValidModeGuard(plannerModeGuard))
+    {
+        sLog.outError("[Planner] config key=Planner.ModeGuard value=%u result=0 (bits: 1 an over-budget plan asks for no QUEST -> GRIND)",
+            plannerModeGuard);
+        plannerModeGuard = 0;
+    }
     plannerMaxCandidates = uint32(config.GetIntDefault("AiPlayerbot.Planner.MaxCandidates", 32));
     plannerBudgetMs = uint32(config.GetIntDefault("AiPlayerbot.Planner.BudgetMs", 2));
     plannerDeadWaitMaxSec = plannerSec("AiPlayerbot.Planner.DeadWaitMaxSec", 600, 0, 3600);
@@ -1959,6 +1968,11 @@ bool PlayerbotAIConfig::Initialize()
         grindSafePull = 0;   // an unknown mode is off (0 off, 1 all, 2 cohort B, 3 cohort A, 4 shadow only)
     grindSafePullReadyHp = std::min<uint32>(100, uint32(std::max<int32>(0, config.GetIntDefault("AiPlayerbot.Grind.SafePull.ReadyHp", 80))));   // twow-repo#656
     grindSafePullReadyMana = std::min<uint32>(100, uint32(std::max<int32>(0, config.GetIntDefault("AiPlayerbot.Grind.SafePull.ReadyMana", 50))));   // twow-repo#656
+    grindPullToSelf = config.GetIntDefault("AiPlayerbot.Grind.PullToSelf", 0);   // twow-repo#726 PULL-SELF
+    if (grindPullToSelf > 4)
+        grindPullToSelf = 0;   // an unknown mode is off (0 off, 1 all, 2 cohort B, 3 cohort A, 4 shadow only)
+    grindPullToSelfRadius = ai::pull_self::ClampRadius(config.GetIntDefault("AiPlayerbot.Grind.PullToSelf.Radius", 8));   // twow-repo#726
+    grindPullToSelfStepBack = ai::pull_self::ClampStepBack(config.GetIntDefault("AiPlayerbot.Grind.PullToSelf.StepBack", 3));   // twow-repo#726
     threadSafeTeleportAck = config.GetIntDefault("AiPlayerbot.ThreadSafeTeleportAck", 1) != 0;   // twow-repo#563 X5; default on since twow-repo#676 crash B (06.11.2026): 0 = rollback, unknown = on
     botLogFile = config.GetStringDefault("AiPlayerbot.BotLogFile", "bots.log");
     {
@@ -2609,6 +2623,9 @@ bool PlayerbotAIConfig::Initialize()
             {"Grind.GreyByLevel", Value(grindGreyByLevel)},
             {"Grind.LowLevelWindow", Value(grindLowLevelWindow)},
             {"Grind.NeighbourAware", Value(grindNeighbourAware)},
+            {"Grind.PullToSelf", Value(grindPullToSelf)},
+            {"Grind.PullToSelf.Radius", Value(grindPullToSelfRadius)},
+            {"Grind.PullToSelf.StepBack", Value(grindPullToSelfStepBack)},
             {"Grind.QuestFirstOrder", Value(grindQuestFirstOrder)},
             {"Grind.SafePull", Value(grindSafePull)},
             {"Grind.SafePull.ReadyHp", Value(grindSafePullReadyHp)},
@@ -2659,6 +2676,7 @@ bool PlayerbotAIConfig::Initialize()
             {"Planner.MaxIdleSec", Value(plannerMaxIdleSec)},
             {"Planner.MinBindSec", Value(plannerMinBindSec)},
             {"Planner.MinDwellSec", Value(plannerMinDwellSec)},
+            {"Planner.ModeGuard", Value(plannerModeGuard)},
             {"Planner.QuestFetchByKey", Value(plannerQuestFetchByKey)},
             {"Planner.QuestFetchByKeyVerify", Value(plannerQuestFetchByKeyVerify)},
             {"Planner.RelocMinYards", Value(plannerRelocMinYards)},

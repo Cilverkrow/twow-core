@@ -95,6 +95,12 @@ WarriorStrategy::WarriorStrategy(PlayerbotAI* ai) : ClassStrategy(ai)
 void WarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     ClassStrategy::InitCombatTriggers(triggers);
+
+    // twow-repo#726 PULL-SELF C2 (AiPlayerbot.Grind.PullToSelf, default 0): after a Charge that landed, one step back from the
+    // target (PullSelfPolicy.h). The trigger is never active while the switch does not apply to the bot.
+    triggers.push_back(new TriggerNode(
+        "charge step back",
+        NextAction::array(0, new NextAction("charge step back", ACTION_MOVE + 9), NULL)));
 }
 
 void WarriorStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

@@ -43,7 +43,9 @@ namespace ai
         // Shared with ShouldPullTrigger: asking "is there anything to pull" and
         // "what do we pull" with two different pieces of code is how they drift
         // apart.
-        static Unit* FindPullTarget(PlayerbotAI* ai);
+        // twow-repo#726 PULL-SELF C4 (AiPlayerbot.Grind.PullToSelf): count = true only from the action (the trigger asks the same
+        // question every 5 s and must not count it).
+        static Unit* FindPullTarget(PlayerbotAI* ai, bool count = false);
 
     private:
         Unit* GetTarget(Event& event) override;
