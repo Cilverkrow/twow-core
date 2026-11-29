@@ -58,6 +58,21 @@ function(require_order text first second description)
   endif()
 endfunction()
 
+# the text from start up to (not including) end, start included.
+function(region_between text start end out_var)
+  string(FIND "${text}" "${start}" a)
+  if(a EQUAL -1)
+    message(FATAL_ERROR "elite quest: region start missing: ${start}")
+  endif()
+  string(SUBSTRING "${text}" ${a} -1 rest)
+  string(FIND "${rest}" "${end}" b)
+  if(b EQUAL -1)
+    message(FATAL_ERROR "elite quest: region end missing: ${end}")
+  endif()
+  string(SUBSTRING "${rest}" 0 ${b} region)
+  set(${out_var} "${region}" PARENT_SCOPE)
+endfunction()
+
 read_source("EliteQuestPolicy.h" policy)
 read_source("PlayerbotAIConfig.h" config_h)
 read_source("PlayerbotAIConfig.cpp" config_cpp)
@@ -90,7 +105,9 @@ count_text("${config_cpp}" n_clamp_load 0 "no silent clamp at load")
 require_text("${policy}" "    return raw >= std::int32_t(MinGroupLow) && raw <= std::int32_t(MinGroupHigh);" "MinGroup range 2..5")
 require_text("${policy}" "    return raw >= 0 && raw <= std::int32_t(SoloLevelsAboveHigh);" "SoloLevelsAbove range 0..99")
 require_text("${config_cpp}" "            {\"QuestBook.StaleCompleteSeconds\", Value(questBookStaleCompleteSeconds)},\n            {\"QuestElite.Defer\", Value(questEliteDefer)},\n            {\"QuestElite.MinGroup\", Value(questEliteMinGroup)},\n            {\"QuestElite.SoloLevelsAbove\", Value(questEliteSoloLevelsAbove)},\n            {\"QuestFeasibility.Blocklist.count\"" "ConfigEcho entries (sorted)")
-require_text("${conf_dist}" "# groups before the form floor is in (an A/B would judge the solo bots only). A flip to 1 only by a frozen ADOPT or an owner OK.\nAiPlayerbot.QuestElite.Defer = 0\n" "dist Defer, default 0, no A/B with manager / S7 groups before E4")
+require_text("${conf_dist}" "form_refused counts once per group bucket and minute. A\n# flip to 1 only by a frozen ADOPT or an owner OK.\nAiPlayerbot.QuestElite.Defer = 0\n" "dist Defer, default 0, flip only by ADOPT / owner")
+require_text("${conf_dist}" "Wish floor: a bot below that level does not wish such a quest as its group quest" "dist names the wish floor")
+require_text("${conf_dist}" "the group buckets are split by cohort, so a group holds one cohort" "dist names the cohort split")
 require_text("${conf_dist}" "\nAiPlayerbot.QuestElite.MinGroup = 3\n" "dist MinGroup 3")
 require_text("${conf_dist}" "\nAiPlayerbot.QuestElite.SoloLevelsAbove = 5\n" "dist SoloLevelsAbove 5")
 require_text("${policy}" "return mode <= cohort::ModeOnlyA;" "modes 0..3")
@@ -202,7 +219,7 @@ forbid_text("${needed_body}" "deferred elite entries" "deferred value inside nee
 require_text("${rpm}" "void ReportQuestElite()\n{\n    if (!sPlayerbotAIConfig.questEliteDefer)\n        return;" "minute line gated by the switch")
 require_text("${rpm}" "    std::string const line = PlayerbotAI::TakeEliteQuestMinuteLine();\n    if (!line.empty())" "no empty line")
 require_text("${rpm}" "    ReportLowLevelWindow();  // OB-10 22.11.: [LowLevelWindow] minute once per minute, not when empty (Grind.LowLevelWindow > 0)\n    ReportQuestElite();" "reported from the world tick")
-require_text("${policy}" "    return \"[QuestElite] minute\" + pair(Event::TravelDeferred, \"travel_deferred\") + pair(Event::TargetSkipped, \"target_skipped\") +\n        pair(Event::WishSkipped, \"wish_skipped\") + pair(Event::FormRefused, \"form_refused\") + pair(Event::Pursued, \"pursued\");" "line format")
+require_text("${policy}" "    return \"[QuestElite] minute\" + pair(Event::TravelDeferred, \"travel_deferred\") + pair(Event::TargetSkipped, \"target_skipped\") +\n        pair(Event::WishSkipped, \"wish_skipped\") + pair(Event::FormRefused, \"form_refused\") + pair(Event::Pursued, \"pursued\") +\n        pair(Event::RefusalLocked, \"refusal_locked\");" "line format (refusal_locked appended last)")
 require_text("${ai_h}" "    static std::string TakeEliteQuestMinuteLine();" "minute line taker declared")
 
 
@@ -221,5 +238,67 @@ count_text("${talk_action}" n_reward_call 1 "reward line: RewardNoItem")
 require_text("${ai_cpp}" "void PlayerbotAI::NoteEliteQuestReward(uint32 questId)\n{\n    if (!sPlayerbotAIConfig.questEliteDefer || !bot || !sRandomPlayerbotMgr.IsPersistentRosterMember(bot->GetGUIDLow()) ||\n        HasRealPlayerMaster())\n        return;" "reward line: config first, roster bots on their own, no cohort filter")
 require_text("${ai_cpp}" "    facts.judged = EliteRuleJudges();\n    facts.formed = EliteFormedGroup();" "judged / formed fields")
 require_text("${policy}" "    return \"[QuestElite] reward guid=\" + std::to_string(f.guid) + \" cohort=\" + (cohort::InB(f.guid) ? \"b\" : \"a\") +" "reward line format")
+
+
+# 9) E3 wish floor and E4 form floor (OB-00 28.11. (A); built on the GRP2030 merge 8a090b6f / 60de698c). One shared rule (MayWish /
+# MayForm in the policy), key-gated at every site (key 0: one config read, the old path byte-exact), the cohort bit of the
+# buckets only with a cohort mode, form_refused once per bucket and clock minute.
+read_source("ManagerFacts.cpp" facts_cpp)
+read_source("QuestGroupWorld.cpp" s7_cpp)
+read_source("QuestGroupWorld.h" s7_h)
+read_source("GroupDirectivePolicy.h" dpol)
+read_source("GroupManager.cpp" mgr_cpp)
+require_text("${ai_cpp}" "bool PlayerbotAI::EliteWishSkipped(uint32 questId)\n{\n    if (!EliteRuleJudges())\n        return false;\n    ai::elite_quest::ScopeEntry const* const scope = EliteQuestScope(questId);\n    if (!scope || ai::elite_quest::MayWish(bot->GetLevel(), scope->level ? scope->level : bot->GetLevel()))\n        return false;\n    NoteEliteQuest(uint8(ai::elite_quest::Event::WishSkipped), bot->GetGUIDLow());\n    return true;\n}" "E3 predicate: judged bots only, MayWish on the effective level, counted")
+require_text("${ai_cpp}" "bool PlayerbotAI::EliteMayForm(uint32 questId, uint32 leaderLow, uint32 size, uint32 minLevel)\n{\n    if (!sPlayerbotAIConfig.questEliteDefer)\n        return true;" "E4 predicate: config first")
+require_text("${ai_cpp}" "    if (!scope || !ai::elite_quest::Applies(sPlayerbotAIConfig.questEliteDefer, leaderLow,\n            sRandomPlayerbotMgr.IsPersistentRosterMember(leaderLow)))\n        return true;\n    return ai::elite_quest::MayForm(size, minLevel, scope->level ? scope->level : minLevel, sPlayerbotAIConfig.questEliteMinGroup,\n        sPlayerbotAIConfig.questEliteSoloLevelsAbove);" "E4 predicate: leader cohort, roster leader, MayForm")
+require_text("${policy}" "inline bool MayWish(std::uint32_t botLevel, std::uint32_t questLevel)\n{\n    return botLevel >= questLevel;\n}" "MayWish")
+require_text("${policy}" "    return Pursue(size, minLevel, minLevel, questLevel, minGroup, soloLevelsAbove);" "MayForm = Pursue of the group")
+# E3 at the manager wish: after the open objectives, only for a waiting quest, before the Waits / BetterWish pick (the GRP2030
+# skips stay right before the status read; their contract pins that).
+set(e3_wish "        f.openObjectives = OpenObjectives(q, st, drop);\n        // WS30-ELITE-QUEST-01 E3 (QuestElite.Defer, default 0): a waiting scope quest above the bot's wish floor is not its wish, so\n        // the bot wishes its next waiting quest (wish_skipped). Key 0: one config read.\n        if (sPlayerbotAIConfig.questEliteDefer && quest_groups::Waits(f) && ai->EliteWishSkipped(questId))\n            continue;\n        // One wish per period")
+require_text("${facts_cpp}" "${e3_wish}" "E3 in ReadWish, key first, waiting quests only")
+# E3 at the S7 scan: after Waits, before the queue's Seen.
+require_text("${s7_cpp}" "            if (!Waits(f))\n                continue;\n            // WS30-ELITE-QUEST-01 E3 (QuestElite.Defer, default 0): a scope quest above the bot's wish floor is no S7 candidate\n            // (wish_skipped). Key 0: one config read. Before Seen on purpose (OB-10 T1): a deferred quest gets no queue age and\n            // ForgetStale may drop its entry, so age and attempts start over once the bot reaches the floor (deferred, not given up).\n            if (sPlayerbotAIConfig.questEliteDefer && ai->EliteWishSkipped(questId))\n                continue;\n            Queue().Seen(guid, questId, now);" "E3 in the S7 scan, key first, before Seen (T1)")
+# OB-10 Q2 (28.11.): the E4 refusal lock in the manager - its own store, only with the floor and the wish skip on, all candidates
+# of a fully refused bucket for the retry cooldown, no attempt (never questQueue_.Failed), not in QuestBlocked (wish_blocked stays
+# GRP2030's), published with the blocked pairs, swept each minute, cleared when either key is off, counted as refusal_locked.
+require_text("${dpol}" "                    if (hold_.keepBlocked)\n                        for (quest_groups::Candidate const& c : bucket.second)\n                        {\n                            eliteLock_[quest_groups::BlockKey(c.guid, questId)] = EliteLockUntil(nowSec_, retryCooldownSec_);\n                            io.EliteRefusalLocked(c.guid);\n                        }\n                    continue;" "Q2 lock: all candidates, up to the aligned boundary, counted")
+require_text("${dpol}" "inline std::uint32_t EliteLockUntil(std::uint32_t nowSec, std::uint32_t cooldownSec)\n{\n    return cooldownSec ? (nowSec / cooldownSec + 1) * cooldownSec : nowSec;\n}" "Q2 option 1: aligned expiry, a boundary locks to the next one")
+require_text("${dpol}" "                if (!blocked && EliteLocked(low, w->wish.questId))\n                    blocked = true;\n            }\n            CandidateFacts const c = Candidate(" "Q2 lock: no QUEST candidate, after the wish_blocked count")
+require_text("${dpol}" "        for (auto const& entry : eliteLock_)   // WS30-ELITE-QUEST-01 E4 refusal lock (OB-10 Q2)\n            if (entry.second > nowSec_)\n                out.push_back(entry.first);\n        quest_groups::SortBlockKeys(out);" "Q2 lock: published with the blocked pairs")
+require_text("${dpol}" "        if (!r.eliteFormOk || !r.wishSkipBlocked)\n            eliteLock_.clear();" "Q2 lock: cleared unless both keys are on")
+require_text("${dpol}" "            for (auto it = eliteLock_.begin(); it != eliteLock_.end();)   // WS30-ELITE-QUEST-01 E4 refusal lock\n                it = it->second <= nowSec_ ? eliteLock_.erase(it) : std::next(it);" "Q2 lock: swept each minute")
+region_between("${dpol}" "                if (pick == formed.size())\n                {" "                    continue;\n                }" q2_block)
+forbid_text("${q2_block}" "questQueue_" "Q2 lock touches the queue (attempts / exhaust hold)")
+forbid_text("${q2_block}" "questCooldown_" "Q2 lock in GRP2030's cooldown store")
+require_text("${mgr_cpp}" "    void EliteRefusalLocked(std::uint32_t low) override\n    {\n        PlayerbotAI::NoteEliteQuest(uint8(ai::elite_quest::Event::RefusalLocked), low);\n    }" "WorldIo counts refusal_locked")
+require_text("${policy}" "    Pursued,\n    RefusalLocked,\n};\nconstexpr std::size_t EventCount = 6;" "refusal_locked appended last")
+set(n_wish "EliteWishSkipped(")
+count_text("${facts_cpp}" n_wish 1 "E3 sites in ManagerFacts.cpp")
+count_text("${s7_cpp}" n_wish 1 "E3 sites in QuestGroupWorld.cpp")
+# The cohort bit: one helper (bit 38, modes 2 / 3 only); S7 uses it, the pure engine mirrors it through Rules.
+require_text("${policy}" "constexpr unsigned BucketCohortShift = 38;\ninline std::uint64_t BucketCohortBit(std::uint32_t mode, std::uint32_t guidLow)\n{\n    return mode == cohort::ModeOnlyB || mode == cohort::ModeOnlyA ? std::uint64_t(guidLow & 1u) << BucketCohortShift : 0;\n}" "cohort bit helper")
+require_text("${s7_cpp}" "^ questId ^\n                ai::elite_quest::BucketCohortBit(sPlayerbotAIConfig.questEliteDefer, guid);\n            round.buckets[key].push_back(c);" "S7 bucket key with the cohort bit")
+require_text("${dpol}" "^ c.w->wish.questId ^\n                (r.eliteCohortSplit ? std::uint64_t(c.low & 1u) << 38 : std::uint64_t(0));" "manager bucket key with the cohort bit")
+require_text("${mgr_cpp}" "    rules.eliteFormOk = sPlayerbotAIConfig.questEliteDefer ? &PlayerbotAI::EliteMayForm : nullptr;\n    rules.eliteCohortSplit = ai::elite_quest::BucketCohortBit(sPlayerbotAIConfig.questEliteDefer, 1u) != 0;" "manager rules: floor and split only with the key on")
+# E4 at the S7 form round: before the formation, key first, once per bucket and minute.
+require_text("${s7_cpp}" "            if (taken)\n                continue;\n            // WS30-ELITE-QUEST-01 E4" "E4 in FormRound after the taken check")
+require_text("${s7_cpp}" "            if (sPlayerbotAIConfig.questEliteDefer)\n            {\n                std::uint32_t minLevel = members.front().level;\n                for (Candidate const& c : members)\n                    minLevel = std::min(minLevel, c.level);\n                if (!PlayerbotAI::EliteMayForm(questId, members.front().guid, std::uint32_t(members.size()), minLevel))" "E4 S7: size and lowest level of the formation")
+require_text("${s7_cpp}" "                    if (eliteRefused.insert(key).second)\n                        PlayerbotAI::NoteEliteQuest(uint8(ai::elite_quest::Event::FormRefused), members.front().guid);\n                    continue;" "E4 S7: refused once per bucket and minute, not formed")
+require_order("${s7_cpp}" "PlayerbotAI::EliteMayForm(questId" "StageForm(bots, members, questId, now);" "E4 before the S7 formation")
+require_text("${s7_h}" "    std::unordered_set<std::uint64_t> eliteRefused;\n    std::uint32_t eliteRefusedMinute = 0;" "S7 refused set")
+# E4 at the manager FormQuest: the pure engine reads the floor only through Rules (null with the key 0: pick 0, as before).
+require_text("${dpol}" "    bool (*eliteFormOk)(std::uint32_t questId, std::uint32_t leaderLow, std::uint32_t size, std::uint32_t minLevel) = nullptr;\n    bool eliteCohortSplit = false;" "rules fields, default off")
+require_text("${dpol}" "            std::size_t pick = 0;\n            if (r.eliteFormOk)\n            {" "E4 manager: only with the floor set")
+require_text("${dpol}" "                // form_refused = a bucket with a refused formation (as in S7), even when a later formation passes.\n                if (pick > 0 && EliteRefusedFirstThisMinute(bucket.first))\n                    io.EliteFormRefused(formed.front().front().guid);\n                if (pick == formed.size())\n                {" "E4 manager: a refused formation counted once")
+require_text("${dpol}" "                    continue;\n                }\n            }\n            std::vector<quest_groups::Candidate> const& members = formed[pick];" "E4 manager: no passing formation = no group")
+require_text("${dpol}" "    virtual void EliteFormRefused(std::uint32_t /*leaderLow*/) {}" "Io hook with a no-op default")
+require_text("${mgr_cpp}" "    void EliteFormRefused(std::uint32_t leaderLow) override\n    {\n        PlayerbotAI::NoteEliteQuest(uint8(ai::elite_quest::Event::FormRefused), leaderLow);\n    }" "WorldIo counts form_refused")
+set(n_form "EliteMayForm(")
+count_text("${s7_cpp}" n_form 1 "E4 sites in QuestGroupWorld.cpp")
+set(n_form_ref "&PlayerbotAI::EliteMayForm")
+count_text("${mgr_cpp}" n_form_ref 1 "E4 floor handed to the manager once")
+# The formed-group bypass of E1 / E2 stays (formed groups are judged here, at form time).
+require_text("${ai_cpp}" "    return IsEliteQuestDefer() && !EliteFormedGroup();" "E1 / E2 still skip formed groups")
 
 message(STATUS "ELITE_QUEST_SOURCE_CONTRACT=PASS")
