@@ -715,6 +715,114 @@ void PlayerbotAI::NoteQuestRewarded(uint32 questId)
         plannerRewardNotes_.Note(questId);
 }
 
+void PlayerbotAI::TeleNoteTurnIn(uint32 questId)
+{
+    if (!sPlayerbotAIConfig.telemetryEnable)
+        return;
+    ++teleHour_.turnins;
+    // OB-40 28.11.2026: repeatables apart (the DB rewarded row grows only on the first completion)
+    Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+    if (quest && quest->IsRepeatable())
+        ++teleHour_.turninsRep;
+}
+
+// twow-repo#640 TELE-01 Stage B: the bot's own Player only, on its own thread. Gear: slots 0-18 with the item template and the
+// bot's stat weight (the rule EquipUpgradesAction equips by); a fishing pole in a slot keeps the slot's last item (fishing is not
+// a gear change) and the last gear score. Skills: pure values (no lure bonus). XP: the level's cumulative XP plus PLAYER_XP.
+void PlayerbotAI::TeleSnapshot(TeleHourSnap& snap, TeleHourSnap const* last)
+{
+    namespace th = ai::tele_hour;
+    bool pole = false;
+    uint32 ilvlSum = 0;
+    uint32 filled = 0;
+    snap.emptySlots = 0;
+    Item* mainHand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+    bool const twoHand = mainHand && mainHand->GetProto() && mainHand->GetProto()->InventoryType == INVTYPE_2HWEAPON;
+    for (uint8 s = 0; s < th::GearSlots; ++s)
+    {
+        snap.gear[s] = th::Slot();
+        Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, s);
+        ItemPrototype const* proto = item ? item->GetProto() : nullptr;
+        if (proto && proto->Class == ITEM_CLASS_WEAPON && proto->SubClass == ITEM_SUBCLASS_WEAPON_FISHING_POLE)
+        {
+            pole = true;
+            if (last)
+                snap.gear[s] = last->gear[s];
+            continue;
+        }
+        if (!th::CountsSlot(s))
+            continue;
+        if (!proto)
+        {
+            if (!(s == EQUIPMENT_SLOT_OFFHAND && twoHand))
+                ++snap.emptySlots;
+            continue;
+        }
+        snap.gear[s].entry = proto->ItemId;
+        snap.gear[s].weight = sRandomItemMgr.ItemStatWeight(bot, item);
+        ilvlSum += proto->ItemLevel;
+        ++filled;
+    }
+    snap.ilvlAvg = filled ? float(ilvlSum) / float(filled) : 0.0f;
+    snap.gs = pole && last ? last->gs : GetEquipGearScore(bot, false, false);
+    for (uint8 i = 0; i < th::SkillCount; ++i)
+        snap.skills[i] = bot->HasSkill(th::Skills[i]) ? bot->GetSkillValuePure(th::Skills[i]) : 0;
+    uint64 total = 0;
+    for (uint32 l = 1; l < bot->GetLevel(); ++l)
+        total += sObjectMgr.GetXPForLevel(l);
+    snap.xpTotal = total + bot->GetUInt32Value(PLAYER_XP);
+}
+
+// twow-repo#640 TELE-01 Stage B (AiPlayerbot.Telemetry.Enable): every pass ticks the bot's own hour clock and counts the deaths;
+// the first pass takes the baseline; the first pass of a later hour takes a snapshot and writes the finished hour's [BotHour]
+// line against the last snapshot. Snapshot work runs once an hour.
+void PlayerbotAI::TeleHourTick(uint32 now)
+{
+    namespace th = ai::tele_hour;
+    bool const dead = !bot->IsAlive();
+    if (!teleHour_.baseline)
+    {
+        // a bot that starts dead has not died in this hour
+        teleHour_.wasDead = dead;
+        teleHour_.clock.Tick(now);
+        TeleSnapshot(teleHour_.prev, nullptr);
+        teleHour_.baseline = true;
+        return;
+    }
+    if (dead && !teleHour_.wasDead)
+        ++teleHour_.deaths;
+    teleHour_.wasDead = dead;
+    if (!teleHour_.clock.Tick(now))
+        return;
+    TeleHourSnap cur;
+    TeleSnapshot(cur, &teleHour_.prev);
+    th::Line line;
+    line.bot = bot->GetGUIDLow();
+    line.level = bot->GetLevel();
+    line.hour = teleHour_.clock.hour;
+    line.online = teleHour_.clock.online;
+    line.xp = th::XpGained(teleHour_.prev.xpTotal, cur.xpTotal);
+    line.turnins = teleHour_.turnins;
+    line.turninsRep = teleHour_.turninsRep;
+    line.deaths = teleHour_.deaths;
+    line.gear = th::DiffGear(teleHour_.prev.gear, teleHour_.prev2.gear, teleHour_.havePrev2, cur.gear);
+    line.skillUps = th::SkillUps(teleHour_.prev.skills, cur.skills);
+    line.gsDelta = int64(cur.gs) - int64(teleHour_.prev.gs);
+    line.ilvlAvg = cur.ilvlAvg;
+    line.emptySlots = cur.emptySlots;
+    line.gs = cur.gs;
+    line.skills = th::FormatSkills(cur.skills);
+    line.partial = teleHour_.clock.partial;
+    sLog.outBasic("%s", th::FormatLine(line).c_str());
+    teleHour_.prev2 = teleHour_.prev;
+    teleHour_.havePrev2 = true;
+    teleHour_.prev = cur;
+    teleHour_.turnins = 0;
+    teleHour_.turninsRep = 0;
+    teleHour_.deaths = 0;
+    teleHour_.clock.StartHour(now);
+}
+
 // A3 R9 / R2 wiring pair R9-2 (twow-repo#575; AiPlayerbot.Replan / Replan.Shadow, default 0; DESIGN-R9-2 D3/D6/D7/D12): the
 // relocation latch. Writers merge with a CAS loop (ReplanWirePolicy.h rules), because the ack can run on the world thread or on
 // a master holder's map thread. With both keys 0 every writer returns at once, so nothing changes against P-2b.
@@ -2628,6 +2736,12 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     // time, one sample a minute. Off: nothing is read or written.
     if (sPlayerbotAIConfig.activityTrace && sRandomPlayerbotMgr.IsPersistentRosterMember(bot->GetGUIDLow()) && !HasRealPlayerMaster())
         SampleActivity(uint32(time(nullptr)));
+
+    // twow-repo#640 TELE-01 Stage B (AiPlayerbot.Telemetry.Enable, default 0; TeleHourPolicy.h): the bot's own hour clock and,
+    // once a new clock hour begins, one [BotHour] line of the past hour from snapshots of the bot's own Player. Independent of
+    // ActivityTrace. Off: one config read.
+    if (sPlayerbotAIConfig.telemetryEnable && sRandomPlayerbotMgr.IsPersistentRosterMember(bot->GetGUIDLow()) && !HasRealPlayerMaster())
+        TeleHourTick(uint32(time(nullptr)));
 
     // A3 step 2 H5 (AiPlayerbot.QuestBook.NeedPerObjective.Log / .ItemUse, default 0): the item cap judges its expired uses, and
     // once a new clock hour begins the [QuestNeed] / [QuestItemUse] lines of the past hour are written. Off: two config reads.
@@ -5044,6 +5158,18 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
 		// twow-repo#724 (logging only): Player::SendQuestReward writes the quest id first. Read here on the bot's thread (packet
 		// inbox, before the quest book's snapshot); the book labels the quest turned_in when it left the log (repeatable quests are
 		// never "rewarded" by Player::GetQuestRewardStatus).
+		// twow-repo#640 TELE-01 Stage B (AiPlayerbot.Telemetry.Enable, default 0): a turn-in of the bot's hour (RewardQuest with
+		// announce = true, the only RewardQuest that sends this packet; the bot's announce = false calls note it next to
+		// NoteQuestRewarded, so one reward is noted once). Off: one config read. First in the case: the planner, quest book and
+		// [QuestElite] blocks below are pinned in their order by their own contracts.
+		if (sPlayerbotAIConfig.telemetryEnable && packet.size() >= 4)
+		{
+			WorldPacket p(packet);
+			p.rpos(0);
+			uint32 teleQuestId;
+			p >> teleQuestId;
+			TeleNoteTurnIn(teleQuestId);
+		}
 		// A3 step 3 planner P-2b (AiPlayerbot.Planner, default 0; OB-10 B2): the planner's own reward note, with or without a quest
 		// book (the planner labels a repeatable quest that left the log quest_reward by it). Off: one config read.
 		if (sPlayerbotAIConfig.planner && packet.size() >= 4)

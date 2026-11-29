@@ -5345,6 +5345,21 @@ add_test(NAME repeatable_turnin_policy
   COMMAND repeatable_turnin_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
+# twow-repo#640 TELE-01 Stage B (AiPlayerbot.Telemetry.Enable, default 0): the [BotHour] clock, gear diff, skill rises and line
+# format (pure header). The source contract is in t/contracts.d.
+add_executable(tele_hour_policy_tests
+  "${PB_MODULE_DIR}/t/tele_hour_policy_tests.cpp")
+
+target_include_directories(tele_hour_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(tele_hour_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME tele_hour_policy
+  COMMAND tele_hour_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
 # --------------------------------------------------------------------------
 # t/contracts.d -- source contracts that register themselves (OB-00 25.10.2026).
 #
