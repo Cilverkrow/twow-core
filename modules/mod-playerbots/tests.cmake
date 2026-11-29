@@ -213,6 +213,20 @@ add_test(NAME progress_aware_turnin_recovery_policy
   COMMAND progress_aware_turnin_recovery_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
+# twow-repo#726 W4 (QuestTurnIn.DeferCount): QuestTurnInDeferPolicy.h; source contract in t/contracts.d.
+add_executable(quest_turnin_defer_policy_tests
+  "${PB_MODULE_DIR}/t/quest_turnin_defer_policy_tests.cpp")
+
+target_include_directories(quest_turnin_defer_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(quest_turnin_defer_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME quest_turnin_defer_policy
+  COMMAND quest_turnin_defer_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
 # twow-repo#485: turn-ins that keep failing are parked - the park book (policy) and the
 # hooks that count failures, skip parked turn-ins and refuse a parked taker (contract).
 add_executable(quest_turnin_park_policy_tests

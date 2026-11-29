@@ -902,6 +902,11 @@ PlayerbotAI::~PlayerbotAI()
     // s7r (BotGroups.WorldThreadDefer): lines a manager handed to this bot are written at logout, not lost (world thread).
     DrainDeferredLogs();
 
+    // twow-repo#726 W4 (QuestTurnIn.DeferCount): a logout ends the open deferral episodes; at server stop they stay open
+    // (censored at run end).
+    if (sPlayerbotAIConfig.questTurnInDeferCount && bot && aiObjectContext && !World::IsStopped())
+        aiObjectContext->GetValue<TravelTarget*>("travel target")->Get()->CloseTurnInDeferrals();
+
     // A3 step 2 H5 (QuestBook.NeedPerObjective.Log): the partial hour of a bot that logs out.
     if (questNeed_)
         QuestNeedWriteHour(questNeed_->clock.hourStart);

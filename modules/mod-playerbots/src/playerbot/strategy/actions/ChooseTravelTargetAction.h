@@ -33,6 +33,7 @@ namespace ai
         // #416: SetBestTarget ran out of time; resume with the next list.
         ai::travel_choose::Resume chooseResume;
         bool chooseBudgetExceeded = false;
+        bool turnInDeferFullList = false;   // twow-repo#726 W4: set for the next SetBestTarget over the whole list
         uint32 lastChooseBudgetLog = 0;
         // #421: why the last choice found nothing, per reason.
         ai::quest_search::RejectCounts lastRejects;
