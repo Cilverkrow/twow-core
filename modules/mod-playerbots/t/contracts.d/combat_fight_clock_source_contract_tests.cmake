@@ -81,7 +81,7 @@ read_source("strategy/triggers/StuckTriggers.cpp" triggers_cpp)
 require_text("${config_h}" "uint32 unstuckCombatFightClock = 0;" "member off")
 require_text("${config_cpp}" "unstuckCombatFightClock = config.GetIntDefault(\"AiPlayerbot.Unstuck.CombatFightClock\", 0);" "default 0")
 require_text("${config_cpp}" "if (unstuckCombatFightClock > 3)\n        unstuckCombatFightClock = 0;" "unknown mode off")
-require_text("${config_cpp}" "            {\"Travel.RpgAreaLevelFromSpawn\", Value(travelRpgAreaLevelFromSpawn)},\n            {\"Unstuck.CombatFightClock\", Value(unstuckCombatFightClock)},\n            {\"ZoneExit.TurnInNearRadius\"" "[ConfigEcho] entry, sorted")
+require_text("${config_cpp}" "            {\"Travel.RpgAreaLevelFromSpawn\", Value(travelRpgAreaLevelFromSpawn)},\n            {\"TravelTarget.LeaderWaitClockFix\", Value(travelTargetLeaderWaitClockFix)},\n            {\"Unstuck.CombatFightClock\", Value(unstuckCombatFightClock)},\n            {\"ZoneExit.TurnInNearRadius\"" "[ConfigEcho] entry, sorted")
 require_text("${conf_dist}" "\nAiPlayerbot.Unstuck.CombatFightClock = 0\n" "documented off")
 
 # 2. The pure rules: no game header, the 30 s new-fight gap, the clock from the combat start / the target change.
