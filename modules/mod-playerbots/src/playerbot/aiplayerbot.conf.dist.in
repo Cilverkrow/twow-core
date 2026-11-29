@@ -4109,6 +4109,16 @@ AiPlayerbot.ActivityTrace.IdleDetail = 0
 # "[GrindIdleDetail] state=end bot= level= grind_idle_s= cause= next=<kind> gap= dropped=" (only after its start line, outside
 # the limit). At most 30 start lines a minute for all bots (its own budget). Log only, no behaviour change. 0 = off (default).
 AiPlayerbot.ActivityTrace.GrindIdleDetail = 0
+# twow-repo#640 TELE-01 Stage B: 1 = one [BotHour] line per roster bot (no real player master) and clock hour, written on the
+# bot's own thread at its first pass in the next hour:
+# "[BotHour] bot= level= hour= online_s= xp= turnins_ok= deaths= slots_changed= upgrades= equip_loops= skill_ups= gs_delta=
+# ilvl_avg= empty_slots= gs= prof=<skill:value,...> partial=". hour = unix time / 3600 (as [BotActivity]); xp = the change of
+# (level, XP); turn-ins at the bot's reward notes (both reward sources, repeatables included; the core's auto-rewarded quests are
+# not seen); gear = the 19 slots (shirt and tabard not counted, a fishing pole keeps the slot's item) with the bot's stat weight
+# and gear score; skills = pure values of the primary and secondary professions (a learn is not a rise); partial=1 = the first
+# hour after the start. Independent of ActivityTrace. Read by ops/telemetry/tele-hourly.sh. Log only, no behaviour change.
+# 0 = off (default); every value other than 1 = off.
+AiPlayerbot.Telemetry.Enable = 0
 # twow-repo#541: 1 = one [WorldBots] line per minute with what the bot manager cost the serial world
 # thread (UpdateSessions, ProcessBot loop incl. logins, rest; max pass, share in per mille, logins,
 # teleport ACK calls). Log only; persistent roster and free random-bot path. 0 = off (default).
