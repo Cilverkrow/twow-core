@@ -18,7 +18,24 @@ namespace ai
 
     // arms
     MELEE_ACTION(CastHeroicStrikeAction, "heroic strike");
-    REACH_ACTION(CastChargeAction, "charge", 8.0f);
+    // twow-repo#726 PULL-SELF C1/C2 (AiPlayerbot.Grind.PullToSelf, default 0; PullSelfPolicy.h): Charge only on an isolated target
+    // (no other idle hostile creature within Grind.PullToSelf.Radius yd of it); a Charge that was cast arms one step back. Off: as
+    // the old REACH_ACTION (one config read more).
+    class CastChargeAction : public CastReachTargetSpellAction
+    {
+    public:
+        CastChargeAction(PlayerbotAI* ai) : CastReachTargetSpellAction(ai, "charge", 8.0f) {}
+        virtual bool isUseful() override;
+        virtual bool Execute(Event& event) override;
+    };
+
+    // twow-repo#726 PULL-SELF C2: StepBack yd straight away from the charged target (once; no step without a reachable point).
+    class ChargeStepBackAction : public MovementAction
+    {
+    public:
+        ChargeStepBackAction(PlayerbotAI* ai) : MovementAction(ai, "charge step back") {}
+        virtual bool Execute(Event& event) override;
+    };
     MELEE_DEBUFF_ACTION(CastRendAction, "rend");
     MELEE_DEBUFF_ENEMY_ACTION(CastRendOnAttackerAction, "rend");
     MELEE_DEBUFF_ACTION_R(CastThunderClapAction, "thunder clap", 8.0f);

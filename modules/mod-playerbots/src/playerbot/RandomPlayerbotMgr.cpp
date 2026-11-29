@@ -75,6 +75,7 @@
 #include "playerbot/CastWaitPolicy.h"
 #include "playerbot/GrindNeighbourPolicy.h"   // twow-repo#602 #2 (Grind.NeighbourAware): [GrindNeighbour] minute line
 #include "playerbot/SafePullPolicy.h"   // twow-repo#656 (Grind.SafePull): [SafePull] minute line
+#include "playerbot/PullSelfPolicy.h"   // twow-repo#726 PULL-SELF (Grind.PullToSelf): [PullSelf] minute line
 #include "playerbot/CampBlockPolicy.h"  // lever 2 shadow (DestinationDeaths.CampBlock): [CampBlock] minute line
 #include "playerbot/GrindCapPolicy.h"   // lever 2 (GrindAvoid.Lever): [GrindAvoid] minute line
 #include "playerbot/KnownSpellNodesPolicy.h"   // twow-repo#602 (Rotation.KnownSpellNodes): [KnownSpellNodes] minute line
@@ -1557,6 +1558,40 @@ void ReportSafePull()
     }
 }
 
+// twow-repo#726 PULL-SELF (AiPlayerbot.Grind.PullToSelf): one [PullSelf] line per minute and cohort with activity - the counters of
+// PullSelfPolicy.h as increments. Nothing is written when off or for a cohort without any count.
+void ReportPullSelf()
+{
+    static uint32 lastReport = 0;
+    uint32 const now = uint32(time(nullptr));
+    if (!ai::pull_self::Computes(sPlayerbotAIConfig.grindPullToSelf) || now < lastReport + 60)
+        return;
+    lastReport = now;
+    using namespace ai::pull_self;
+    auto take = [](std::atomic<std::uint64_t>& counter) { return (unsigned long long)counter.exchange(0, std::memory_order_relaxed); };
+    for (uint32 cohort = 0; cohort < 2; ++cohort)
+    {
+        Counters& c = counters[cohort];
+        unsigned long long const v[] = { take(c.chargeChecks), take(c.chargeBlocked), take(c.chargeWouldBlock),
+            take(c.chargeChecksCombat), take(c.chargeNotIsolatedCombat), take(c.charges), take(c.stepBacks), take(c.stepFails),
+            take(c.dungeonPicks), take(c.dungeonWould), take(c.pulls), take(c.adds), take(c.pullsWithAdds), take(c.lateAdds),
+            take(c.pullDeaths), take(c.droppedDead), take(c.droppedNoEngage), take(c.scans), take(c.micros), take(c.warPulls),
+            take(c.warAdds), take(c.warPullsWithAdds), take(c.warPullDeaths), take(c.linesDropped) };
+        bool any = false;
+        for (unsigned long long x : v)
+            any = any || x;
+        if (!any)
+            continue;
+        sLog.outBasic("[PullSelf] mode=%u cohort=%c charge_checks=%llu charge_blocked=%llu charge_would_block=%llu "
+            "charge_checks_combat=%llu charge_not_isolated_combat=%llu charges=%llu step_backs=%llu step_fails=%llu dungeon_picks=%llu "
+            "dungeon_would=%llu pulls=%llu adds=%llu pulls_with_adds=%llu late_adds=%llu pull_deaths=%llu dropped_dead=%llu "
+            "dropped_noengage=%llu scans=%llu us=%llu war_pulls=%llu war_adds=%llu war_pulls_with_adds=%llu war_pull_deaths=%llu "
+            "lines_dropped=%llu",
+            sPlayerbotAIConfig.grindPullToSelf, cohort ? 'B' : 'A', v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10],
+            v[11], v[12], v[13], v[14], v[15], v[16], v[17], v[18], v[19], v[20], v[21], v[22], v[23]);
+    }
+}
+
 // twow-repo#726 W4 (AiPlayerbot.QuestTurnIn.DeferCount): one [TurnInDefer] minute line per cohort, left out when every value is 0.
 void ReportTurnInDefer()
 {
@@ -2364,6 +2399,7 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
     ReportNeverPossible();  // twow-repo#602: [NeverPossible] once per minute (AiPlayerbot.Rotation.NeverPossibleSkip)
     ReportGrindNeighbour();   // twow-repo#602 #2: [GrindNeighbour] once per minute (AiPlayerbot.Grind.NeighbourAware)
     ReportSafePull();   // twow-repo#656: [SafePull] once per minute (AiPlayerbot.Grind.SafePull)
+    ReportPullSelf();   // twow-repo#726 PULL-SELF: [PullSelf] once per minute per cohort (AiPlayerbot.Grind.PullToSelf)
     ReportTurnInDefer();  // twow-repo#726 W4: [TurnInDefer] minute (AiPlayerbot.QuestTurnIn.DeferCount)
     ReportCampBlock();  // lever 2 shadow: [CampBlock] once per minute per cohort (AiPlayerbot.DestinationDeaths.CampBlock)
     ReportGrindAvoidLever();  // lever 2: [GrindAvoid] once per minute per cohort (AiPlayerbot.GrindAvoid.Lever)
