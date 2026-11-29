@@ -2839,6 +2839,25 @@ add_test(NAME grind_pick_source_contract
     "-DPB_SOURCE_DIR=${PB_MODULE_DIR}/src/playerbot"
     -P "${PB_MODULE_DIR}/t/grind_pick_source_contract_tests.cmake")
 
+# twow-repo#784: CleanQuestLogAction's quest counter (no wrap when a failed quest is dropped).
+add_executable(quest_log_count_policy_tests
+  "${PB_MODULE_DIR}/t/quest_log_count_policy_tests.cpp")
+
+target_include_directories(quest_log_count_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(quest_log_count_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME quest_log_count_policy
+  COMMAND quest_log_count_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME quest_log_count_source_contract
+  COMMAND "${CMAKE_COMMAND}"
+    "-DPB_SOURCE_DIR=${PB_MODULE_DIR}/src/playerbot"
+    -P "${PB_MODULE_DIR}/t/quest_log_count_source_contract_tests.cmake")
+
 # twow-repo#602 ROT-01 #2 (AiPlayerbot.Grind.NeighbourAware, default 0; 3 = shadow only): the stage-2 grind pick of solo free bots
 # prefers a candidate with fewer neighbours that would join the fight (assist, on sight, AGGRO_TOGETHER group, call for help).
 add_executable(grind_neighbour_policy_tests

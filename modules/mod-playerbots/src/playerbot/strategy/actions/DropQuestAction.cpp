@@ -4,6 +4,7 @@
 #include "playerbot/QuestSearchPolicy.h"
 #include "playerbot/QuestAcceptPolicy.h"
 #include "playerbot/QuestFeasibilityPolicy.h"
+#include "playerbot/QuestLogCountPolicy.h"   // twow-repo#784: the CleanQuestLogAction counter
 #include "playerbot/QuestBook.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/strategy/values/GuildValues.h"
@@ -243,10 +244,12 @@ void CleanQuestLogAction::DropQuestType(Player* requester, uint8 &numQuest, uint
         }
 
         //Drop quest.
-        GetBotAI(bot)->DropQuest(questId, bot->GetQuestStatus(questId) == QUEST_STATUS_FAILED ? "clean_failed" :
+        bool const wasFailed = bot->GetQuestStatus(questId) == QUEST_STATUS_FAILED;
+        GetBotAI(bot)->DropQuest(questId, wasFailed ? "clean_failed" :
             isComplete ? "clean_complete" : hasProgress ? "clean_progress" : isGreen ? "clean_no_progress" : "clean_grey_red");
 
-        numQuest--;
+        // twow-repo#784: a failed quest is never counted, so dropping it must not lower the counter (QuestLogCountPolicy.h).
+        ai::quest_log_count::AfterDrop(numQuest, wasFailed);
 
         ai->TellPlayer(requester, BOT_TEXT("quest_remove") + " " + chat->formatQuest(quest), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
     }
