@@ -2,6 +2,8 @@
 #include "playerbot.h"
 #include "FleeManager.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/CohortPolicy.h"
+#include "playerbot/FleeRingPolicy.h"   // twow-repo#784 (AiPlayerbot.Flee.RingDistance)
 #include "Group/Group.h"
 #include "strategy/values/MoveStyleValue.h"
 #include "playerbot/ServerFacade.h"
@@ -16,8 +18,9 @@ using namespace ai;
 namespace
 {
     // twow-repo#541 (audit A01, AiPlayerbot.Perf.FleeMemo): outcome of one flee candidate inside ONE
-    // calculatePossibleDestinations call. x/y use maxAllowedDistance (not dist), so a candidate
-    // depends only on its angle; the dist rings repeat the same float angles bit for bit.
+    // calculatePossibleDestinations call. With Flee.RingDistance off, x/y use maxAllowedDistance
+    // (not dist), so a candidate depends only on its angle; the dist rings repeat the same float
+    // angles bit for bit. With it on, x/y depend on the ring too and the memo is cleared per ring.
     // stampSecond = time(0) read BEFORE the evaluation: "possible targets no los" (a
     // CalculatedValue, checkInterval 2) can only recompute when time(0) moves to a new second,
     // so an entry is reused only within the same second it was computed in.
@@ -94,9 +97,15 @@ void FleeManager::calculatePossibleDestinations(std::list<FleePoint*> &points)
     if (fleeMemo)
         memo.reserve(128);
 
+    // twow-repo#784 (AiPlayerbot.Flee.RingDistance): place each candidate on its ring (FleeRingPolicy.h).
+    const bool ringDistance = ai::cohort::Applies(sPlayerbotAIConfig.fleeRingDistance, bot->GetGUIDLow());
+
     float distIncrement = std::max(sPlayerbotAIConfig.followDistance, (maxAllowedDistance - sPlayerbotAIConfig.tooCloseDistance) / 10.0f);
     for (float dist = maxAllowedDistance; dist >= sPlayerbotAIConfig.tooCloseDistance; dist -= distIncrement)
     {
+        if (ringDistance)
+            memo.clear();   // a memo entry holds one ring's point
+        const float pointDistance = ai::flee_ring::PointDistance(ringDistance, maxAllowedDistance, dist);
         float angleIncrement = std::max(M_PI / 20, M_PI / 4 / (1.0 + dist - sPlayerbotAIConfig.tooCloseDistance));
         for (float add = 0.0f; add < M_PI / 4 + angleIncrement; add += angleIncrement)
         {
@@ -131,7 +140,7 @@ void FleeManager::calculatePossibleDestinations(std::list<FleePoint*> &points)
                     memoSlot->stampSecond = memoNow;
                 }
 
-                float x = botPosX + cos(angle) * maxAllowedDistance, y = botPosY + sin(angle) * maxAllowedDistance, z = botPosZ + CONTACT_DISTANCE;
+                float x = botPosX + cos(angle) * pointDistance, y = botPosY + sin(angle) * pointDistance, z = botPosZ + CONTACT_DISTANCE;
                 if (MoveStyleValue::CheckForEdges(GetBotAI(bot)) && isTooCloseToEdge(x, y, z, angle)) continue;
 
                 if (forceMaxDistance && sServerFacade.IsDistanceLessThan(sServerFacade.GetDistance2d(bot, x, y), maxAllowedDistance - sPlayerbotAIConfig.tooCloseDistance))
