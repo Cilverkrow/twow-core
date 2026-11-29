@@ -1163,6 +1163,11 @@ AiPlayerbot.QuestLoop.GiverTakerDone = 0
 AiPlayerbot.QuestLoop.RelationWorkNoGrind = 0
 AiPlayerbot.QuestLoop.RelationArriveRpgTarget = 0
 AiPlayerbot.QuestLoop.TurnInWorkDeathNotRoute = 0
+# twow-repo#726 W10 (bug fix): a group leader waiting for a member added the wait to the travel target's clock. A progress-aware
+# quest trip has no clock, so it got one of a few seconds from the trip start and was dropped. 1 = such a trip keeps no clock; the
+# wait itself is unchanged. "[LeaderWait] state=clockless applied=0|1" counts the case in every mode (at most one per bot and minute).
+#   0 = off (default), 1 = every bot, 2 = only cohort B (odd low guid), 3 = only cohort A (even low guid); other values act like 0.
+AiPlayerbot.TravelTarget.LeaderWaitClockFix = 0
 # twow-repo#601 (CLI-Deep 25.10.2026, root cause of the cand-v466r standing): an objective goes inactive as soon as no living
 # target of its entry is in sight - also right after the bot killed the visible ones. QL-1/QL-2 booked that normal progress as
 # an emptied camp (a failure + InactiveCooldownSeconds of standing; cohort B spent 32 % of its time between an inactive objective
