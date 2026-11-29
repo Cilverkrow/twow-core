@@ -133,10 +133,22 @@ require_count("${calc}" "memo[memoKey]" 1 "one memo insert (miss path)")
 # --- A miss pre-records 'rejected' with the stamp, then runs the ORIGINAL evaluation once.
 require_order("${calc}" "memoSlot = &memo[memoKey];" "*memoSlot = FleeMemoEntry();" "slot reset")
 require_order("${calc}" "*memoSlot = FleeMemoEntry();" "memoSlot->stampSecond = memoNow;" "stamp stored after reset")
-require_order("${calc}" "memoSlot->stampSecond = memoNow;" "float x = botPosX + cos(angle) * maxAllowedDistance" "memo before the evaluation")
+require_order("${calc}" "memoSlot->stampSecond = memoNow;" "float x = botPosX + cos(angle) * pointDistance" "memo before the evaluation")
+
+# twow-repo#784 (AiPlayerbot.Flee.RingDistance, default 0): off = every point at maxAllowedDistance exactly as before; on =
+# the point on its ring, and the memo (keyed by the angle only) is cleared at each ring.
+require_text("${calc}" "const bool ringDistance = ai::cohort::Applies(sPlayerbotAIConfig.fleeRingDistance, bot->GetGUIDLow());" "ring switch per bot")
+require_text("${calc}" "const float pointDistance = ai::flee_ring::PointDistance(ringDistance, maxAllowedDistance, dist);" "point distance through the policy")
+require_order("${calc}" "if (ringDistance)\n            memo.clear();" "FleeMemoEntry* memoSlot = nullptr;" "memo cleared per ring before any lookup")
+require_count("${calc}" "memo.clear()" 1 "one memo clear")
+require_text("${config_h}" "uint32 fleeRingDistance = 0;" "ring switch default 0")
+require_text("${config_cpp}" "config.GetIntDefault(\"AiPlayerbot.Flee.RingDistance\", 0)" "ring switch read, default 0")
+require_text("${config_cpp}" "if (fleeRingDistance > 3)" "unknown mode is off")
+require_text("${config_cpp}" "{\"Flee.RingDistance\", Value(fleeRingDistance)}," "ring switch config echo")
+require_text("${conf_dist}" "\nAiPlayerbot.Flee.RingDistance = 0\n" "ring switch documented, value 0")
 
 # Original evaluation order, each step exactly once (no second copy of the evaluation).
-set(step_x "float x = botPosX + cos(angle) * maxAllowedDistance, y = botPosY + sin(angle) * maxAllowedDistance, z = botPosZ + CONTACT_DISTANCE;")
+set(step_x "float x = botPosX + cos(angle) * pointDistance, y = botPosY + sin(angle) * pointDistance, z = botPosZ + CONTACT_DISTANCE;")
 set(step_edge "if (MoveStyleValue::CheckForEdges(GetBotAI(bot)) && isTooCloseToEdge(x, y, z, angle)) continue;")
 set(step_force "if (forceMaxDistance && sServerFacade.IsDistanceLessThan(sServerFacade.GetDistance2d(bot, x, y), maxAllowedDistance - sPlayerbotAIConfig.tooCloseDistance))")
 set(step_z "bot->UpdateAllowedPositionZ(x, y, z);")
