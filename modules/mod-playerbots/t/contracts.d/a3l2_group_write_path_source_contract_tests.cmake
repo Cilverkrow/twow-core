@@ -120,7 +120,9 @@ function(check_switch config_h config_cpp conf_dist out)
   endif()
   foreach(needle
       "    botGroupsWritePath = uint32(config.GetIntDefault(\"AiPlayerbot.BotGroups.WritePath\", 0));\n    if (!ai::group_ops::ValidMode(botGroupsWritePath))\n    {\n        sLog.outError(\"[GroupWrite] config key=WritePath value=%u result=off (0 off, 1 all, 2 cohort B, 3 cohort A)\", botGroupsWritePath);\n        botGroupsWritePath = 0;\n    }"
-      "            {\"BotGroups.WorldThreadDefer\", Value(botGroupsWorldThreadDefer)},\n            {\"BotGroups.WritePath\", Value(botGroupsWritePath)},\n            {\"BotUpdateTrace\"")
+      "            {\"BotGroups.WorldThreadDefer\", Value(botGroupsWorldThreadDefer)},\n            {\"BotGroups.WritePath\", Value(botGroupsWritePath)},
+            {\"BotLogout.NonInstantFix\", Value(botLogoutNonInstantFix)},
+            {\"BotUpdateTrace\"")
     string(FIND "${config_cpp}" "${needle}" at)
     if(at EQUAL -1)
       set(${out} "PlayerbotAIConfig.cpp: missing ${needle}" PARENT_SCOPE)

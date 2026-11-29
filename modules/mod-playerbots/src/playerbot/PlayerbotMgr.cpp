@@ -464,6 +464,7 @@ void PlayerbotHolder::MovePlayerBot(uint32 guid, PlayerbotHolder* newHolder)
         auto it = playerBots.find(guid); 
         if (it != playerBots.end() && it->second != nullptr)
         {
+            pendingBotDeletes.erase(guid);   // twow-repo#477: it leaves this holder
             newHolder->OnBotLogin(it->second);
             playerBots[guid] = nullptr;
         }
@@ -593,7 +594,23 @@ void PlayerbotHolder::UpdateSessions(uint32 elapsed)
             // except by a completed logout, so the bot could never leave and
             // every tick would log "ordinary logout rejected" forever. See
             // twow-repo issue #104 (BOT-08).
-            LogoutPlayerBot(bot->GetObjectGuid().GetRawValue(), true, false, true);
+            uint32 const guidLow = bot->GetGUIDLow();
+            auto const pendingDelete = pendingBotDeletes.find(guidLow);
+            if (pendingDelete == pendingBotDeletes.end())
+                LogoutPlayerBot(bot->GetObjectGuid().GetRawValue(), true, false, true);
+            else
+            {
+                // twow-repo#477: DeleteBot left this bot to be logged out here; the rows go only after the logout.
+                uint32 const account = pendingDelete->second;
+                // Asked again: a bot protected meanwhile is logged out with its save and keeps its rows.
+                bool const mayDelete = sRandomPlayerbotMgr.PersistentRosterDestructiveMutationAllowed(guidLow);
+                LogoutPlayerBot(bot->GetObjectGuid().GetRawValue(), true, mayDelete, true);   // drops the pending entry
+                if (mayDelete && !GetPlayerBot(guidLow))
+                {
+                    Player::DeleteFromDB(ObjectGuid(HIGHGUID_PLAYER, guidLow), account, true, true);
+                    OnBotDeleted(guidLow, account);
+                }
+            }
         }
     });
 
@@ -678,6 +695,7 @@ void PlayerbotHolder::LogoutPlayerBot(uint32 guid, bool allowInstant, bool forDe
 {
     SC_LOG("LogoutPlayerBot entry guid=%u allowInstant=%d forDelete=%d",
            guid, (int)allowInstant, (int)forDelete);
+    pendingBotDeletes.erase(guid);   // twow-repo#477: every logout path ends a pending delete, so a later login is never deleted
     if (!allowMasterLogoutOrShutdown && !sRandomPlayerbotMgr.PersistentRosterDestructiveMutationAllowed(guid))
     {
         sLog.outError("[PersistentRoster] ordinary logout rejected for desired guid=%u", guid);
@@ -785,6 +803,7 @@ void PlayerbotHolder::LogoutPlayerBot(uint32 guid, bool allowInstant, bool forDe
 
 void PlayerbotHolder::DisablePlayerBot(uint32 guid, bool logOutPlayer, bool allowRosterLogoutCleanup)
 {
+    pendingBotDeletes.erase(guid);   // twow-repo#477
     if (!allowRosterLogoutCleanup && !sRandomPlayerbotMgr.PersistentRosterDestructiveMutationAllowed(guid))
     {
         sLog.outError("[PersistentRoster] ordinary disable rejected for desired guid=%u", guid);
@@ -956,6 +975,7 @@ void PlayerbotHolder::OnBotLogin(Player * const bot)
     if(!ai->HasRealPlayerMaster())
 	    OnBotLoginInternal(bot);
 
+    pendingBotDeletes.erase(bot->GetGUIDLow());   // twow-repo#477: a fresh entry never inherits one
     playerBots[bot->GetGUIDLow()] = bot;
 
     Player* master = ai->GetMaster();
@@ -3376,6 +3396,20 @@ bool PlayerbotHolder::DeleteBot(ObjectGuid guid, bool allowInstant)
 
     if (Player* player = sObjectMgr.GetPlayer(guid, true))
     {
+        // twow-repo#477 (AiPlayerbot.BotLogout.NonInstantFix, default off): a bot session's queued logout request is never
+        // processed (#474), so allowInstant = false deleted the rows of a bot that stayed in the world. On: the holder logs the
+        // bot out on its next session update (the caller may be that bot's own action) and deletes the rows after that.
+        if (!allowInstant && sPlayerbotAIConfig.botLogoutNonInstantFix)
+        {
+            Player* const held = GetPlayerBot(guid.GetCounter());
+            if (PlayerbotAI* const heldAi = held ? GetBotAI(held) : nullptr)
+            {
+                pendingBotDeletes[guid.GetCounter()] = botAccount;
+                heldAi->SetShouldLogOut(true);
+                return true;
+            }
+        }
+
         //Attempt instant logout.
         player->SetFlag(PLAYER_FLAGS, PLAYER_FLAGS_RESTING); 
         LogoutPlayerBot(guid, allowInstant, true);

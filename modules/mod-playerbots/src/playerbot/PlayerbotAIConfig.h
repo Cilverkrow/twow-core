@@ -803,6 +803,7 @@ public:
     // processed, so bots were silent; on, they speak through the player's chat handler.
     // Off by default - whether bots chat is the owner's decision.
     bool botChatDirect = false;
+    bool botLogoutNonInstantFix = false;  // twow-repo#477
     uint32 questFirstProgressionAutonomousLogSoftLimit = 16;
     uint32 questFirstProgressionRejectBelowLevelDelta = 4;
     uint32 questFirstProgressionRetireBelowLevelDelta = 6;

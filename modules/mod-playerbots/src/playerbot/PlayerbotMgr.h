@@ -154,6 +154,7 @@ private:
     std::string HandleBotRandom(Player* bot, Player* master, const std::string param);
 
     PlayerBotMap playerBots;
+    std::map<uint32, uint32> pendingBotDeletes;  // twow-repo#477: guid -> account, deleted once logged out
     std::map<std::string, HolderCommandHandler> m_holderHandlers;
     std::map<std::string, BotCommandHandler> m_botCommandHandlers;
     ObjectGuid m_spoofGuid;
