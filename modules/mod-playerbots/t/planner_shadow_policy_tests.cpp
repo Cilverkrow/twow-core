@@ -734,7 +734,8 @@ void TestPlanMinP3()
         "expire_blocked_fb=0 expire_pending=0 expire_after_work=0 fed=0 applied_quest=0 applied_grind=0 applied_live_quest=0 "
         "applied_live_grind=0 fallback_reject=0 fallback_stale=0 fallback_none=0 fallback_purpose=0 fallback_budget=0 "
         "fallback_denied=0 fallback_parked=0 fallback_zone_empty=0 fb_arbiter=0 fb_cohort=0 turnin_unreached=0 mem_evict=0 "
-        "mode_quest_grind=0 mode_grind_quest=0 mode_denied=0 fallback_reject_empty=0 zone_empty_held=0 feed_us=0 feed_us_max=0";
+        "mode_quest_grind=0 mode_grind_quest=0 mode_denied=0 fallback_reject_empty=0 zone_empty_held=0 feed_us=0 feed_us_max=0 "
+        "mode_cut_grind=0 mode_cut_quest=0 mode_cut_expired=0 mode_guard_held=0 mode_guard_retry=0 cut_grind_pick=0";
     PlanMinCounts z;
     char buf[kPlanMinBuf];
     std::size_t n = FormatPlanMin(buf, sizeof(buf), 'A', 7, z);
@@ -755,12 +756,19 @@ void TestPlanMinP3()
     a.zoneEmptyHeld = 8;
     a.feedUs = 9;
     a.feedUsMax = 10;
+    a.modeCutGrind = 11;
+    a.modeCutQuest = 12;
+    a.modeCutExpired = 13;
+    a.modeGuardHeld = 14;
+    a.modeGuardRetry = 15;
+    a.cutGrindPick = 16;
     PlanMinCounts b = a;
     b.feedUsMax = 3;   // feed_us_max is a maximum, not a sum
     Add(a, b);
     FormatPlanMin(buf, sizeof(buf), 'B', 8, a, true);
     std::string const line(buf);
-    std::string const last = " mode_denied=12 fallback_reject_empty=14 zone_empty_held=16 feed_us=18 feed_us_max=10";
+    std::string const last = " mode_denied=12 fallback_reject_empty=14 zone_empty_held=16 feed_us=18 feed_us_max=10 "
+        "mode_cut_grind=22 mode_cut_quest=24 mode_cut_expired=26 mode_guard_held=28 mode_guard_retry=30 cut_grind_pick=32";
     Require(line.find(" expired=2 expire_denied=4 ") != std::string::npos && line.find(" fed=6 ") != std::string::npos &&
         line.find(" fallback_zone_empty=8 ") != std::string::npos && line.find(" mem_evict=10 ") != std::string::npos &&
         line.size() > last.size() && line.compare(line.size() - last.size(), last.size(), last) == 0,
@@ -774,7 +782,8 @@ void TestPlanMinP3()
     std::memcpy(&full, fields, sizeof(full));
     char big[kPlanMinBuf];
     n = FormatPlanMin(big, sizeof(big), 'B', 4294967295u, full, true);
-    std::string const maxTail = " feed_us=4294967295 feed_us_max=4294967295";
+    std::string const maxTail = " feed_us=4294967295 feed_us_max=4294967295 mode_cut_grind=4294967295 mode_cut_quest=4294967295 "
+        "mode_cut_expired=4294967295 mode_guard_held=4294967295 mode_guard_retry=4294967295 cut_grind_pick=4294967295";
     Require(n == std::strlen(big) && n + 1 < sizeof(big) && n > maxTail.size() &&
         std::string(big).compare(n - maxTail.size(), maxTail.size(), maxTail) == 0,
         "the longest [PlanMin] line fits kPlanMinBuf, not cut");
@@ -866,6 +875,25 @@ void TestFeedFixes726()
 }
 }
 
+// twow-repo#776 ModeGuard (MODESWITCH-CODEREAD 9401b61f, OB-10 02a595ac): bit 1 holds only QUEST -> GRIND of an over-budget plan;
+// a bit not built yet is invalid (0 at load); the retry is due once, within the budget, for the same pick only.
+void TestModeGuard()
+{
+    Require(ValidModeGuard(0) && ValidModeGuard(kModeGuardBudgetCut), "0 and bit 1 are valid");
+    Require(!ValidModeGuard(2) && !ValidModeGuard(3) && !ValidModeGuard(4) && !ValidModeGuard(8) && !ValidModeGuard(4294967295u),
+        "a bit not built yet is invalid (fail closed)");
+    Require(ModeGuardHolds(1, true, true), "bit 1: an over-budget plan's QUEST -> GRIND is held");
+    Require(!ModeGuardHolds(1, true, false), "bit 1: an over-budget plan's GRIND -> QUEST is not held");
+    Require(!ModeGuardHolds(1, false, true), "bit 1: a plan within the budget is not held");
+    Require(!ModeGuardHolds(0, true, true), "ModeGuard 0: nothing is held");
+    Require(ModeRetryDue(true, 7, 100, false, true, 7, 100), "the retry is due within the budget for the same pick");
+    Require(!ModeRetryDue(true, 7, 100, true, true, 7, 100), "not on another over-budget plan");
+    Require(!ModeRetryDue(true, 7, 100, false, true, 8, 100), "not for another pick key");
+    Require(!ModeRetryDue(true, 7, 100, false, true, 7, 200), "not for the same key with a new sinceMs (A -> B -> A)");
+    Require(!ModeRetryDue(false, 7, 100, false, true, 7, 100), "not without a held request");
+    Require(!ModeRetryDue(true, 7, 100, false, false, 7, 100), "not without a pick");
+}
+
 int main()
 {
     TestDiff();
@@ -890,6 +918,7 @@ int main()
     TestBackToBandV1V2();
     TestRule5V3();
     TestFeedFixes726();
+    TestModeGuard();
     std::cout << "planner_shadow_policy_tests: OK\n";
     return 0;
 }
