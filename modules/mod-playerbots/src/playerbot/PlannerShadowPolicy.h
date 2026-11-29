@@ -761,6 +761,18 @@ struct PlanMinCounts
     std::uint32_t zoneEmptyHeld = 0;
     std::uint32_t feedUs = 0;
     std::uint32_t feedUsMax = 0;
+    // twow-repo#776 (MODESWITCH-CODEREAD 9401b61f, OB-10 02a595ac; AiPlayerbot.Planner.ModeGuard), printed after feed_us_max at
+    // Planner = 2 only, writing bots: a pick change of an over-budget plan that asks for a mode change - QUEST -> GRIND
+    // (mode_cut_grind, of it mode_cut_expired: the same plan expired the live target) or GRIND -> QUEST (mode_cut_quest), counted
+    // at every ModeGuard value; mode_guard_held: the QUEST -> GRIND requests bit 1 held; mode_guard_retry: a held request asked
+    // once more on the next plan within the budget of the same pick. cut_grind_pick: every bot (both arms), an over-budget plan's
+    // pick change onto a tier-C grind pick, at every ModeGuard value.
+    std::uint32_t modeCutGrind = 0;
+    std::uint32_t modeCutQuest = 0;
+    std::uint32_t modeCutExpired = 0;
+    std::uint32_t modeGuardHeld = 0;
+    std::uint32_t modeGuardRetry = 0;
+    std::uint32_t cutGrindPick = 0;
 };
 
 // The [PlanMin] buffer of the minute emitter: every field at 4294967295 with the P-3a fields fits (the unit test checks it).
@@ -851,6 +863,12 @@ inline void Add(PlanMinCounts& into, PlanMinCounts const& c)
     into.feedUs += c.feedUs;
     if (c.feedUsMax > into.feedUsMax)
         into.feedUsMax = c.feedUsMax;
+    into.modeCutGrind += c.modeCutGrind;
+    into.modeCutQuest += c.modeCutQuest;
+    into.modeCutExpired += c.modeCutExpired;
+    into.modeGuardHeld += c.modeGuardHeld;
+    into.modeGuardRetry += c.modeGuardRetry;
+    into.cutGrindPick += c.cutGrindPick;
 }
 
 // p3 (AiPlayerbot.Planner = 2, the key value only, never the cohort; section 7.5): the P-3a fields after the P-2b ones. Without
@@ -882,13 +900,15 @@ inline std::size_t FormatPlanMin(char* buf, std::size_t n, char cohort, std::uin
         "applied_live_quest=%u applied_live_grind=%u fallback_reject=%u fallback_stale=%u fallback_none=%u fallback_purpose=%u "
         "fallback_budget=%u fallback_denied=%u fallback_parked=%u fallback_zone_empty=%u fb_arbiter=%u fb_cohort=%u "
         "turnin_unreached=%u mem_evict=%u mode_quest_grind=%u mode_grind_quest=%u mode_denied=%u"
-        " fallback_reject_empty=%u zone_empty_held=%u feed_us=%u feed_us_max=%u",
+        " fallback_reject_empty=%u zone_empty_held=%u feed_us=%u feed_us_max=%u"
+        " mode_cut_grind=%u mode_cut_quest=%u mode_cut_expired=%u mode_guard_held=%u mode_guard_retry=%u cut_grind_pick=%u",
         c.expired, c.expireDenied, c.expireDeniedCooldown, c.expireDeniedWork, c.expireDeniedLane, c.expireDeniedGroup,
         c.expireDeniedThread, c.expireDeniedZoneUnknown, c.expireWorkOverride, c.expireRepeat, c.expireBlockedFb, c.expirePending,
         c.expireAfterWork, c.fed, c.appliedQuest, c.appliedGrind, c.appliedLiveQuest, c.appliedLiveGrind, c.fallbackReject,
         c.fallbackStale, c.fallbackNone, c.fallbackPurpose, c.fallbackBudget, c.fallbackDenied, c.fallbackParked,
         c.fallbackZoneEmpty, c.fbArbiter, c.fbCohort, c.turninUnreached, c.memEvict, c.modeQuestGrind, c.modeGrindQuest,
-        c.modeDenied, c.fallbackRejectEmpty, c.zoneEmptyHeld, c.feedUs, c.feedUsMax);
+        c.modeDenied, c.fallbackRejectEmpty, c.zoneEmptyHeld, c.feedUs, c.feedUsMax, c.modeCutGrind, c.modeCutQuest,
+        c.modeCutExpired, c.modeGuardHeld, c.modeGuardRetry, c.cutGrindPick);
     if (t < 0)
         return len;
     len += std::size_t(t);
@@ -1137,5 +1157,31 @@ inline bool ModeSwitchFrom(Hold hold)
 inline bool PickWantsGrind(bool grindKind, Tier tier)
 {
     return grindKind && tier == Tier::C;
+}
+
+// twow-repo#776 mode guard (AiPlayerbot.Planner.ModeGuard, default 0; MODESWITCH-CODEREAD 9401b61f section 4, OB-10 02a595ac,
+// OB-00 29.11.): one key, one bit per part, each part on its own. Bit 1 (F-M2): a plan the budget cut (overBudget: a slot refused
+// or a fetch stage skipped) asks for no QUEST -> GRIND - its tier C can come from the quest slots it never added. GRIND -> QUEST
+// rests on a quest slot the plan did add and stays (mode_cut_quest counts it). Bits not built yet make the value 0 with one
+// error line at load (fail closed).
+constexpr std::uint32_t kModeGuardBudgetCut = 1u;
+constexpr std::uint32_t kModeGuardKnown = kModeGuardBudgetCut;
+
+inline bool ValidModeGuard(std::uint32_t value)
+{
+    return (value & ~kModeGuardKnown) == 0;
+}
+
+inline bool ModeGuardHolds(std::uint32_t guard, bool overBudget, bool wantGrind)
+{
+    return (guard & kModeGuardBudgetCut) != 0 && overBudget && wantGrind;
+}
+
+// A held request is asked once more, on the next plan within the budget, only while the pick is still the one it was held for
+// (key and sinceMs; a pick change asks for itself). Without this a held grind pick kept by Same / Margin / Bind would never ask.
+inline bool ModeRetryDue(bool held, std::uint32_t heldKey, std::uint32_t heldSinceMs, bool overBudget, bool hasPick,
+    std::uint32_t pickKey, std::uint32_t pickSinceMs)
+{
+    return held && !overBudget && hasPick && heldKey == pickKey && heldSinceMs == pickSinceMs;
 }
 }
