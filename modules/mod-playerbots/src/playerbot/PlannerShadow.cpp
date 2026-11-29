@@ -1692,6 +1692,19 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
     Slot const* pickSlot = nullptr;
     bool wrote = false;         // P-3a: this plan expired the live target ([Plan] write=1)
     bool modeChanged = false;   // P-3a: this plan switched QUEST <-> GRIND (one more [Plan] line, ev=mode)
+    // The one mode request of a writing bot (section 2.6: Requester::Planner, the dwell decides), from the pick change below or
+    // from the ModeGuard bit 1 retry after the hysteresis (twow-repo#776).
+    auto const requestMode = [&](Mode want)
+    {
+        if (sup.PlannerMode(want, nowMs - st.modeSinceMs, arbiter).allowed)
+        {
+            ++(want == Mode::Grind ? c.modeQuestGrind : c.modeGrindQuest);
+            st.modeSinceMs = nowMs;
+            modeChanged = true;
+        }
+        else
+            ++c.modeDenied;
+    };
     if (top)
     {
         Candidate const* const cand = top->c;
@@ -1741,6 +1754,10 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
                 p.y = cand->y;
                 p.forced = forced;
                 st.pick = p;
+                // twow-repo#776: the M2 rate of every bot, writing or not (both arms): an over-budget plan's pick change onto a
+                // grind pick of tier C (the pick that asks for GRIND); it needs no mode and does not depend on ModeGuard.
+                if (overBudget && PickWantsGrind(p.kind == Kind::Grind, tier.tier))
+                    ++c.cutGrindPick;
                 if (writes)
                 {
                     // P-3a (section 2.3): the expire of the live target, conditions 2-7 (PlannerWrite.cpp); a denial by WORK,
@@ -1766,24 +1783,51 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
                     // of tier C wants GRIND, every other pick QUEST. Decide with Requester::Planner and the dwell decides.
                     // OB-10 V-1: back_to_band never gets here (its pick is set outside the hysteresis, then held by Bind, no
                     // tier C): it switches no mode and expires nothing; the mode line stays QUEST.
+                    // twow-repo#776 (ModeGuard): an over-budget pick change that asks for a mode change is counted at every
+                    // ModeGuard value (mode_cut_*); bit 1 holds its QUEST -> GRIND for the retry below. The expire above has
+                    // run either way (OB-10 02a595ac: "an over-budget plan keeps its previous pick" stays a shadow count).
                     if (ModeSwitchFrom(hold))
                     {
+                        st.modeHeld = false;   // a pick change asks for itself
                         Mode const want = PickWantsGrind(p.kind == Kind::Grind, tier.tier) ? Mode::Grind : Mode::Quest;
                         Mode const from = sup.CurrentMode();
                         if (want != from)
                         {
-                            if (sup.PlannerMode(want, nowMs - st.modeSinceMs, arbiter).allowed)
+                            if (overBudget)
                             {
-                                ++(want == Mode::Grind ? c.modeQuestGrind : c.modeGrindQuest);
-                                st.modeSinceMs = nowMs;
-                                modeChanged = true;
+                                ++(want == Mode::Grind ? c.modeCutGrind : c.modeCutQuest);
+                                if (want == Mode::Grind && wrote)
+                                    ++c.modeCutExpired;
+                            }
+                            if (ModeGuardHolds(sPlayerbotAIConfig.plannerModeGuard, overBudget, want == Mode::Grind))
+                            {
+                                ++c.modeGuardHeld;
+                                st.modeHeld = true;
+                                st.modeHeldKey = st.pick.key;
+                                st.modeHeldSinceMs = st.pick.sinceMs;
                             }
                             else
-                                ++c.modeDenied;
+                                requestMode(want);
                         }
                     }
                 }
             }
+        }
+    }
+    // twow-repo#776 ModeGuard bit 1: a held QUEST -> GRIND request is asked once more, on the next plan within the budget, while the
+    // pick is still the one it was held for (Same / Margin / Bind kept it); this plan's tier decides. A plan within the budget ends
+    // the hold either way; a pick change has ended it above.
+    if (writes && st.modeHeld && !overBudget)
+    {
+        bool const due = ModeRetryDue(st.modeHeld, st.modeHeldKey, st.modeHeldSinceMs, overBudget, st.pick.has, st.pick.key,
+            st.pick.sinceMs);
+        st.modeHeld = false;
+        if (due)
+        {
+            ++c.modeGuardRetry;
+            Mode const want = PickWantsGrind(st.pick.kind == Kind::Grind, tier.tier) ? Mode::Grind : Mode::Quest;
+            if (want != sup.CurrentMode())
+                requestMode(want);
         }
     }
     ++c.plans;

@@ -218,6 +218,9 @@ struct PlanState
     std::uint32_t turninQuest = 0;     // turnin_unreached (B12): the applied turn-in's quest
     std::uint32_t turninAtMs = 0;
     std::uint32_t modeSinceMs = 0;     // section 2.6: the last mode change the snapshot saw (the dwell of Decide)
+    bool modeHeld = false;             // twow-repo#776 ModeGuard bit 1: a QUEST -> GRIND request held on an over-budget plan ...
+    std::uint32_t modeHeldKey = 0;     // ... for this pick (key and sinceMs); asked once more on the next plan within the budget
+    std::uint32_t modeHeldSinceMs = 0;
     std::uint32_t fbArbiterTicks = 0;  // fb_arbiter / fb_cohort ticks since the last flush, and their minute
     std::uint32_t fbCohortTicks = 0;
     std::uint32_t fbMinute = 0;
