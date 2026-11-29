@@ -835,6 +835,12 @@ bool PlayerbotAIConfig::Initialize()
         sLog.outError("[QuestLoop] config key=TurnInWorkDeathNotRoute value=%u result=off (0 off, 1 all, 2 cohort B)", questLoopTurnInWorkDeathNotRoute);
         questLoopTurnInWorkDeathNotRoute = 0;
     }
+    travelTargetLeaderWaitClockFix = config.GetIntDefault("AiPlayerbot.TravelTarget.LeaderWaitClockFix", 0);
+    if (travelTargetLeaderWaitClockFix > 3)
+    {
+        sLog.outError("[LeaderWait] config key=LeaderWaitClockFix value=%u result=off (0 off, 1 all, 2 cohort B, 3 cohort A)", travelTargetLeaderWaitClockFix);
+        travelTargetLeaderWaitClockFix = 0;
+    }
     // twow-repo#716 BOT-16 (QuestTurnIn.RepeatableAutoComplete): an unknown mode is off (RepeatableTurnInPolicy.h: 0 off, 1 all,
     // 2 cohort B, 3 cohort A).
     questTurnInRepeatableAutoComplete = uint32(config.GetIntDefault("AiPlayerbot.QuestTurnIn.RepeatableAutoComplete", 0));
@@ -2795,6 +2801,7 @@ bool PlayerbotAIConfig::Initialize()
             {"ThrownUsageFix", Value(thrownUsageFix)},
             {"Travel.ElevatorScanCache", Value(travelElevatorScanCache)},
             {"Travel.RpgAreaLevelFromSpawn", Value(travelRpgAreaLevelFromSpawn)},
+            {"TravelTarget.LeaderWaitClockFix", Value(travelTargetLeaderWaitClockFix)},
             {"Unstuck.CombatFightClock", Value(unstuckCombatFightClock)},
             {"ZoneExit.TurnInNearRadius", Value(zoneExitTurnInNearRadius)},
             {"ZoneExit.TurnInStallCounts", Value(zoneExitTurnInStallCounts)},

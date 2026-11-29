@@ -535,6 +535,8 @@ namespace ai
 
 		uint32 GetRetryCount(bool isMove) const { return isMove ? moveRetryCount : extendRetryCount; }
 		int32 GetTimeLeft() const { return statusTime - GetExpiredTime(); }
+		// twow-repo#726 W10: false = the status has no clock (statusTime 0: progress-aware quest travel).
+		bool HasStatusClock() const { return statusTime != 0; }
 		int32 GetExpiredTime() const { return WorldTimer::getMSTime() - startTime; }
 
 		void SetRetry(bool isMove, uint32 newCount = 0) { if (isMove) moveRetryCount = newCount; else extendRetryCount = newCount; }
