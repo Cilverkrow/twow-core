@@ -4,10 +4,13 @@
 #include "playerbot/strategy/values/AttackersValue.h"
 #include "PullActions.h"
 #include "playerbot/strategy/values/PositionValue.h"
+#include "playerbot/PullSelfPolicy.h"   // twow-repo#726 PULL-SELF C4
+#include <utility>
+#include <vector>
 
 using namespace ai;
 
-Unit* PullNearestTargetAction::FindPullTarget(PlayerbotAI* ai)
+Unit* PullNearestTargetAction::FindPullTarget(PlayerbotAI* ai, bool count)
 {
     Player* bot = ai->GetBot();
     Unit* best = nullptr;
@@ -15,6 +18,16 @@ Unit* PullNearestTargetAction::FindPullTarget(PlayerbotAI* ai)
     // Same ceiling PullRequestAction::Execute enforces, so the trigger cannot
     // offer a target the action will then refuse.
     float bestDistance = sPlayerbotAIConfig.reactDistance * 3;
+
+    // twow-repo#726 PULL-SELF C4 (AiPlayerbot.Grind.PullToSelf, default 0; PullSelfPolicy.h BetterPull): "dungeons go pack by pack"
+    // (owner 27.11.2026). While the switch computes, every valid candidate also gets its neighbour count (idle hostiles within
+    // Radius of it); the pick is the fewest neighbours, then the nearest - a lone mob before a pack, the smaller pack first - among
+    // the creatures at most ReorderSlackYd farther than the nearest. SHADOW ONLY in every mode (OB-10 V3, 28.11.2026): the nearest
+    // stays the pick and the difference is counted, until a route check exists. Only the action computes (count = true), not the 5 s
+    // trigger. Off: the old loop only (nothing is collected).
+    uint32 const mode = sPlayerbotAIConfig.grindPullToSelf;
+    bool const computes = count && pull_self::Computes(mode) && !ai->HasRealPlayerMaster() && !bot->InBattleGround();
+    std::vector<std::pair<Unit*, float>> candidates;
 
     for (const ObjectGuid& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets")->Get())
     {
@@ -34,6 +47,8 @@ Unit* PullNearestTargetAction::FindPullTarget(PlayerbotAI* ai)
             continue;
 
         const float distance = unit->GetDistance(bot);
+        if (computes && unit->IsCreature() && distance < sPlayerbotAIConfig.reactDistance * 3)
+            candidates.emplace_back(unit, distance);
         if (distance < bestDistance)
         {
             bestDistance = distance;
@@ -41,12 +56,33 @@ Unit* PullNearestTargetAction::FindPullTarget(PlayerbotAI* ai)
         }
     }
 
+    if (!computes || !best)
+        return best;
+    Unit* packBest = nullptr;
+    uint32 packNeighbours = pull_self::CountCap + 1;
+    float packDistance = sPlayerbotAIConfig.reactDistance * 3;
+    for (auto const& candidate : candidates)
+    {
+        if (!pull_self::InSlack(candidate.second, bestDistance))
+            continue;
+        uint32 const neighbours = ai->PullSelfNeighbours(candidate.first);
+        if (pull_self::BetterPull(neighbours, candidate.second, packNeighbours, packDistance))
+        {
+            packBest = candidate.first;
+            packNeighbours = neighbours;
+            packDistance = candidate.second;
+        }
+    }
+    pull_self::Counters& c = pull_self::counters[ai::cohort::InB(bot->GetGUIDLow()) ? 1 : 0];
+    c.dungeonPicks.fetch_add(1, std::memory_order_relaxed);
+    if (packBest && packBest != best)
+        c.dungeonWould.fetch_add(1, std::memory_order_relaxed);
     return best;
 }
 
 Unit* PullNearestTargetAction::GetTarget(Event& event)
 {
-    return FindPullTarget(ai);
+    return FindPullTarget(ai, true);
 }
 
 bool PullRequestAction::Execute(Event& event)
@@ -99,6 +135,11 @@ bool PullRequestAction::Execute(Event& event)
     posMap["pull"] = pullPosition;
 
     strategy->RequestPull(target);
+
+    // twow-repo#726 PULL-SELF C4 (AiPlayerbot.Grind.PullToSelf): a tank's pull in a dungeon opens the adds-per-pull episode
+    // (dungeon=1 in the [PullSelf] pull line; off: one config read inside).
+    if (bot->GetMap() && bot->GetMap()->IsDungeon())
+        ai->OpenPullSelfEpisode(true);
 
     // Force change combat state to have a faster reaction time
     ai->OnCombatStarted();
