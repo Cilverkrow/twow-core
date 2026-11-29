@@ -5167,6 +5167,27 @@ add_test(NAME rescue_hub_policy
   COMMAND rescue_hub_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
+# twow-repo#784: reading the async destination search (ready only, a job exception caught).
+add_executable(travel_search_result_policy_tests
+  "${PB_MODULE_DIR}/t/travel_search_result_policy_tests.cpp")
+
+target_include_directories(travel_search_result_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+target_link_libraries(travel_search_result_policy_tests PRIVATE Threads::Threads)
+
+set_target_properties(travel_search_result_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME travel_search_result_policy
+  COMMAND travel_search_result_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME travel_search_result_source_contract
+  COMMAND "${CMAKE_COMMAND}"
+    "-DPB_SOURCE_DIR=${PB_MODULE_DIR}/src/playerbot"
+    -P "${PB_MODULE_DIR}/t/travel_search_result_source_contract_tests.cmake")
+
 # twow-repo#575 R2 (AiPlayerbot.QuestRescue.StartValleyFix, OB-10 22.11.2026): the rescue start-valley candidates (RescueValleyPolicy.h:
 # own race only, dedupe, last target without progress, rescue distance; human / dwarf / gnome / goblin); source contract in t/contracts.d.
 add_executable(rescue_valley_policy_tests
