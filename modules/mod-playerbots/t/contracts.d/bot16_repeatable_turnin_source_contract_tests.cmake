@@ -70,6 +70,7 @@ endfunction()
 # ---- the switch ----------------------------------------------------------------------------------------------------------
 set(ECHO "            {\"QuestRescue.NoTargetFreeSlot\", Value(questRescueNoTargetFreeSlot)},
             {\"QuestRescue.StartValleyFix\", Value(questRescueStartValleyFix)},
+            {\"QuestTurnIn.DeferCount\", Value(questTurnInDeferCount)},
             {\"QuestTurnIn.RepeatableAutoComplete\", Value(questTurnInRepeatableAutoComplete)},
             {\"Replan\", Value(replan)},
             {\"Replan.Shadow\", Value(replanShadow)},

@@ -1557,6 +1557,41 @@ void ReportSafePull()
     }
 }
 
+// twow-repo#726 W4 (AiPlayerbot.QuestTurnIn.DeferCount): one [TurnInDefer] minute line per cohort, left out when every value is 0.
+void ReportTurnInDefer()
+{
+    static uint32 lastReport = 0;
+    uint32 const now = uint32(time(nullptr));
+    if (!sPlayerbotAIConfig.questTurnInDeferCount || now < lastReport + 60)
+        return;
+    lastReport = now;
+    auto take = [](std::atomic<std::uint64_t>& counter) { return (unsigned long long)counter.exchange(0, std::memory_order_relaxed); };
+    for (uint32 cohort = 0; cohort < 2; ++cohort)
+    {
+        ai::turnin_defer::Counters& c = ai::turnin_defer::counters[cohort];
+        unsigned long long const started = take(c.started);
+        unsigned long long ended[ai::turnin_defer::Ends];
+        unsigned long long defer[ai::turnin_defer::Reasons];
+        long long const open = (long long)c.open.load(std::memory_order_relaxed);
+        unsigned long long sum = started;
+        for (std::size_t i = 0; i < ai::turnin_defer::Ends; ++i)
+            sum += ended[i] = take(c.ended[i]);
+        for (std::size_t i = 0; i < ai::turnin_defer::Reasons; ++i)
+            sum += defer[i] = take(c.takerDefer[i]);
+        unsigned long long const sameTarget = take(c.rpgSameTarget);
+        unsigned long long const noTalk = take(c.workNoTalk);
+        unsigned long long const choicesFull = take(c.choicesFull);
+        sum += sameTarget + noTalk + choicesFull;
+        if (!sum && !open)
+            continue;
+        sLog.outBasic("[TurnInDefer] minute cohort=%c started=%llu ended_targeted=%llu ended_parked=%llu ended_rewarded=%llu "
+            "ended_gone=%llu ended_logout=%llu open=%lld taker_defer_enemy=%llu taker_defer_crossmap=%llu taker_defer_zonelevel=%llu "
+            "taker_defer_danger=%llu taker_rpg_sametarget=%llu taker_work_no_talk=%llu choices_full=%llu", cohort ? 'B' : 'A', started,
+            ended[0], ended[1], ended[2], ended[3], ended[4], open, defer[0], defer[1], defer[2], defer[3], sameTarget, noTalk,
+            choicesFull);
+    }
+}
+
 // Lever 2 shadow (CLI-ROT 22.11.2026, AiPlayerbot.DestinationDeaths.CampBlock): one [CampBlock] line per minute and cohort with choices
 // or records - the counters of CampBlockPolicy.h as increments. Nothing is written when off or for a cohort without both.
 void ReportCampBlock()
@@ -2329,6 +2364,7 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
     ReportNeverPossible();  // twow-repo#602: [NeverPossible] once per minute (AiPlayerbot.Rotation.NeverPossibleSkip)
     ReportGrindNeighbour();   // twow-repo#602 #2: [GrindNeighbour] once per minute (AiPlayerbot.Grind.NeighbourAware)
     ReportSafePull();   // twow-repo#656: [SafePull] once per minute (AiPlayerbot.Grind.SafePull)
+    ReportTurnInDefer();  // twow-repo#726 W4: [TurnInDefer] minute (AiPlayerbot.QuestTurnIn.DeferCount)
     ReportCampBlock();  // lever 2 shadow: [CampBlock] once per minute per cohort (AiPlayerbot.DestinationDeaths.CampBlock)
     ReportGrindAvoidLever();  // lever 2: [GrindAvoid] once per minute per cohort (AiPlayerbot.GrindAvoid.Lever)
     ReportKnownSpellNodes();   // twow-repo#602: [KnownSpellNodes] once per minute (AiPlayerbot.Rotation.KnownSpellNodes)

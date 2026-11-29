@@ -1116,6 +1116,18 @@ AiPlayerbot.DestinationDeaths.CampBlock.Seconds = 1800
 AiPlayerbot.DestinationDeaths.CampBlock.Radius = 60
 AiPlayerbot.DestinationDeaths.CampBlock.MinAttackers = 2
 
+# twow-repo#726 W4 (counting only, no behaviour change): how long finished quests wait because every taker the destination
+# choice judged was deferred for route danger. 1 = "[TurnInDefer] start / end" lines per bot and quest and one
+# "[TurnInDefer] minute" line per cohort. Episodes start only in a full destination choice (not a plan attempt, not a group
+# copy, not an aborted or resumed pass); a start without an end line was still open when the run ended. The minute line also
+# counts taker_rpg_sametarget= (the bot's quest taker skipped as an rpg target because too many bots are on it) and
+# taker_work_no_talk= (a taker trip's work phase ended, quest still finished, without the bot processing that npc's quests).
+# End kinds: gone = the quest left the log or is no longer finished (items sold or used, a timed quest failed). choices_full=
+# counts the completed full destination choices (the ones that can start an episode); with planner writing a bot has fewer of
+# them, so compare episode numbers only per full choice, or on a cohort the planner does not write.
+# Default 0.
+AiPlayerbot.QuestTurnIn.DeferCount = 0
+
 # #405: a quest objective whose work phase (at the objective, e.g. a quest
 # chest) ran out QuestWorkTimeouts.Max times without the travel target
 # finishing is skipped by that roster bot for CooldownSeconds, logged as
