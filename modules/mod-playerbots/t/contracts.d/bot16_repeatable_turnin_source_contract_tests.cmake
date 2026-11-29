@@ -71,6 +71,7 @@ endfunction()
 set(ECHO "            {\"QuestRescue.NoTargetFreeSlot\", Value(questRescueNoTargetFreeSlot)},
             {\"QuestRescue.StartValleyFix\", Value(questRescueStartValleyFix)},
             {\"QuestTurnIn.BagSpaceGuard\", Value(questTurnInBagSpaceGuard)},
+            {\"QuestTurnIn.DeferCount\", Value(questTurnInDeferCount)},
             {\"QuestTurnIn.RepeatableAutoComplete\", Value(questTurnInRepeatableAutoComplete)},
             {\"Replan\", Value(replan)},
             {\"Replan.Shadow\", Value(replanShadow)},
