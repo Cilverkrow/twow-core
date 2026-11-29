@@ -37,6 +37,7 @@
 
 
 #include <optional>
+#include <atomic>
 
 struct ItemPrototype;
 struct AuctionEntry;
@@ -391,6 +392,10 @@ class WorldSession
 
         /// Session in auth.queue currently
         void SetInQueue(bool state) { m_inQueue = state; if (state) m_hadQueue = true;  }
+
+        // twow-repo#600: a forced logout from code that may run off the world thread. With World.ForcedLogoutOnWorldThread the
+        // session is only marked and World::UpdateSessions logs it out (maps idle); off: LogoutPlayer at once, as before.
+        void ForceLogout(bool save);
 
         /// Is the user engaged in a log out process?
         bool isLogingOut() const { return _logoutTime || m_playerLogout; }
@@ -1060,6 +1065,7 @@ class WorldSession
         bool m_playerLogout;                                // code processed in LogoutPlayer
         bool m_playerRecentlyLogout;
         bool m_playerSave;
+        std::atomic<uint8> m_forcedLogout{0};              // twow-repo#600: 0 none, 1 without save, 2 with save
         LocaleConstant m_sessionDbcLocale;
         int m_sessionDbLocaleIndex;
         uint32 m_latency;
