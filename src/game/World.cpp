@@ -1679,6 +1679,8 @@ void World::LoadConfigSettingsFromFile(bool reload)
     // Antispam
     setConfig(CONFIG_BOOL_AC_ANTISPAM_ENABLED, "Antispam.Enable", true);
     setConfig(CONFIG_BOOL_AC_ANTISPAM_BAN_ENABLED, "Antispam.BanEnable", false);
+    // twow-repo#600: forced logouts (ban, failed race change) wait for World::UpdateSessions instead of running on the calling thread.
+    setConfig(CONFIG_BOOL_FORCED_LOGOUT_ON_WORLD_THREAD, "World.ForcedLogoutOnWorldThread", false);
     setConfig(CONFIG_BOOL_AC_ANTISPAM_MERGE_ALL_WHISPERS, "Antispam.MergeAllWhispers", false);
     setConfig(CONFIG_UINT32_AC_ANTISPAM_MAX_RESTRICTION_LEVEL, "Antispam.MaxRestrictionLevel", 20);
     setConfig(CONFIG_UINT32_AC_ANTISPAM_ORIGINAL_NORMALIZE_MASK, "Antispam.OriginalNormalizeMask", 0);
@@ -3623,7 +3625,7 @@ void World::BanAccount(uint32 accountId, uint32 duration, std::string reason, st
     {
         if (std::string(sess->GetPlayerName()) != author)
         {
-            sess->LogoutPlayer(true);
+            sess->ForceLogout(true);   // twow-repo#600: anticheat (map thread) and antispam (worker thread) ban through here
             sess->KickPlayer();
         }
     }
