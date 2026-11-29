@@ -825,6 +825,7 @@ public:
     uint32 destinationDeathsCampBlockSeconds = 1800;
     float destinationDeathsCampBlockRadius = 60.0f;
     uint32 destinationDeathsCampBlockMinAttackers = 2;
+    uint32 questTurnInDeferCount = 0;   // twow-repo#726 W4: counting only
     // #405: quest objectives whose work phase ran out Max times are skipped.
     uint32 questWorkTimeoutsMax = 0;
     uint32 questWorkTimeoutsCooldownSeconds = 3600;

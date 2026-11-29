@@ -789,6 +789,13 @@ bool PlayerbotAIConfig::Initialize()
     questFirstProgressionQuestAreaLevelMargin = config.GetIntDefault("AiPlayerbot.QuestFirstProgression.QuestAreaLevelMargin", 5);
     destinationDeathsMax = config.GetIntDefault("AiPlayerbot.DestinationDeaths.Max", 2);
     destinationDeathsCooldownSeconds = std::max<uint32>(1, config.GetIntDefault("AiPlayerbot.DestinationDeaths.CooldownSeconds", 3600));
+    // twow-repo#726 W4 (QuestTurnIn.DeferCount): counting only; an unknown value is off.
+    questTurnInDeferCount = uint32(config.GetIntDefault("AiPlayerbot.QuestTurnIn.DeferCount", 0));
+    if (questTurnInDeferCount > 1)
+    {
+        sLog.outError("[TurnInDefer] config key=QuestTurnIn.DeferCount value=%u result=off (0 off, 1 on)", questTurnInDeferCount);
+        questTurnInDeferCount = 0;
+    }
     // Re-deaths at camps (CampBlock): an unknown mode is off (CampBlockPolicy.h: 0 off, 1 all, 2 cohort B, 3 cohort A, 4 shadow).
     destinationDeathsCampBlock = config.GetIntDefault("AiPlayerbot.DestinationDeaths.CampBlock", 0);
     if (destinationDeathsCampBlock > 4)
@@ -2747,6 +2754,7 @@ bool PlayerbotAIConfig::Initialize()
             {"QuestRescue.NoTargetFreeSlot", Value(questRescueNoTargetFreeSlot)},
             {"QuestRescue.StartValleyFix", Value(questRescueStartValleyFix)},
             {"QuestTurnIn.BagSpaceGuard", Value(questTurnInBagSpaceGuard)},
+            {"QuestTurnIn.DeferCount", Value(questTurnInDeferCount)},
             {"QuestTurnIn.RepeatableAutoComplete", Value(questTurnInRepeatableAutoComplete)},
             {"Replan", Value(replan)},
             {"Replan.Shadow", Value(replanShadow)},

@@ -6,6 +6,7 @@
 #include "TransportStallPolicy.h"
 #include "DestinationDeathPolicy.h"
 #include "CampBlockPolicy.h"
+#include "QuestTurnInDeferPolicy.h"
 #include "QuestLoopPolicy.h"
 #include "AreaLevelPolicy.h"
 #include "PosStuckPolicy.h"
@@ -607,6 +608,17 @@ namespace ai
         // True when this failure parked the quest.
         bool NoteTurnInFailure(uint32 questId, char const* reason);
         bool IsTurnInParked(uint32 questId) const;
+        // twow-repo#726 W4 (QuestTurnIn.DeferCount): counting only, on the bot's own travel target. Start / end one deferral
+        // episode with its line; Check ends the ones whose quest is rewarded, gone (left the log or no longer finished) or parked;
+        // Close ends all (logout).
+        void StartTurnInDeferral(uint32 questId, ai::turnin_defer::Reason reason, uint32 takers);
+        void EndTurnInDeferral(uint32 questId, ai::turnin_defer::End end);
+        void CheckTurnInDeferrals();
+        void CloseTurnInDeferrals();
+        // Same key, counts only: the bot's taker was skipped as an rpg target (too many bots), and the bot processed an npc's
+        // quests (ends the "no talk" case of its running taker work phase).
+        void NoteTakerSameTargetSkip();
+        void NoteTakerTalk(uint32 npcEntry);
         uint32 ParkedTurnInCount() const;
         // The bot can hand the quest in now and has not parked it (what the taker fetch offers).
         bool IsTurnInOpen(uint32 questId) const;
@@ -722,6 +734,9 @@ namespace ai
         struct CommitTrace { uint32 nextAt = 0; uint32 repeats = 0; };
         std::map<std::string, CommitTrace> commitTrace;
         std::map<TravelDestination const*, destination_death::Record> destinationDeaths;
+        turnin_defer::Book turnInDeferrals;  // twow-repo#726 W4: open deferral episodes (bounded, bot thread)
+        turnin_defer::TakerWork takerWork;   // twow-repo#726 W4: the running taker work phase
+        void NoteTakerWork(TravelStatus status);
         camp_block::Ring campDeaths;   // re-deaths at camps: the last CampBlockPolicy.h MaxDeaths death positions (bounded)
         // twow-repo#601 (QuestLoop.InactiveAfterProgress): the objective's count when the target was set, -1 = none.
         int32 objectiveCountAtStart = -1;

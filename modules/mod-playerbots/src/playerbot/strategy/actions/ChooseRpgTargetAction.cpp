@@ -243,6 +243,9 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
         if (possiblePlayers.size() < 200 && HasSameTarget(guidP, urand(5, 15), possiblePlayers))
         {
             sametarget++;
+            // twow-repo#726 W4 (QuestTurnIn.DeferCount): counting only - the skipped npc may be the bot's own quest taker.
+            if (sPlayerbotAIConfig.questTurnInDeferCount && isTravelTarget && !debug)
+                travelTarget->NoteTakerSameTargetSkip();
             SkipRpgTarget("Too many bots are rpging with this npc.");
         }
 
