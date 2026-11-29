@@ -2186,6 +2186,23 @@ add_test(NAME giver_index_policy
   COMMAND giver_index_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
+# A3 step 3 planner PLAN-COST-01 C1 (twow-repo#776; AiPlayerbot.Planner.QuestFetchByKey, default 0): the fetch by key returns the
+# same lists in the same order as the key walk on synthetic purpose maps (0 / 1 / 2 / many asked quests, absent and repeated ids,
+# several purposes), refuses the other call shapes, and sees a stale walk order (QuestFetchKeyPolicy.h); source contract in
+# t/contracts.d.
+add_executable(quest_fetch_key_policy_tests
+  "${PB_MODULE_DIR}/t/quest_fetch_key_policy_tests.cpp")
+
+target_include_directories(quest_fetch_key_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(quest_fetch_key_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME quest_fetch_key_policy
+  COMMAND quest_fetch_key_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
 # A3 R9 / R2 producer, pair R9-1 (R9-REPLAN-INTERFACE v5): the pure progress meter (ReplanPolicy.h); the planner tick calls it
 # since R9-2.
 add_executable(replan_policy_tests

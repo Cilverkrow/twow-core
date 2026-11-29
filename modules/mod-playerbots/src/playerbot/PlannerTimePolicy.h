@@ -74,6 +74,13 @@ struct PlanTime
     std::uint32_t giveIxCollectUs = 0;
     std::uint32_t giveIxSortUs = 0;
     std::uint32_t giveIxAppendUs = 0;
+    // PLAN-COST-01 C1 (twow-repo#776; AiPlayerbot.Planner.QuestFetchByKey): fetchKey = this bot's plan asked for the fetch by key;
+    // the line then ends with fetchkey=<take>/<obj> fkv= (each key, stale, miss or "-": QuestFetchKeyPolicy.h StageName; fkv = this
+    // plan also ran the walk for a [PlanFetchKey] verify, after its clocks were read). fetchKey false: the line is as before.
+    bool fetchKey = false;
+    char const* fetchKeyTake = "-";
+    char const* fetchKeyObj = "-";
+    bool fetchKeyVerify = false;
 };
 
 // A microsecond difference of two steady clock readings in nanoseconds, clamped to 0..UINT32_MAX microseconds.
@@ -134,6 +141,13 @@ inline std::size_t FormatPlanTimeLine(char* buf, std::size_t n, PlanTime const& 
     else if ((t.giveIxMiss || t.giveIxStale) && len + 1 < n)
     {
         int const x = std::snprintf(buf + len, n - len, "%s", t.giveIxStale ? " give_ixstale=1" : " give_ixmiss=1");
+        if (x > 0)
+            len = len + std::size_t(x) < n ? len + std::size_t(x) : n - 1;
+    }
+    if (t.fetchKey && len + 1 < n)
+    {
+        int const x = std::snprintf(buf + len, n - len, " fetchkey=%s/%s fkv=%u", t.fetchKeyTake ? t.fetchKeyTake : "-",
+            t.fetchKeyObj ? t.fetchKeyObj : "-", t.fetchKeyVerify ? 1u : 0u);
         if (x > 0)
             len = len + std::size_t(x) < n ? len + std::size_t(x) : n - 1;
     }
