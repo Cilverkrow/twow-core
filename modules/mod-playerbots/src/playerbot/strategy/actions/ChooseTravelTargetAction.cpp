@@ -8,6 +8,7 @@
 #include "ChooseTravelTargetAction.h"
 #include "playerbot/BotUpdateTrace.h"   // OB-10 18.10.: NowUs/SinceUs/Prevalidate for "TIME:prevalidate" and [PreValidate]
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/TravelSearchResultPolicy.h"   // twow-repo#784: reading the async destination search
 #include "playerbot/GatherNodePolicy.h"
 #include "playerbot/strategy/values/TravelValues.h"
 #include "playerbot/QuestSource.h"   // A3 step 2 QB-S (AiPlayerbot.QuestBook.SourceChoice): source choice and order
@@ -1008,21 +1009,32 @@ bool ChooseTravelTargetAction::Execute(Event& event)
     std::string futureTravelPurposeName = GetTravelPurposeName(futureTravelPurpose);
     uint32 targetRelevance = AI_VALUE2(int, "manual int", "future travel relevance");
 
-    if (!futureDestinations->valid())
+    // twow-repo#784: only a ready search is read; one that threw is consumed (invalid) and ends like any invalid one below,
+    // so the bot asks again.
+    PartitionedTravelList destinationList;
+    bool haveDestinations = false;
+    if (futureDestinations->valid())
+    {
+        std::string searchError;
+        ai::travel_search::Read const read = ai::travel_search::ReadSearch(*futureDestinations, destinationList, searchError);
+        if (read == ai::travel_search::Read::Pending)
+            return false;
+        haveDestinations = read == ai::travel_search::Read::Done;
+        if (read == ai::travel_search::Read::Failed)
+            sLog.outError("[TravelChoose] bot=%u state=search_failed purpose=\"%s\" error=\"%s\"", bot->GetGUIDLow(),
+                futureTravelPurposeName.c_str(), searchError.c_str());
+    }
+
+    if (!haveDestinations)
     {
         if (futureTravelPurpose == "quest")
             TraceQuestRouteRejection(bot, AI_VALUE2(std::string, "manual string", "future travel condition"), 0,
                 "future_destination_invalid");
         travelTarget->TakeInactiveReselectPending();   // twow-repo#601 (QuestLoop.InactiveReselect): no stale fallback
         travelTarget->SetStatus(TravelStatus::TRAVEL_STATUS_NONE);
-        context->ClearValues("no active travel destinations");        
+        context->ClearValues("no active travel destinations");
         return false;
     }
-
-    if (futureDestinations->wait_for(std::chrono::seconds(0)) == std::future_status::timeout)
-        return false;
-
-    PartitionedTravelList destinationList = futureDestinations->get();
 
     // twow-repo#601 (QuestLoop.InactiveReselect): whether this choice is the one right after an emptied camp - taken once per
     // choice (any purpose), before the status goes to NONE below.
