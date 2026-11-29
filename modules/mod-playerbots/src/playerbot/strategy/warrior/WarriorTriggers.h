@@ -170,4 +170,14 @@ namespace ai
 
         virtual bool IsActive() override;
     };
+
+    // twow-repo#726 PULL-SELF C2 (AiPlayerbot.Grind.PullToSelf): a step back is pending after a Charge that landed and is due
+    // (PullSelfPolicy.h StepDue); a pending step that is too old is dropped here.
+    class ChargeStepBackTrigger : public Trigger
+    {
+    public:
+        ChargeStepBackTrigger(PlayerbotAI* ai) : Trigger(ai, "charge step back") {}
+
+        virtual bool IsActive() override;
+    };
 }
