@@ -1080,6 +1080,12 @@ AiPlayerbot.QuestFirstProgression.Enabled = 0
 # chat packet is never processed and bots stay silent. 1 sends it through the chat handler.
 # Default 0: nothing changes for players until the owner decides.
 AiPlayerbot.BotChat.Direct = 0
+
+# twow-repo#477 (bug fix): a non-instant bot delete (only the bot test harness asks for one) queued a logout packet that a bot
+# session never processes, then deleted the character's rows while the bot stayed in the world. 1 = the bot is logged out on its
+# holder's next session update and the rows are deleted after that. Default 0: today's behaviour.
+AiPlayerbot.BotLogout.NonInstantFix = 0
+
 AiPlayerbot.QuestFirstProgression.AutonomousLogSoftLimit = 16
 AiPlayerbot.QuestFirstProgression.RejectBelowLevelDelta = 4
 AiPlayerbot.QuestFirstProgression.RetireBelowLevelDelta = 6
