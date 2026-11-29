@@ -58,6 +58,8 @@ public:
     std::vector<LeaveCall> leaves;
     std::vector<std::pair<std::uint32_t, sv::Event>> posts;
     std::vector<std::string> lines;
+    std::vector<std::uint32_t> eliteRefused;   // WS30-ELITE-QUEST-01 E4: form_refused calls (the leader guid)
+    std::vector<std::uint32_t> eliteLocked;    // OB-10 Q2: refusal_locked calls (one per locked bot)
 
     bool SupervisorApplies(std::uint32_t) override { return supervisor; }
     bool S7Owns(std::uint32_t low) override
@@ -97,6 +99,8 @@ public:
         return true;
     }
     void Line(char const* line) override { lines.emplace_back(line); }
+    void EliteFormRefused(std::uint32_t leaderLow) override { eliteRefused.push_back(leaderLow); }
+    void EliteRefusalLocked(std::uint32_t low) override { eliteLocked.push_back(low); }
 
     std::size_t CountLines(char const* needle) const
     {
@@ -791,6 +795,166 @@ void TestQuestAttempts()
         }
         Require(e.TotalLeave(EndReason::RendezvousTimeout) == 2, "never gathered: rendezvous_timeout");
         Require(e.QuestAttempts(1, 300) == 1 && e.QuestAttempts(2, 300) == 1, "an S7 reason: one attempt per member");
+    }
+}
+
+// WS30-ELITE-QUEST-01 E4 (QuestElite.Defer): the form floor reaches the engine only through Rules (GroupManager.cpp hands it
+// PlayerbotAI::EliteMayForm with the key on). Null = the old forming; a refused bucket forms nothing and counts once per
+// clock minute; with a cohort mode the bucket key splits the cohorts (odd / even guid never share a group).
+bool FloorNeedsThree(std::uint32_t questId, std::uint32_t, std::uint32_t size, std::uint32_t)
+{
+    return questId != 300 || size >= 3;
+}
+
+void TestEliteFormFloor()
+{
+    Rules r;
+    r.mode = 1;
+    r.types = kTypeQuest;
+    r.statusSeconds = 10;
+    r.intervalMs = 1000;
+    auto two = [](World& w, std::uint32_t a, std::uint32_t b) {
+        SetStatus(w, a, 1000, 0.0f, 0.0f, 300, -1);
+        SetStatus(w, b, 1000, 100.0f, 0.0f, 300, -1);
+        SetEdge(w, a, 1000);
+        SetEdge(w, b, 1000);
+        SetWish(w, a, 1000, 300, 0.0f, 0.0f);
+        SetWish(w, b, 1000, 300, 100.0f, 0.0f);
+    };
+    // (a) no floor (key 0): the pair forms as before.
+    {
+        Engine e;
+        World w;
+        FakeIo io;
+        two(w, 1, 2);
+        Run(e, w, r, io, 1000);
+        Require(io.joins.size() == 1 && io.joins[0].questId == 300 && io.eliteRefused.empty(), "E4 off: the pair forms");
+    }
+    // (b) the floor refuses a pair: no join; form_refused once in the clock minute, again in the next one.
+    {
+        Rules rf = r;
+        rf.eliteFormOk = &FloorNeedsThree;
+        Engine e;
+        World w;
+        FakeIo io;
+        two(w, 1, 2);
+        std::uint32_t t = 1000;
+        Run(e, w, rf, io, t);
+        for (int i = 0; i < 10; ++i)
+        {
+            t += 1000;
+            Refresh(w, t);
+            Run(e, w, rf, io, t);
+        }
+        Require(io.joins.empty(), "E4: a refused pair forms no group");
+        Require(io.eliteRefused.size() == 1 && io.eliteRefused[0] != 0, "E4: form_refused once per bucket and minute");
+        // One pass per second up to the seconds clock 100025 (the next clock minute starts at 100020): no gap for the engine.
+        t = Tick(e, w, rf, io, t, 26000);
+        Require(io.eliteRefused.size() == 2 && io.joins.empty(), "E4: counted again in the next minute, still not formed");
+        // A third bot in reach: the formation of three passes the floor and forms.
+        SetStatus(w, 3, t, 50.0f, 0.0f, 300, -1);
+        SetEdge(w, 3, t);
+        SetWish(w, 3, t, 300, 50.0f, 0.0f);
+        t += 1000;
+        Refresh(w, t);
+        Run(e, w, rf, io, t);
+        Require(!io.joins.empty() && io.joins[0].questId == 300, "E4: three bots pass the floor and form");
+    }
+    // (c) cohort split: an odd and an even bot never share a bucket; two odd bots form.
+    {
+        Rules rc = r;
+        rc.eliteCohortSplit = true;
+        Engine e;
+        World w;
+        FakeIo io;
+        two(w, 1, 2);
+        Run(e, w, rc, io, 1000);
+        Require(io.joins.empty(), "cohort split: odd + even form no group");
+        Engine e2;
+        World w2;
+        FakeIo io2;
+        two(w2, 1, 3);
+        Run(e2, w2, rc, io2, 1000);
+        Require(io2.joins.size() == 1 && io2.joins[0].questId == 300, "cohort split: two odd bots form");
+    }
+    // (d) OB-10 Q2: with the wish skip on, a refused bucket locks all its bots on the quest (own store, no attempt), the view
+    // lists the pairs, so the bot side (ReadWish) wishes its next waiting quest (400 here), which forms. Wish skip off: no lock.
+    for (bool const skip : { false, true })
+    {
+        Rules rl = r;
+        rl.eliteFormOk = &FloorNeedsThree;
+        rl.wishSkipBlocked = skip;
+        Engine e;
+        World w;
+        FakeIo io;
+        two(w, 1, 2);
+        Run(e, w, rl, io, 1000);
+        Require(io.joins.empty() && io.eliteRefused.size() == 1, "Q2: the bucket is refused");
+        Require(io.eliteLocked.size() == (skip ? 2u : 0u), "Q2: both bots locked only with the wish skip on");
+        Require(e.View().BlockedForBot(1, 300) == skip && e.View().BlockedForBot(2, 300) == skip, "Q2: the view lists the pairs");
+        Require(e.QuestAttempts(1, 300) == 0 && e.QuestAttempts(2, 300) == 0, "Q2: no attempt charged");
+        if (!skip)
+            continue;
+        // The bot side skips the listed 300 and wishes its next waiting quest.
+        SetWish(w, 1, 2000, 400, 0.0f, 0.0f);
+        SetWish(w, 2, 2000, 400, 100.0f, 0.0f);
+        Refresh(w, 2000);
+        Run(e, w, rl, io, 2000);
+        Require(io.joins.size() == 1 && io.joins[0].questId == 400, "Q2: the next waiting quest forms");
+        Require(e.QuestAttempts(1, 300) == 0 && e.QuestAttempts(2, 300) == 0, "Q2: still no attempt on the refused quest");
+    }
+    // (e) OB-10 Q2 option 1, aligned expiry: a lock ends at the next multiple of the retry cooldown, never 0 s on a boundary.
+    Require(EliteLockUntil(100000, 60) == 100020 && EliteLockUntil(100020, 60) == 100080 &&
+        EliteLockUntil(100079, 60) == 100080 && EliteLockUntil(100000, 0) == 100000,
+        "EliteLockUntil: the next boundary, a boundary locks to the next one, cooldown 0 = no lock");
+    auto addBot = [](World& w, std::uint32_t low, std::uint32_t t, float x) {
+        SetStatus(w, low, t, x, 0.0f, 300, -1);
+        SetEdge(w, low, t);
+        SetWish(w, low, t, 300, x, 0.0f);
+    };
+    Rules ra = r;
+    ra.eliteFormOk = &FloorNeedsThree;
+    ra.wishSkipBlocked = true;
+    ra.retryCooldownMinutes = 1;   // boundaries every 60 s: seconds clock 100020, 100080, ...
+    // Two staggered pairs: refused 10 s apart, both locked to the same boundary, then the four bots form one group there
+    // (with now + cooldown the pairs would come back at 100060 / 100070 and never pool).
+    {
+        Engine e;
+        World w;
+        FakeIo io;
+        two(w, 1, 2);
+        Run(e, w, ra, io, 1000);   // seconds clock 100000
+        Require(io.joins.empty() && e.View().BlockedForBot(1, 300) && e.View().BlockedForBot(2, 300),
+            "staggered: the first pair is refused and locked");
+        std::uint32_t t = Tick(e, w, ra, io, 1000, 10000);
+        addBot(w, 3, t + 1000, 50.0f);
+        addBot(w, 4, t + 1000, 25.0f);
+        t = Tick(e, w, ra, io, t, 11000);   // 100010
+        Require(io.joins.empty() && e.View().BlockedForBot(3, 300) && e.View().BlockedForBot(4, 300),
+            "staggered: the second pair is refused and locked");
+        t = Tick(e, w, ra, io, t, 20000);   // 100019
+        Require(io.joins.empty() && e.View().BlockedForBot(1, 300) && e.View().BlockedForBot(3, 300),
+            "staggered: both pairs still locked before the boundary");
+        t = Tick(e, w, ra, io, t, 21000);   // 100020 = the boundary
+        Require(!io.joins.empty(), "staggered: both pairs unlock at the same boundary and form");
+        for (auto const& j : io.joins)
+            Require(j.questId == 300 && j.inviter == io.joins[0].inviter, "staggered: one group of the four bots");
+        Require(e.QuestAttempts(1, 300) == 0 && e.QuestAttempts(3, 300) == 0, "staggered: no attempt charged by the locks");
+    }
+    // A refusal exactly on a boundary (100020 % 60 == 0) locks to the next boundary, not for 0 s.
+    {
+        Engine e;
+        World w;
+        FakeIo io;
+        Run(e, w, ra, io, 1000);   // seconds clock origin 100000, no bots
+        std::uint32_t t = Tick(e, w, ra, io, 1000, 20000);
+        addBot(w, 1, t + 1000, 0.0f);
+        addBot(w, 2, t + 1000, 100.0f);
+        t = Tick(e, w, ra, io, t, 21000);   // 100020
+        Require(io.joins.empty() && e.View().BlockedForBot(1, 300) && e.View().BlockedForBot(2, 300),
+            "boundary: a refusal on the boundary is locked (not 0 s)");
+        t = Tick(e, w, ra, io, t, 80000);   // 100079
+        Require(io.joins.empty() && e.View().BlockedForBot(1, 300), "boundary: locked up to the next boundary");
     }
 }
 
@@ -2730,6 +2894,7 @@ int main()
     TestLeftReasons();
     TestAckWord();
     TestSelfLeft();
+    TestEliteFormFloor();
     TestLeftAckStale();
     TestOsc();
     TestLeftQuest();

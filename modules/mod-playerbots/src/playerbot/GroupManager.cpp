@@ -7,6 +7,7 @@
 #include "playerbot/GroupManagerView.h"
 #include "playerbot/GroupOps.h"           // T30-1: QueueManagerJoin / QueueManagerLeave / TakeManagerOutcomes
 #include "playerbot/QuestGroupWorld.h"    // T30-1: S7 still owns a bot (quest_groups::OwnsBot)
+#include "playerbot/PlayerbotAI.h"        // WS30-ELITE-QUEST-01 E4: the form floor (EliteMayForm) and form_refused
 
 #include <chrono>
 
@@ -64,6 +65,14 @@ public:
         return false;
     }
     void Line(char const* line) override { sLog.outBasic("%s", line); }
+    void EliteFormRefused(std::uint32_t leaderLow) override
+    {
+        PlayerbotAI::NoteEliteQuest(uint8(ai::elite_quest::Event::FormRefused), leaderLow);
+    }
+    void EliteRefusalLocked(std::uint32_t low) override
+    {
+        PlayerbotAI::NoteEliteQuest(uint8(ai::elite_quest::Event::RefusalLocked), low);
+    }
 };
 
 // A bot that logged out or left the roster posts no more: drop its entry (map keys only, no Player* read).
@@ -127,6 +136,9 @@ void WorldThreadManager::RunDirectives(std::map<std::uint32_t, Player*> const& b
     rules.deadQuestEnds = sPlayerbotAIConfig.questGroupsManagerDeadQuestEnds;     // twow-repo#627 GRP2030 lever 2
     rules.deadQuestHours = sPlayerbotAIConfig.questGroupsManagerDeadQuestHours;
     rules.wishSkipBlocked = sPlayerbotAIConfig.questGroupsManagerWishSkipBlocked != 0;   // twow-repo#627 GRP2030 wish skip (OB-00 28.11. R1)
+    // WS30-ELITE-QUEST-01 E4 (QuestElite.Defer, default 0): the form floor and the cohort bit of the QUEST buckets, only with the key on.
+    rules.eliteFormOk = sPlayerbotAIConfig.questEliteDefer ? &PlayerbotAI::EliteMayForm : nullptr;
+    rules.eliteCohortSplit = ai::elite_quest::BucketCohortBit(sPlayerbotAIConfig.questEliteDefer, 1u) != 0;
     rules.timers.rendezvousMinutes = sPlayerbotAIConfig.questGroupsRendezvousMinutes;
     rules.timers.noProgressMinutes = sPlayerbotAIConfig.questGroupsNoProgressMinutes;
     rules.timers.turnInWaitMinutes = sPlayerbotAIConfig.questGroupsTurnInWaitMinutes;

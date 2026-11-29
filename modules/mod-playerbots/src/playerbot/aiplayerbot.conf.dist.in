@@ -2068,13 +2068,23 @@ AiPlayerbot.QuestGroups.Manager.WishSkipBlocked = 0
 # deferred: accepted as before, kept in the log, never abandoned by this key; its elite targets (kill objectives and droppers of
 # open quest items) count as not needed unless another quest of the bot needs them. It is a candidate again as soon as the rule
 # holds. 1b loosens: today a solo bot never travels to an elite target. A group the manager (group goal) or S7 formed is judged
-# when it is formed, not during its work: the wish floor and the form floor for those groups follow in a later change; until
-# then such a group behaves as with 0. Lines: "[QuestElite] minute travel_deferred_a= _b= target_skipped_a= _b= wish_skipped_a=
-# _b= form_refused_a= _b= pursued_a= _b=" once per minute (counts of checks, omitted when all are 0) and one "[QuestElite]
+# when it is formed, not during its work. Wish floor: a bot below that level does not wish such a quest as its group quest
+# (manager wish and S7 scan) and wishes its next waiting quest. Form floor: the manager / S7 forms a group for such a quest only
+# when its size and lowest level pass 1a or 1b (every member >= that level + SoloLevelsAbove); the group is judged by its
+# leader, and with 2 / 3 the group buckets are split by cohort, so a group holds one cohort (in both arms; smaller pools in
+# both alike). With QuestGroups.Manager.WishSkipBlocked = 1 a bucket the manager refuses locks its bots on that quest up to
+# the next multiple of RetryCooldownMinutes on the clock (no attempt is charged; all locks end at the same boundary, so bots
+# refused at different times come back together), so their wish moves on to the next waiting quest; with WishSkipBlocked = 0
+# the wish stays on the refused quest. A deferred or refused quest gets no queue age: its age (S5a / QFO) starts over once the
+# bot reaches the floor or the lock ends, and QuestGroups.Manager.DeadQuestEnds never ends such a quest (deferred, not dead).
+# A group can still end up below the floor when an invite fails while it forms (the reward line, written at reward time,
+# shows formed=1 rule=none; it also counts a group that lost members later). Lines: "[QuestElite] minute travel_deferred_a=
+# _b= target_skipped_a= _b= wish_skipped_a= _b= form_refused_a= _b= pursued_a= _b= refusal_locked_a= _b=" once per minute
+# (counts of checks, omitted when all are 0) and one "[QuestElite]
 # reward guid= cohort= quest= level= bot_level= members= min_level= rule= judged= formed=" line per rewarded elite quest of a
 # roster bot, in both cohorts. A cohort mode: 0 = off (default), 1 = all bots, 2 = only cohort B (odd low guid), 3 = only cohort
-# A (even low guid). Any other value = off (one error line at load). Do not combine 2 / 3 with the manager or S7 quest
-# groups before the form floor is in (an A/B would judge the solo bots only). A flip to 1 only by a frozen ADOPT or an owner OK.
+# A (even low guid). Any other value = off (one error line at load); form_refused counts once per group bucket and minute. A
+# flip to 1 only by a frozen ADOPT or an owner OK.
 AiPlayerbot.QuestElite.Defer = 0
 # Rule 1a group size (alive members in the zone, the bot included), 2..5; any other value: the default 3 and one error line.
 AiPlayerbot.QuestElite.MinGroup = 3
