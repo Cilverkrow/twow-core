@@ -709,6 +709,9 @@ bool PlayerbotAIConfig::Initialize()
     rotationKnownSpellNodes = config.GetIntDefault("AiPlayerbot.Rotation.KnownSpellNodes", 1);   // twow-repo#602 known-spell nodes
     if (rotationKnownSpellNodes > 3)
         rotationKnownSpellNodes = 1;   // an unknown mode is the default (0 off = rollback, 1 all, 2 cohort B, 3 cohort A)
+    fleeRingDistance = config.GetIntDefault("AiPlayerbot.Flee.RingDistance", 0);   // twow-repo#784
+    if (fleeRingDistance > 3)
+        fleeRingDistance = 0;   // an unknown mode is off (CohortPolicy.h: 0 off, 1 all, 2 cohort B, 3 cohort A)
     rotationFleeAway = config.GetIntDefault("AiPlayerbot.Rotation.FleeAway", 0);   // twow-repo#602 (c)
     if (rotationFleeAway > 2)
         rotationFleeAway = 0;   // an unknown mode is off (0 off, 1 all, 2 cohort B)
@@ -2578,6 +2581,7 @@ bool PlayerbotAIConfig::Initialize()
             {"EnableActionLog", Value(enableActionLog)},
             {"Equip.AfterRollWon", Value(equipAfterRollWon)},
             {"EquipDiagnostics.Trace", Value(equipDiagnosticsTrace)},
+            {"Flee.RingDistance", Value(fleeRingDistance)},
             {"Gather.FishingSkillCheck", Value(gatherFishingSkillCheck)},
             {"Gather.QuestHerbFilter", Value(gatherQuestHerbFilter)},
             {"Gathering.PaceReach", Value(gatheringPaceReach)},

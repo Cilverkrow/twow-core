@@ -3121,6 +3121,20 @@ add_test(NAME flee_memo_source_contract
     "-DPB_SOURCE_DIR=${PB_MODULE_DIR}/src/playerbot"
     -P "${PB_MODULE_DIR}/t/flee_memo_source_contract_tests.cmake")
 
+# twow-repo#784 (AiPlayerbot.Flee.RingDistance, default 0): the flee candidate lies on its distance ring.
+add_executable(flee_ring_policy_tests
+  "${PB_MODULE_DIR}/t/flee_ring_policy_tests.cpp")
+
+target_include_directories(flee_ring_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(flee_ring_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME flee_ring_policy
+  COMMAND flee_ring_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
 # twow-repo#541 (audit A02): find corpse skips the unused safe revive spot (AiPlayerbot.FindCorpseLazySpot, default 0).
 add_test(NAME find_corpse_lazy_spot_source_contract
   COMMAND "${CMAKE_COMMAND}"

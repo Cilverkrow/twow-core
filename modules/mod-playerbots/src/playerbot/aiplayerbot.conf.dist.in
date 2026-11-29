@@ -4657,6 +4657,11 @@ AiPlayerbot.Rotation.FleeAway = 0
 # is hunter-only in every scope. 0 = every bot (as before, default), 1 = hunters only, 2 = hunters and bots with a living pet out.
 AiPlayerbot.Rotation.FleeAway.Scope = 0
 
+# twow-repo#784 (bug fix): the flee search (FleeManager) walks distance rings but placed every candidate at the maximum flee
+# distance, so all rings tested the same far points. With the switch each candidate lies on its ring. 0 = as before (default
+# until the acceptance test), 1 = every bot, 2 = only cohort B (odd low guid), 3 = only cohort A. Any other value acts like 0.
+AiPlayerbot.Flee.RingDistance = 0
+
 # twow-repo#602 ROT-01 3c-B (priest Farathil loop, OB-00 24.10.2026, BEHAVIOUR CHANGE, enable only after A/B + owner go): an
 # out-of-mana caster without a wand stood in combat for hours - every AI tick (~7/s) pushed its whole rotation, each spell and
 # "shoot" ended IMPOSSIBLE, nothing ran (x1b 23.10.: 16:49-22:12Z, ~100 MB/h action log). With the switch:
