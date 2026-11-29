@@ -2,6 +2,7 @@
 
 #include "ProgressAwareTurnInRecoveryPolicy.h"
 #include "QuestTurnInParkPolicy.h"
+#include "QuestRewardBagPolicy.h"
 #include "TransportStallPolicy.h"
 #include "DestinationDeathPolicy.h"
 #include "CampBlockPolicy.h"
@@ -607,6 +608,18 @@ namespace ai
         uint32 ParkedTurnInCount() const;
         // The bot can hand the quest in now and has not parked it (what the taker fetch offers).
         bool IsTurnInOpen(uint32 questId) const;
+
+        // twow-repo#786 (QuestTurnIn.BagSpaceGuard). All false while it does not apply to the bot.
+        bool BagSpaceGuardApplies() const;
+        // With turn-in parking on, too: the travel side.
+        bool BagSpaceGuardSteersTravel() const;
+        // The finished quest's reward does not fit: not open, its taker not active. Reads only.
+        bool IsTurnInBagBlocked(uint32 questId) const;
+        // The same, and keeps the hold book ([QuestReward] state=bags_full / bags_full_end). The bot's own thread only.
+        bool NoteRewardBagState(uint32 questId);
+        // A reward path is about to hand out reward `choice`: true = hold the turn-in. A reward without space is logged in
+        // every mode (applied=0 / 1), the count of the lost rewards with the switch off.
+        bool HoldRewardForBags(Quest const* quest, uint32 choice, char const* path);
         // twow-repo#601 S1 (FailureClasses): a structural failure parks the turn-in at once for TurnInParkSeconds
         // (roster bots on their own, parking on - as NoteTurnInFailure). True when this parked it; abandonDue = the
         // second abandonable structural park in a row (ai::turnin_park::ParkNow).
@@ -727,6 +740,7 @@ namespace ai
         turnin_park::Book turnInParks;
         // twow-repo#601 no-route gate: finished quests whose last turn-in route request found no taker route (at most 32, in memory only).
         std::set<uint32> noRouteTurnIns;
+        ai::reward_bags::Book rewardBagHolds;   // twow-repo#786
         // twow-repo#601 S1: quests abandoned after two structural parks (at most 8, in memory only).
         turnin_park::AbandonMarks abandonedTurnIns;
         // twow-repo#601 S3c (ZoneExit.TurnInTravelStall): quests of the last turn-in work timeouts (at most 8, in memory only).

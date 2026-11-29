@@ -3730,6 +3730,10 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
                 if (parkTarget->IsTurnInParked(questId))
                     continue;
 
+                // twow-repo#786 (QuestTurnIn.BagSpaceGuard): nor the bot's own taker while the reward does not fit its bags.
+                if (player == bot && parkTarget->NoteRewardBagState(questId))
+                    continue;
+
                 flag = (uint32)TravelDestinationPurpose::QuestTaker;
             }
             else

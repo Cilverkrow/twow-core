@@ -843,6 +843,12 @@ bool PlayerbotAIConfig::Initialize()
         sLog.outError("[QuestTurnIn] config key=RepeatableAutoComplete value=%u result=off (0 off, 1 all, 2 cohort B, 3 cohort A)", questTurnInRepeatableAutoComplete);
         questTurnInRepeatableAutoComplete = 0;
     }
+    questTurnInBagSpaceGuard = config.GetIntDefault("AiPlayerbot.QuestTurnIn.BagSpaceGuard", 0);
+    if (questTurnInBagSpaceGuard > 3)
+    {
+        sLog.outError("[QuestTurnIn] config key=BagSpaceGuard value=%u result=off (0 off, 1 all, 2 cohort B, 3 cohort A)", questTurnInBagSpaceGuard);
+        questTurnInBagSpaceGuard = 0;
+    }
     // twow-repo#601 InactiveAfterProgress: an unknown mode is off (CohortPolicy.h: 0 off, 1 all, 2 cohort B).
     questLoopInactiveAfterProgress = config.GetIntDefault("AiPlayerbot.QuestLoop.InactiveAfterProgress", 0);
     if (questLoopInactiveAfterProgress > 2)
@@ -2728,6 +2734,7 @@ bool PlayerbotAIConfig::Initialize()
             {"QuestRescue.KeepRequestWhenFull", Value(questRescueKeepRequestWhenFull)},
             {"QuestRescue.NoTargetFreeSlot", Value(questRescueNoTargetFreeSlot)},
             {"QuestRescue.StartValleyFix", Value(questRescueStartValleyFix)},
+            {"QuestTurnIn.BagSpaceGuard", Value(questTurnInBagSpaceGuard)},
             {"QuestTurnIn.RepeatableAutoComplete", Value(questTurnInRepeatableAutoComplete)},
             {"Replan", Value(replan)},
             {"Replan.Shadow", Value(replanShadow)},

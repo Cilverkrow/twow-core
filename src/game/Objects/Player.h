@@ -1548,6 +1548,9 @@ class Player final: public Unit
         bool CanCompleteRepeatableQuest(Quest const* pQuest) const;
         bool CanRewardQuest(Quest const* pQuest, bool msg) const;
         bool CanRewardQuest(Quest const* pQuest, uint32 reward, bool msg) const;
+        // twow-repo#786: the bag space part of the 3-argument CanRewardQuest; sends nothing.
+        enum class RewardSpaceStage : uint8 { Choice, FixedItem, FreeSlots };
+        InventoryResult CheckRewardSpace(Quest const* pQuest, uint32 reward, RewardSpaceStage* stage = nullptr) const;
         void AddQuest(Quest const* pQuest, Object* questGiver);
         void FullQuestComplete(uint32 questId); // Equivalent to .quest complete
         void CompleteQuest(uint32 quest_id);

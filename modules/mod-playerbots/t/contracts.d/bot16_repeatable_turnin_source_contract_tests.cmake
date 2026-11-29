@@ -70,6 +70,7 @@ endfunction()
 # ---- the switch ----------------------------------------------------------------------------------------------------------
 set(ECHO "            {\"QuestRescue.NoTargetFreeSlot\", Value(questRescueNoTargetFreeSlot)},
             {\"QuestRescue.StartValleyFix\", Value(questRescueStartValleyFix)},
+            {\"QuestTurnIn.BagSpaceGuard\", Value(questTurnInBagSpaceGuard)},
             {\"QuestTurnIn.RepeatableAutoComplete\", Value(questTurnInRepeatableAutoComplete)},
             {\"Replan\", Value(replan)},
             {\"Replan.Shadow\", Value(replanShadow)},
@@ -224,7 +225,8 @@ set(T_REWARDED "    uint32 questID = quest->GetQuestId();
     {
         return false;
     }")
-set(T_NOITEM "    if (bot->CanRewardQuest(quest, false))
+set(T_NOITEM "    if (bot->CanRewardQuest(quest, false) &&
+        !AI_VALUE(TravelTarget*, \"travel target\")->HoldRewardForBags(quest, 0, \"no_choice\"))
     {
         bot->RewardQuest(quest, 0, questGiver, false);")
 
