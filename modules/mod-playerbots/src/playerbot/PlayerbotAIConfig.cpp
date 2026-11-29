@@ -1231,6 +1231,17 @@ bool PlayerbotAIConfig::Initialize()
         plannerGiverIndex = 0;
     }
     plannerGiverIndexVerify = uint32(config.GetIntDefault("AiPlayerbot.Planner.GiverIndexVerify", 0));
+    // A3 step 3 planner PLAN-COST-01 C1 (twow-repo#776, DESIGN-PLAN-COST-01 section 3 (b)): the fetch by key of the planner's turn-in
+    // and objective fetches (cohort rule 0-3; above 3 is 0, fail closed; read before LoadQuestTravelTable, which builds the walk rank
+    // only when this is not 0) and its verify (every N-th fetch by key also runs the walk; 0 = never).
+    plannerQuestFetchByKey = uint32(config.GetIntDefault("AiPlayerbot.Planner.QuestFetchByKey", 0));
+    if (plannerQuestFetchByKey > 3)
+    {
+        sLog.outError("[Planner] config key=Planner.QuestFetchByKey value=%u result=0 (0 off, 1 all, 2 cohort B, 3 cohort A)",
+            plannerQuestFetchByKey);
+        plannerQuestFetchByKey = 0;
+    }
+    plannerQuestFetchByKeyVerify = uint32(config.GetIntDefault("AiPlayerbot.Planner.QuestFetchByKeyVerify", 0));
     // A3 step 3 planner P-3a (P3-ENTWURF-v0.2 section 8, OB-00 F2 (a)): the write cohort of Planner = 2; above 3 is 0 (fail closed,
     // never "all"). [ArbiterMin] gets plan= only at Planner = 2.
     plannerWriteCohort = uint32(config.GetIntDefault("AiPlayerbot.Planner.WriteCohort", 0));
@@ -2667,6 +2678,8 @@ bool PlayerbotAIConfig::Initialize()
             {"Planner.MinBindSec", Value(plannerMinBindSec)},
             {"Planner.MinDwellSec", Value(plannerMinDwellSec)},
             {"Planner.ModeGuard", Value(plannerModeGuard)},
+            {"Planner.QuestFetchByKey", Value(plannerQuestFetchByKey)},
+            {"Planner.QuestFetchByKeyVerify", Value(plannerQuestFetchByKeyVerify)},
             {"Planner.RelocMinYards", Value(plannerRelocMinYards)},
             {"Planner.RelocSlack", Value(plannerRelocSlack)},
             {"Planner.RepeatableMaxPerHour", Value(plannerRepeatableMaxPerHour)},

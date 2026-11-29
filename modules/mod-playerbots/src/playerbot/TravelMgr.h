@@ -27,6 +27,7 @@
 #include "strategy/values/TravelValues.h"
 #include "WorldSquare.h"
 #include "GiverIndexPolicy.h"   // A3 step 3 planner S5 F1-IX (twow-repo#726): the giver index (AiPlayerbot.Planner.GiverIndex)
+#include "QuestFetchKeyPolicy.h"   // A3 step 3 planner PLAN-COST-01 C1 (twow-repo#776): the fetch by key (Planner.QuestFetchByKey)
 #include <memory>
 
 namespace ai
@@ -796,6 +797,12 @@ namespace ai
 	// candidates of the giver index through the original checks, and counts into it (GiverIndexPolicy.h Counts). Null (the default)
 	// changes nothing; only the planner's giver fetch sets it, by a scope that always clears it. Same list, same order.
 	extern thread_local giver_index::Counts* tDestGiverIndex;
+	// A3 step 3 planner PLAN-COST-01 C1 (twow-repo#776; AiPlayerbot.Planner.QuestFetchByKey, default 0): non-null = a GetDestinations
+	// call of this thread with asked entries and a purpose inside QuestTaker | QuestAllObjective looks each asked key up through the
+	// walk rank (QuestFetchKeyPolicy.h ByKey) instead of walking every key, through the same appendDestinations: the same list in the
+	// same order. A stale or missing rank walks as before and says so in the counts. Null (the default) changes nothing; only the
+	// planner's turn-in and objective fetches set it, by a scope that always clears it.
+	extern thread_local fetch_key::Counts* tDestFetchByKey;
 
 	//General container for all travel destinations.
 	class TravelMgr
@@ -820,6 +827,10 @@ namespace ai
 		// A3 step 3 planner S5 F1-IX (twow-repo#726, IX-ENTWURF-v0.2; AiPlayerbot.Planner.GiverIndex, default 0): the giver index,
 		// built once at boot (LoadQuestTravelTable, after the last destination writer) only with the key on; read-only after.
 		void BuildGiverIndex();
+		// A3 step 3 planner PLAN-COST-01 C1 (twow-repo#776; AiPlayerbot.Planner.QuestFetchByKey, default 0): the walk rank of
+		// QuestTaker and QuestObjective1-4, built once at boot right after the giver index (every destinationMap writer runs inside
+		// LoadQuestTravelTable, which runs once) only with the key on; read-only after.
+		void BuildQuestKeyRank();
 
 		WorldPosition* GetFishSpot(WorldPosition start, bool onlyNearestGrid = false);
 
@@ -862,6 +873,7 @@ namespace ai
 			std::size_t buckets = 0;
 		};
 		std::unique_ptr<GiverIndexData> giverIndex;
+		std::unique_ptr<fetch_key::Rank> questKeyRank;   // PLAN-COST-01 C1: null = not built (key 0)
 
 		void SetNullTravelTarget(Player* player) const;
 		void AddMapTransfer(WorldPosition start, WorldPosition end, float portalDistance = 0.1f, bool makeShortcuts = true);

@@ -1060,6 +1060,13 @@ public:
     // original walk after the plan's time is read and writes one [PlanIndex] verify line (a second fetch: never in a measured run).
     uint32 plannerGiverIndex = 0;
     uint32 plannerGiverIndexVerify = 0;
+    // A3 step 3 planner PLAN-COST-01 C1 (twow-repo#776; AiPlayerbot.Planner.QuestFetchByKey, default 0): the planner's turn-in and
+    // objective fetches look each asked quest up by key in walk-rank order instead of walking every key - the same list in the same
+    // order (QuestFetchKeyPolicy.h). Cohort rule 0 off, 1 all, 2 cohort B, 3 cohort A; above 3 is 0 with an error line.
+    // QuestFetchByKeyVerify N (default 0): every N-th fetch by key also runs the walk after the plan's time is read and writes one
+    // [PlanFetchKey] verify line (a second fetch: never in a measured run).
+    uint32 plannerQuestFetchByKey = 0;
+    uint32 plannerQuestFetchByKeyVerify = 0;
     // A3 step 3 planner P-3a (P3-ENTWURF-v0.2 section 8, OB-00 F2 (a); AiPlayerbot.Planner.WriteCohort, default 0): which bots
     // write at Planner = 2 (the shared cohort parity rule: 0 none, 1 all, 2 cohort B, 3 cohort A; above 3 is 0 with an error
     // line). Planner = 2 alone writes nothing; a bot that does not write behaves as at Planner = 1.

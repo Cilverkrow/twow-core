@@ -127,6 +127,25 @@ bool IndexVerifyDue(std::uint32_t every)
     return every && ++seq % every == 0;
 }
 
+// PLAN-COST-01 C1 (twow-repo#776; AiPlayerbot.Planner.QuestFetchByKey): turns TravelMgr's fetch by key on for one turn-in or
+// objective fetch of the plan on this thread and always clears it again (End or the scope end); no other fetch runs with it.
+class FetchKeyScope
+{
+public:
+    explicit FetchKeyScope(ai::fetch_key::Counts* counts) { ai::tDestFetchByKey = counts; }
+    ~FetchKeyScope() { ai::tDestFetchByKey = nullptr; }
+    void End() const { ai::tDestFetchByKey = nullptr; }
+    FetchKeyScope(FetchKeyScope const&) = delete;
+    FetchKeyScope& operator=(FetchKeyScope const&) = delete;
+};
+
+// PLAN-COST-01 C1 verify (AiPlayerbot.Planner.QuestFetchByKeyVerify = N): every N-th fetch by key of this thread; 0 = never.
+bool FetchKeyVerifyDue(std::uint32_t every)
+{
+    static thread_local std::uint32_t seq = 0;
+    return every && ++seq % every == 0;
+}
+
 // S5 F1 verify (AiPlayerbot.Planner.GiverPrefilterVerify = N): every N-th prefiltered giver fetch of this thread; 0 = never.
 bool PrefilterVerifyDue(std::uint32_t every)
 {
@@ -1347,15 +1366,28 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
             list[i] = keyed[i].second;
     };
 
+    // PLAN-COST-01 C1 (twow-repo#776, DESIGN-PLAN-COST-01 section 3 (b); AiPlayerbot.Planner.QuestFetchByKey, cohort rule): the turn-in
+    // and objective fetches by key - the same list in the same order, fewer keys looked at; QuestFetchByKeyVerify N checks that every
+    // N-th time (the lists are kept before the sort, the walk runs after the plan's clocks).
+    bool const fkOn = ai::cohort::Applies(sPlayerbotAIConfig.plannerQuestFetchByKey, guid);
+    ai::fetch_key::Counts fkTake, fkObj;
+    bool fkTakeAsked = false, fkObjAsked = false, fkTakeVerify = false, fkObjVerify = false;
+    std::vector<ai::TravelDestination*> takersByKey, objectivesByKey;
     if (!completeIds.empty())
     {
         std::int64_t const takeFetchAt = traceNow();
         traceHead(takeFetchAt);
         fetchStats = ai::DestFetchStats();
         FetchStatsScope const takeScope(timeTrace ? &fetchStats : nullptr);
+        FetchKeyScope const takeKeyScope(fkOn ? &fkTake : nullptr);
         std::vector<ai::TravelDestination*> takers = sTravelMgr.GetDestinations(info,
             std::uint32_t(ai::TravelDestinationPurpose::QuestTaker), completeIds, false, kCandidateRadius);
         takeScope.End();
+        takeKeyScope.End();
+        fkTakeAsked = fkOn;
+        fkTakeVerify = fkOn && fkTake.used && FetchKeyVerifyDue(sPlayerbotAIConfig.plannerQuestFetchByKeyVerify);
+        if (fkTakeVerify)
+            takersByKey = takers;   // before the sort: the verify compares the fetch lists
         std::int64_t const takeSortAt = traceNow();
         byDistance(takers);
         std::int64_t const takeLoopAt = traceNow();
@@ -1394,9 +1426,15 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
         traceHead(objFetchAt);
         fetchStats = ai::DestFetchStats();
         FetchStatsScope const objScope(timeTrace ? &fetchStats : nullptr);
+        FetchKeyScope const objKeyScope(fkOn ? &fkObj : nullptr);
         std::vector<ai::TravelDestination*> objectives = sTravelMgr.GetDestinations(info,
             std::uint32_t(ai::TravelDestinationPurpose::QuestAllObjective), openIds, false, kCandidateRadius);
         objScope.End();
+        objKeyScope.End();
+        fkObjAsked = fkOn;
+        fkObjVerify = fkOn && fkObj.used && FetchKeyVerifyDue(sPlayerbotAIConfig.plannerQuestFetchByKeyVerify);
+        if (fkObjVerify)
+            objectivesByKey = objectives;   // before the sort, as the turn-in verify
         std::int64_t const objSortAt = traceNow();
         byDistance(objectives);
         std::int64_t const objLoopAt = traceNow();
@@ -1533,6 +1571,13 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
         planTime.giveIxCollectUs = ixCounts.collectUs;
         planTime.giveIxSortUs = ixCounts.sortUs;
         planTime.giveIxAppendUs = ixCounts.appendUs;
+    }
+    if (fkOn)
+    {
+        planTime.fetchKey = true;
+        planTime.fetchKeyTake = ai::fetch_key::StageName(fkTakeAsked, fkTake);
+        planTime.fetchKeyObj = ai::fetch_key::StageName(fkObjAsked, fkObj);
+        planTime.fetchKeyVerify = fkTakeVerify || fkObjVerify;
     }
     std::int64_t const traceFetchEndNs = traceNow();   // S5: head (when no stage ran) and rest start here
     traceHead(traceFetchEndNs);
@@ -1870,6 +1915,26 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
         ai::giver_prefilter::FormatVerifyLine(vbuf, sizeof(vbuf), guid, std::uint32_t(original.size()),
             std::uint32_t(giversPrefiltered.size()), ai::giver_prefilter::FirstDiff(original, giversPrefiltered), prefilterCounts);
         sLog.outBasic("%s", vbuf);
+    }
+    // PLAN-COST-01 C1 verify (OB-10 10c32f6a Q1 (2)): the walk of the same call (the fetch-by-key pointer is null here) against the
+    // list by key, element by element; one [PlanFetchKey] line per verified fetch, after the plan's ms and the [PlanTime] clocks.
+    if (fkTakeVerify)
+    {
+        std::vector<ai::TravelDestination*> const walk = sTravelMgr.GetDestinations(info,
+            std::uint32_t(ai::TravelDestinationPurpose::QuestTaker), completeIds, false, kCandidateRadius);
+        char kbuf[ai::fetch_key::kVerifyBuf];
+        ai::fetch_key::FormatVerifyLine(kbuf, sizeof(kbuf), guid, "take", std::uint32_t(walk.size()),
+            std::uint32_t(takersByKey.size()), ai::giver_prefilter::FirstDiff(walk, takersByKey));
+        sLog.outBasic("%s", kbuf);
+    }
+    if (fkObjVerify)
+    {
+        std::vector<ai::TravelDestination*> const walk = sTravelMgr.GetDestinations(info,
+            std::uint32_t(ai::TravelDestinationPurpose::QuestAllObjective), openIds, false, kCandidateRadius);
+        char kbuf[ai::fetch_key::kVerifyBuf];
+        ai::fetch_key::FormatVerifyLine(kbuf, sizeof(kbuf), guid, "obj", std::uint32_t(walk.size()),
+            std::uint32_t(objectivesByKey.size()), ai::giver_prefilter::FirstDiff(walk, objectivesByKey));
+        sLog.outBasic("%s", kbuf);
     }
     // S5 F1-IX verify (IX-ENTWURF-v0.2 section 3): the configured original walk (all three thread pointers are null here: no index,
     // no prefilter, no walk/ret count) against the index list, element by element; one [PlanIndex] line per verified fetch. After the
