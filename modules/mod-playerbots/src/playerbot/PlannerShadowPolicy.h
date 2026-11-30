@@ -773,10 +773,32 @@ struct PlanMinCounts
     std::uint32_t modeGuardHeld = 0;
     std::uint32_t modeGuardRetry = 0;
     std::uint32_t cutGrindPick = 0;
+    // twow-repo#776 ModeGuard pair 2 (DESIGN-MODEGUARD-PAIR2 v0.1, OB-10 dc9bcccc), printed after cut_grind_pick at Planner = 2
+    // only. Both arms, every ModeGuard value: mode_would_switch = the switches of the guard-0 simulated mode (the same rule in A
+    // and B; not B's real count, which stays in mode_quest_grind / mode_grind_quest); of them, non-exclusive, the ones a bit would
+    // hold: mode_would_cut (bit 1), mode_switch_after_reward (bit 2), mode_would_once (bit 4), mode_would_dwell_gq (bit 8);
+    // quest_cands_back_lt60 = a tier-A plan < 60 s after the first plan of the bot's last tier-C run. Writing bots: the holds
+    // started by bits 2 / 4
+    // / 8 (mode_guard_held stays bit 1's), mode_guard_retry_sent = a held request sent, mode_guard_hold_capped = sent by the
+    // kModeHoldMaxMs cap, mode_hold_ms_sum = the length of the holds that ended in the minute, mode_hold_ended_switch = of them,
+    // ended by a pick change.
+    std::uint32_t modeWouldSwitch = 0;
+    std::uint32_t modeWouldCut = 0;
+    std::uint32_t modeSwitchAfterReward = 0;
+    std::uint32_t modeWouldOnce = 0;
+    std::uint32_t modeWouldDwellGq = 0;
+    std::uint32_t questCandsBackLt60 = 0;
+    std::uint32_t modeGuardHeldReward = 0;
+    std::uint32_t modeGuardHeldOnce = 0;
+    std::uint32_t modeGuardHeldDwell = 0;
+    std::uint32_t modeGuardRetrySent = 0;
+    std::uint32_t modeGuardHoldCapped = 0;
+    std::uint32_t modeHoldMsSum = 0;
+    std::uint32_t modeHoldEndedSwitch = 0;
 };
 
 // The [PlanMin] buffer of the minute emitter: every field at 4294967295 with the P-3a fields fits (the unit test checks it).
-constexpr std::size_t kPlanMinBuf = 2560;
+constexpr std::size_t kPlanMinBuf = 3072;
 
 // msP50 is not added: a median is not additive. The minute aggregator (PlannerShadow.cpp) takes it from the plan times of the
 // minute when the minute rolls; msMax is the maximum.
@@ -869,6 +891,19 @@ inline void Add(PlanMinCounts& into, PlanMinCounts const& c)
     into.modeGuardHeld += c.modeGuardHeld;
     into.modeGuardRetry += c.modeGuardRetry;
     into.cutGrindPick += c.cutGrindPick;
+    into.modeWouldSwitch += c.modeWouldSwitch;
+    into.modeWouldCut += c.modeWouldCut;
+    into.modeSwitchAfterReward += c.modeSwitchAfterReward;
+    into.modeWouldOnce += c.modeWouldOnce;
+    into.modeWouldDwellGq += c.modeWouldDwellGq;
+    into.questCandsBackLt60 += c.questCandsBackLt60;
+    into.modeGuardHeldReward += c.modeGuardHeldReward;
+    into.modeGuardHeldOnce += c.modeGuardHeldOnce;
+    into.modeGuardHeldDwell += c.modeGuardHeldDwell;
+    into.modeGuardRetrySent += c.modeGuardRetrySent;
+    into.modeGuardHoldCapped += c.modeGuardHoldCapped;
+    into.modeHoldMsSum += c.modeHoldMsSum;
+    into.modeHoldEndedSwitch += c.modeHoldEndedSwitch;
 }
 
 // p3 (AiPlayerbot.Planner = 2, the key value only, never the cohort; section 7.5): the P-3a fields after the P-2b ones. Without
@@ -901,14 +936,20 @@ inline std::size_t FormatPlanMin(char* buf, std::size_t n, char cohort, std::uin
         "fallback_budget=%u fallback_denied=%u fallback_parked=%u fallback_zone_empty=%u fb_arbiter=%u fb_cohort=%u "
         "turnin_unreached=%u mem_evict=%u mode_quest_grind=%u mode_grind_quest=%u mode_denied=%u"
         " fallback_reject_empty=%u zone_empty_held=%u feed_us=%u feed_us_max=%u"
-        " mode_cut_grind=%u mode_cut_quest=%u mode_cut_expired=%u mode_guard_held=%u mode_guard_retry=%u cut_grind_pick=%u",
+        " mode_cut_grind=%u mode_cut_quest=%u mode_cut_expired=%u mode_guard_held=%u mode_guard_retry=%u cut_grind_pick=%u"
+        " mode_would_switch=%u mode_would_cut=%u mode_switch_after_reward=%u mode_would_once=%u mode_would_dwell_gq=%u"
+        " quest_cands_back_lt60=%u mode_guard_held_reward=%u mode_guard_held_once=%u mode_guard_held_dwell=%u"
+        " mode_guard_retry_sent=%u mode_guard_hold_capped=%u mode_hold_ms_sum=%u mode_hold_ended_switch=%u",
         c.expired, c.expireDenied, c.expireDeniedCooldown, c.expireDeniedWork, c.expireDeniedLane, c.expireDeniedGroup,
         c.expireDeniedThread, c.expireDeniedZoneUnknown, c.expireWorkOverride, c.expireRepeat, c.expireBlockedFb, c.expirePending,
         c.expireAfterWork, c.fed, c.appliedQuest, c.appliedGrind, c.appliedLiveQuest, c.appliedLiveGrind, c.fallbackReject,
         c.fallbackStale, c.fallbackNone, c.fallbackPurpose, c.fallbackBudget, c.fallbackDenied, c.fallbackParked,
         c.fallbackZoneEmpty, c.fbArbiter, c.fbCohort, c.turninUnreached, c.memEvict, c.modeQuestGrind, c.modeGrindQuest,
         c.modeDenied, c.fallbackRejectEmpty, c.zoneEmptyHeld, c.feedUs, c.feedUsMax, c.modeCutGrind, c.modeCutQuest,
-        c.modeCutExpired, c.modeGuardHeld, c.modeGuardRetry, c.cutGrindPick);
+        c.modeCutExpired, c.modeGuardHeld, c.modeGuardRetry, c.cutGrindPick, c.modeWouldSwitch, c.modeWouldCut,
+        c.modeSwitchAfterReward, c.modeWouldOnce, c.modeWouldDwellGq, c.questCandsBackLt60, c.modeGuardHeldReward,
+        c.modeGuardHeldOnce, c.modeGuardHeldDwell, c.modeGuardRetrySent, c.modeGuardHoldCapped, c.modeHoldMsSum,
+        c.modeHoldEndedSwitch);
     if (t < 0)
         return len;
     len += std::size_t(t);
@@ -1164,12 +1205,26 @@ inline bool PickWantsGrind(bool grindKind, Tier tier)
 // or a fetch stage skipped) asks for no QUEST -> GRIND - its tier C can come from the quest slots it never added. GRIND -> QUEST
 // rests on a quest slot the plan did add and stays (mode_cut_quest counts it). Bits not built yet make the value 0 with one
 // error line at load (fail closed).
+// Pair 2 (DESIGN-MODEGUARD-PAIR2 v0.1, OB-10 dc9bcccc): bit 2 (F-M1) holds a QUEST -> GRIND within kModeSettleMs of the bot's
+// last ev=quest_reward plan; bit 4 holds a QUEST -> GRIND until 2 tier-C plans in a row, the first kModeSettleMs before; bit 8
+// holds a request inside MinDwellSec in both directions on the planner side (the QUEST -> GRIND one Decide would deny; held, it
+// is asked again on a later plan instead of lost), except a GRIND -> QUEST onto the first turn-in of a quest. Bit 8 needs bit 4
+// (D1 (a)): alone it would pin a one-plan false GRIND for MinDwellSec.
 constexpr std::uint32_t kModeGuardBudgetCut = 1u;
-constexpr std::uint32_t kModeGuardKnown = kModeGuardBudgetCut;
+constexpr std::uint32_t kModeGuardReward = 2u;
+constexpr std::uint32_t kModeGuardOnce = 4u;
+constexpr std::uint32_t kModeGuardDwell = 8u;
+constexpr std::uint32_t kModeGuardKnown = kModeGuardBudgetCut | kModeGuardReward | kModeGuardOnce | kModeGuardDwell;
+// Bits 2 and 4: the window after a reward plan and the age of a tier-C run (MODESWITCH-B: the back-and-forth returns sit < 60 s).
+constexpr std::uint32_t kModeSettleMs = 60000u;
+// quest_cands_back_lt60: a tier-A plan this soon after the first plan of the last tier-C run (absent < 60 s, then back).
+constexpr std::uint32_t kCandsBackMs = 60000u;
+// D3 (OB-10 dc9bcccc): no guard holds a bot longer; then the request is sent once (mode_guard_hold_capped), whatever holds.
+constexpr std::uint32_t kModeHoldMaxMs = 600000u;
 
 inline bool ValidModeGuard(std::uint32_t value)
 {
-    return (value & ~kModeGuardKnown) == 0;
+    return (value & ~kModeGuardKnown) == 0 && ((value & kModeGuardDwell) == 0 || (value & kModeGuardOnce) != 0);
 }
 
 inline bool ModeGuardHolds(std::uint32_t guard, bool overBudget, bool wantGrind)
@@ -1177,11 +1232,141 @@ inline bool ModeGuardHolds(std::uint32_t guard, bool overBudget, bool wantGrind)
     return (guard & kModeGuardBudgetCut) != 0 && overBudget && wantGrind;
 }
 
-// A held request is asked once more, on the next plan within the budget, only while the pick is still the one it was held for
-// (key and sinceMs; a pick change asks for itself). Without this a held grind pick kept by Same / Margin / Bind would never ask.
-inline bool ModeRetryDue(bool held, std::uint32_t heldKey, std::uint32_t heldSinceMs, bool overBudget, bool hasPick,
-    std::uint32_t pickKey, std::uint32_t pickSinceMs)
+// The inputs of one mode request (a real one of a writing bot, or a switch of the simulated mode).
+struct ModeAsk
 {
-    return held && !overBudget && hasPick && heldKey == pickKey && heldSinceMs == pickSinceMs;
+    bool wantGrind = false;     // QUEST -> GRIND (else GRIND -> QUEST)
+    bool overBudget = false;    // bit 1
+    bool afterReward = false;   // bit 2: within kModeSettleMs of the last ev=quest_reward plan
+    bool tierCSettled = false;  // bit 4: TierCSettled
+    bool dwellShort = false;    // bit 8: the last mode change < MinDwellSec ago
+    bool dwellExempt = false;   // bit 8: a turn-in pick of a quest without a dwell exemption yet (GRIND -> QUEST only)
+};
+
+// The bits of guard that hold this request (0 = send it). With guard = kModeGuardKnown: the bits that would hold it.
+inline std::uint32_t ModeHoldMask(std::uint32_t guard, ModeAsk const& a)
+{
+    std::uint32_t m = 0;
+    if (ModeGuardHolds(guard, a.overBudget, a.wantGrind))
+        m |= kModeGuardBudgetCut;
+    if ((guard & kModeGuardReward) != 0 && a.wantGrind && a.afterReward)
+        m |= kModeGuardReward;
+    if ((guard & kModeGuardOnce) != 0 && a.wantGrind && !a.tierCSettled)
+        m |= kModeGuardOnce;
+    if ((guard & kModeGuardDwell) != 0 && a.dwellShort && (a.wantGrind || !a.dwellExempt))
+        m |= kModeGuardDwell;
+    return m;
+}
+
+inline bool AfterReward(std::uint32_t lastRewardMs, std::uint32_t nowMs)
+{
+    return lastRewardMs != 0 && nowMs - lastRewardMs < kModeSettleMs;
+}
+
+// Bit 4: the tier-C run of this plan (it counts this plan) is 2 or more plans long and began kModeSettleMs ago or earlier.
+inline bool TierCSettled(std::uint32_t run, std::uint32_t firstMs, std::uint32_t nowMs)
+{
+    return run >= 2 && nowMs - firstMs >= kModeSettleMs;
+}
+
+// The tier-C run and quest_cands_back_lt60, once per plan. goneMs = the first plan of the last tier-C run (0 = none since the
+// last tier-A plan; a tier-B plan ends the run but keeps it). Returns true for a tier-A plan < kCandsBackMs after goneMs: the
+// quest candidates were absent less than 60 s (the mirror of bit 4's settle).
+inline bool NoteTier(Tier tier, std::uint32_t nowMs, std::uint32_t& run, std::uint32_t& firstMs, std::uint32_t& goneMs)
+{
+    if (tier == Tier::C)
+    {
+        if (run == 0)
+        {
+            firstMs = nowMs;
+            goneMs = nowMs ? nowMs : 1u;
+        }
+        ++run;
+        return false;
+    }
+    run = 0;
+    if (tier != Tier::A || goneMs == 0)
+        return false;
+    bool const back = nowMs - goneMs < kCandsBackMs;
+    goneMs = 0;
+    return back;
+}
+
+// Bit 8: the quests whose turn-in used the dwell exemption ("first time for that quest", OB-00 3), the last 8 (OB-10 dc9bcccc: a
+// bounded set; it lives in the bot's planner state and goes with it at logout).
+constexpr std::uint32_t kDwellExemptQuests = 8u;
+struct DwellExempt
+{
+    std::uint32_t quest[kDwellExemptQuests] = {};
+    std::uint32_t next = 0;
+};
+
+inline bool DwellExemptUsed(DwellExempt const& d, std::uint32_t questId)
+{
+    for (std::uint32_t q : d.quest)
+        if (q == questId)
+            return true;
+    return false;
+}
+
+inline void DwellExemptAdd(DwellExempt& d, std::uint32_t questId)
+{
+    if (!questId || DwellExemptUsed(d, questId))
+        return;
+    d.quest[d.next % kDwellExemptQuests] = questId;
+    d.next = (d.next + 1u) % kDwellExemptQuests;
+}
+
+// The guard-0 simulated mode (both arms): the pick's wish switches it, QUEST -> GRIND only after minDwellMs (Decide's rule),
+// GRIND -> QUEST always. Returns true when it switches. simSinceMs 0 = no switch yet ("long ago").
+inline bool SimModeSwitch(bool& simGrind, std::uint32_t& simSinceMs, bool wantGrind, std::uint32_t nowMs, std::uint32_t minDwellMs)
+{
+    if (wantGrind == simGrind)
+        return false;
+    if (wantGrind && simSinceMs != 0 && nowMs - simSinceMs < minDwellMs)
+        return false;
+    simGrind = wantGrind;
+    simSinceMs = nowMs ? nowMs : 1u;
+    return true;
+}
+
+// A held request stays only for the pick it was held for (key and sinceMs; a pick change asks for itself).
+inline bool ModeHoldSame(bool held, std::uint32_t heldKey, std::uint32_t heldSinceMs, bool hasPick, std::uint32_t pickKey,
+    std::uint32_t pickSinceMs)
+{
+    return held && hasPick && heldKey == pickKey && heldSinceMs == pickSinceMs;
+}
+
+// D3 (a): the hold has lasted kModeHoldMaxMs; the request is sent once, whatever still holds.
+inline bool ModeHoldCapped(std::uint32_t heldAtMs, std::uint32_t nowMs)
+{
+    return nowMs - heldAtMs >= kModeHoldMaxMs;
+}
+
+// [PlanModeHour] (Planner = 2): one bot's mode counts of one clock hour (UTC epoch / 3600), written at its first plan in a later
+// hour when any count is above 0; the last hour before logout has no line.
+struct ModeHour
+{
+    std::uint32_t hour = 0;     // 0 = not started
+    std::uint32_t would = 0;    // switches of the simulated mode
+    std::uint32_t realQg = 0;   // real QUEST -> GRIND (writing bot)
+    std::uint32_t realGq = 0;   // real GRIND -> QUEST (writing bot)
+    std::uint32_t held = 0;     // holds started (writing bot)
+};
+
+inline bool ModeHourAny(ModeHour const& m)
+{
+    return m.would + m.realQg + m.realGq + m.held > 0;
+}
+
+inline std::size_t FormatPlanModeHour(char* buf, std::size_t n, std::uint32_t bot, char cohort, ModeHour const& m)
+{
+    if (!buf || n == 0)
+        return 0;
+    int const w = std::snprintf(buf, n, "[PlanModeHour] bot=%u cohort=%c hour=%u would=%u real_qg=%u real_gq=%u held=%u", bot,
+        cohort, m.hour, m.would, m.realQg, m.realGq, m.held);
+    if (w < 0)
+        return 0;
+    return std::size_t(w) < n ? std::size_t(w) : n - 1;
 }
 }
