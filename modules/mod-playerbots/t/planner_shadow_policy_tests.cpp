@@ -735,7 +735,10 @@ void TestPlanMinP3()
         "applied_live_grind=0 fallback_reject=0 fallback_stale=0 fallback_none=0 fallback_purpose=0 fallback_budget=0 "
         "fallback_denied=0 fallback_parked=0 fallback_zone_empty=0 fb_arbiter=0 fb_cohort=0 turnin_unreached=0 mem_evict=0 "
         "mode_quest_grind=0 mode_grind_quest=0 mode_denied=0 fallback_reject_empty=0 zone_empty_held=0 feed_us=0 feed_us_max=0 "
-        "mode_cut_grind=0 mode_cut_quest=0 mode_cut_expired=0 mode_guard_held=0 mode_guard_retry=0 cut_grind_pick=0";
+        "mode_cut_grind=0 mode_cut_quest=0 mode_cut_expired=0 mode_guard_held=0 mode_guard_retry=0 cut_grind_pick=0 "
+        "mode_would_switch=0 mode_would_cut=0 mode_switch_after_reward=0 mode_would_once=0 mode_would_dwell_gq=0 "
+        "quest_cands_back_lt60=0 mode_guard_held_reward=0 mode_guard_held_once=0 mode_guard_held_dwell=0 mode_guard_retry_sent=0 "
+        "mode_guard_hold_capped=0 mode_hold_ms_sum=0 mode_hold_ended_switch=0";
     PlanMinCounts z;
     char buf[kPlanMinBuf];
     std::size_t n = FormatPlanMin(buf, sizeof(buf), 'A', 7, z);
@@ -762,13 +765,29 @@ void TestPlanMinP3()
     a.modeGuardHeld = 14;
     a.modeGuardRetry = 15;
     a.cutGrindPick = 16;
+    a.modeWouldSwitch = 17;
+    a.modeWouldCut = 18;
+    a.modeSwitchAfterReward = 19;
+    a.modeWouldOnce = 20;
+    a.modeWouldDwellGq = 21;
+    a.questCandsBackLt60 = 22;
+    a.modeGuardHeldReward = 23;
+    a.modeGuardHeldOnce = 24;
+    a.modeGuardHeldDwell = 25;
+    a.modeGuardRetrySent = 26;
+    a.modeGuardHoldCapped = 27;
+    a.modeHoldMsSum = 28;
+    a.modeHoldEndedSwitch = 29;
     PlanMinCounts b = a;
     b.feedUsMax = 3;   // feed_us_max is a maximum, not a sum
     Add(a, b);
     FormatPlanMin(buf, sizeof(buf), 'B', 8, a, true);
     std::string const line(buf);
     std::string const last = " mode_denied=12 fallback_reject_empty=14 zone_empty_held=16 feed_us=18 feed_us_max=10 "
-        "mode_cut_grind=22 mode_cut_quest=24 mode_cut_expired=26 mode_guard_held=28 mode_guard_retry=30 cut_grind_pick=32";
+        "mode_cut_grind=22 mode_cut_quest=24 mode_cut_expired=26 mode_guard_held=28 mode_guard_retry=30 cut_grind_pick=32 "
+        "mode_would_switch=34 mode_would_cut=36 mode_switch_after_reward=38 mode_would_once=40 mode_would_dwell_gq=42 "
+        "quest_cands_back_lt60=44 mode_guard_held_reward=46 mode_guard_held_once=48 mode_guard_held_dwell=50 "
+        "mode_guard_retry_sent=52 mode_guard_hold_capped=54 mode_hold_ms_sum=56 mode_hold_ended_switch=58";
     Require(line.find(" expired=2 expire_denied=4 ") != std::string::npos && line.find(" fed=6 ") != std::string::npos &&
         line.find(" fallback_zone_empty=8 ") != std::string::npos && line.find(" mem_evict=10 ") != std::string::npos &&
         line.size() > last.size() && line.compare(line.size() - last.size(), last.size(), last) == 0,
@@ -783,7 +802,11 @@ void TestPlanMinP3()
     char big[kPlanMinBuf];
     n = FormatPlanMin(big, sizeof(big), 'B', 4294967295u, full, true);
     std::string const maxTail = " feed_us=4294967295 feed_us_max=4294967295 mode_cut_grind=4294967295 mode_cut_quest=4294967295 "
-        "mode_cut_expired=4294967295 mode_guard_held=4294967295 mode_guard_retry=4294967295 cut_grind_pick=4294967295";
+        "mode_cut_expired=4294967295 mode_guard_held=4294967295 mode_guard_retry=4294967295 cut_grind_pick=4294967295 "
+        "mode_would_switch=4294967295 mode_would_cut=4294967295 mode_switch_after_reward=4294967295 mode_would_once=4294967295 "
+        "mode_would_dwell_gq=4294967295 quest_cands_back_lt60=4294967295 mode_guard_held_reward=4294967295 "
+        "mode_guard_held_once=4294967295 mode_guard_held_dwell=4294967295 mode_guard_retry_sent=4294967295 "
+        "mode_guard_hold_capped=4294967295 mode_hold_ms_sum=4294967295 mode_hold_ended_switch=4294967295";
     Require(n == std::strlen(big) && n + 1 < sizeof(big) && n > maxTail.size() &&
         std::string(big).compare(n - maxTail.size(), maxTail.size(), maxTail) == 0,
         "the longest [PlanMin] line fits kPlanMinBuf, not cut");
@@ -875,23 +898,135 @@ void TestFeedFixes726()
 }
 }
 
-// twow-repo#776 ModeGuard (MODESWITCH-CODEREAD 9401b61f, OB-10 02a595ac): bit 1 holds only QUEST -> GRIND of an over-budget plan;
-// a bit not built yet is invalid (0 at load); the retry is due once, within the budget, for the same pick only.
+// twow-repo#776 ModeGuard (MODESWITCH-CODEREAD 9401b61f, OB-10 02a595ac; pair 2 DESIGN-MODEGUARD-PAIR2 v0.1, OB-10 dc9bcccc):
+// bit 1 holds only QUEST -> GRIND of an over-budget plan; bits 2 / 4 / 8; an unknown bit or 8 without 4 is invalid (0 at load);
+// the hold is for the same pick only and capped; the simulated mode, the tier-C run, the dwell exemptions, [PlanModeHour].
 void TestModeGuard()
 {
-    Require(ValidModeGuard(0) && ValidModeGuard(kModeGuardBudgetCut), "0 and bit 1 are valid");
-    Require(!ValidModeGuard(2) && !ValidModeGuard(3) && !ValidModeGuard(4) && !ValidModeGuard(8) && !ValidModeGuard(4294967295u),
-        "a bit not built yet is invalid (fail closed)");
+    // D1 (a): OB-10's probes 8 -> 0, 12 -> 12, 9 -> 0, 15 -> 15
+    Require(ValidModeGuard(0) && ValidModeGuard(1) && ValidModeGuard(2) && ValidModeGuard(4) && ValidModeGuard(12) &&
+        ValidModeGuard(15) && ValidModeGuard(7), "0, the single bits 1 / 2 / 4, 12, 15 and 7 are valid");
+    Require(!ValidModeGuard(8) && !ValidModeGuard(9) && !ValidModeGuard(11) && !ValidModeGuard(16) && !ValidModeGuard(4294967295u),
+        "8 without 4 (8, 9, 11) and an unknown bit are invalid (fail closed)");
     Require(ModeGuardHolds(1, true, true), "bit 1: an over-budget plan's QUEST -> GRIND is held");
     Require(!ModeGuardHolds(1, true, false), "bit 1: an over-budget plan's GRIND -> QUEST is not held");
     Require(!ModeGuardHolds(1, false, true), "bit 1: a plan within the budget is not held");
     Require(!ModeGuardHolds(0, true, true), "ModeGuard 0: nothing is held");
-    Require(ModeRetryDue(true, 7, 100, false, true, 7, 100), "the retry is due within the budget for the same pick");
-    Require(!ModeRetryDue(true, 7, 100, true, true, 7, 100), "not on another over-budget plan");
-    Require(!ModeRetryDue(true, 7, 100, false, true, 8, 100), "not for another pick key");
-    Require(!ModeRetryDue(true, 7, 100, false, true, 7, 200), "not for the same key with a new sinceMs (A -> B -> A)");
-    Require(!ModeRetryDue(false, 7, 100, false, true, 7, 100), "not without a held request");
-    Require(!ModeRetryDue(true, 7, 100, false, false, 7, 100), "not without a pick");
+
+    // ModeHoldMask: each bit on its own reason, only when active
+    ModeAsk qg;
+    qg.wantGrind = true;
+    qg.tierCSettled = true;
+    Require(ModeHoldMask(kModeGuardKnown, qg) == 0, "a settled QUEST -> GRIND within the budget, no reward: nothing holds");
+    ModeAsk a = qg;
+    a.overBudget = true;
+    Require(ModeHoldMask(1, a) == 1 && ModeHoldMask(14, a) == 0, "bit 1 holds an over-budget QUEST -> GRIND, only when active");
+    a = qg;
+    a.afterReward = true;
+    Require(ModeHoldMask(2, a) == 2 && ModeHoldMask(13, a) == 0, "bit 2 holds a QUEST -> GRIND after a reward");
+    a = qg;
+    a.tierCSettled = false;
+    Require(ModeHoldMask(4, a) == 4 && ModeHoldMask(3, a) == 0, "bit 4 holds a QUEST -> GRIND before the tier-C run settles");
+    a.overBudget = true;
+    a.afterReward = true;
+    Require(ModeHoldMask(kModeGuardKnown, a) == 7, "non-exclusive: bits 1, 2 and 4 together");
+    ModeAsk gq;
+    gq.dwellShort = true;
+    Require(ModeHoldMask(12, gq) == 8 && ModeHoldMask(7, gq) == 0, "bit 8 holds a GRIND -> QUEST inside the dwell");
+    gq.dwellExempt = true;
+    Require(ModeHoldMask(12, gq) == 0, "bit 8: the first turn-in of a quest is exempt");
+    ModeAsk qd = qg;
+    qd.dwellShort = true;
+    qd.dwellExempt = true;
+    Require(ModeHoldMask(12, qd) == 8 && ModeHoldMask(7, qd) == 0,
+        "bit 8 holds a QUEST -> GRIND inside the dwell too (Decide would deny it), with no exemption");
+    gq.dwellExempt = false;
+    gq.dwellShort = false;
+    gq.overBudget = true;
+    gq.afterReward = true;
+    Require(ModeHoldMask(kModeGuardKnown, gq) == 0, "GRIND -> QUEST: bits 1, 2 and 4 never hold it, bit 8 not after the dwell");
+
+    // bit 2: the reward window
+    Require(!AfterReward(0, 5000) && AfterReward(1000, 1000 + kModeSettleMs - 1) && !AfterReward(1000, 1000 + kModeSettleMs),
+        "bit 2: 60 s after the reward plan, none without one");
+    Require(AfterReward(4294967000u, 100u), "bit 2: wrap-safe");
+
+    // bit 4: the tier-C run; quest_cands_back_lt60
+    std::uint32_t run = 0, first = 0, gone = 0;
+    Require(!NoteTier(Tier::C, 1000, run, first, gone) && run == 1 && first == 1000 && gone == 1000, "a first tier-C plan");
+    Require(!TierCSettled(run, first, 1000 + kModeSettleMs), "one tier-C plan never settles");
+    Require(!NoteTier(Tier::C, 30000, run, first, gone) && run == 2 && first == 1000 && gone == 1000,
+        "the second tier-C plan keeps the run's start");
+    Require(!TierCSettled(run, first, 30000), "2 plans, but the first only 29 s before");
+    Require(TierCSettled(run, first, 1000 + kModeSettleMs), "2 plans, the first 60 s before: settled");
+    Require(NoteTier(Tier::A, 1000 + kCandsBackMs - 1, run, first, gone) && run == 0 && gone == 0,
+        "a tier-A plan < 60 s after the run's first tier-C plan: back, the run resets");
+    Require(!NoteTier(Tier::A, 200000, run, first, gone), "counted once per return");
+    // a long, real grind run: tier C from 0 s to 3600 s, then tier A 10 s after the last tier-C plan is no return
+    NoteTier(Tier::C, 300000, run, first, gone);
+    NoteTier(Tier::C, 300000 + 3600000, run, first, gone);
+    Require(!NoteTier(Tier::A, 300000 + 3610000, run, first, gone), "absent for an hour: no return < 60 s");
+    NoteTier(Tier::C, 5000000, run, first, gone);
+    Require(!NoteTier(Tier::B, 5010000, run, first, gone) && run == 0 && gone == 5000000,
+        "a tier-B plan ends the run, is no return, and keeps the run's start");
+    Require(NoteTier(Tier::A, 5020000, run, first, gone), "C -> B -> A within 60 s of the run's start: back");
+    NoteTier(Tier::C, 6000000, run, first, gone);
+    Require(!NoteTier(Tier::A, 6000000 + kCandsBackMs, run, first, gone), "a tier-A plan 60 s later is no return");
+    std::uint32_t r0 = 0, f0 = 0, g0z = 0;
+    Require(!NoteTier(Tier::C, 0, r0, f0, g0z) && g0z == 1, "a run starting at time 0 keeps a non-zero start");
+
+    // bit 8: the dwell exemptions, bounded
+    DwellExempt d;
+    Require(!DwellExemptUsed(d, 5), "no exemption used yet");
+    DwellExemptAdd(d, 5);
+    DwellExemptAdd(d, 5);
+    DwellExemptAdd(d, 0);
+    Require(DwellExemptUsed(d, 5) && d.next == 1, "an exemption is used once per quest; quest 0 is never stored");
+    for (std::uint32_t q = 100; q < 100 + kDwellExemptQuests; ++q)
+        DwellExemptAdd(d, q);
+    Require(!DwellExemptUsed(d, 5) && DwellExemptUsed(d, 100 + kDwellExemptQuests - 1), "the set keeps the last 8 quests");
+
+    // the guard-0 simulated mode
+    bool simGrind = false;
+    std::uint32_t simSince = 0;
+    std::uint32_t const dwell = 120000;
+    Require(SimModeSwitch(simGrind, simSince, true, 5000, dwell) && simGrind && simSince == 5000,
+        "the seed QUEST switches to GRIND at once (no switch yet = long ago)");
+    Require(SimModeSwitch(simGrind, simSince, false, 5001, dwell) && !simGrind, "GRIND -> QUEST has no dwell (guard 0)");
+    Require(!SimModeSwitch(simGrind, simSince, true, 5001 + dwell - 1, dwell) && !simGrind, "QUEST -> GRIND waits the dwell");
+    Require(SimModeSwitch(simGrind, simSince, true, 5001 + dwell, dwell) && simGrind, "after the dwell it switches");
+    Require(!SimModeSwitch(simGrind, simSince, true, 999999, dwell), "the same mode is no switch");
+    bool g0 = false;
+    std::uint32_t s0 = 0;
+    Require(SimModeSwitch(g0, s0, true, 0, dwell) && s0 == 1, "a switch at time 0 keeps a non-zero start");
+
+    // the hold: same pick only, capped (D3)
+    Require(ModeHoldSame(true, 7, 100, true, 7, 100), "the hold stays for the same pick");
+    Require(!ModeHoldSame(true, 7, 100, true, 8, 100), "not for another pick key");
+    Require(!ModeHoldSame(true, 7, 100, true, 7, 200), "not for the same key with a new sinceMs (A -> B -> A)");
+    Require(!ModeHoldSame(false, 7, 100, true, 7, 100), "not without a held request");
+    Require(!ModeHoldSame(true, 7, 100, false, 7, 100), "not without a pick");
+    Require(!ModeHoldCapped(1000, 1000 + kModeHoldMaxMs - 1) && ModeHoldCapped(1000, 1000 + kModeHoldMaxMs),
+        "the cap: 600 s after the hold began");
+    Require(ModeHoldCapped(4294967000u, kModeHoldMaxMs), "the cap: wrap-safe");
+
+    // [PlanModeHour]
+    ModeHour m;
+    Require(!ModeHourAny(m), "an empty hour has no line");
+    m.hour = 491234;
+    m.would = 7;
+    m.realQg = 3;
+    m.realGq = 2;
+    m.held = 1;
+    Require(ModeHourAny(m), "any count gives a line");
+    char buf[192];
+    std::size_t const n = FormatPlanModeHour(buf, sizeof(buf), 4242, 'B', m);
+    std::string const want = "[PlanModeHour] bot=4242 cohort=B hour=491234 would=7 real_qg=3 real_gq=2 held=1";
+    Require(std::string(buf) == want && n == want.size(), "the [PlanModeHour] golden line");
+    ModeHour big;
+    big.hour = big.would = big.realQg = big.realGq = big.held = 4294967295u;
+    std::size_t const nb = FormatPlanModeHour(buf, sizeof(buf), 4294967295u, 'A', big);
+    Require(nb == std::strlen(buf) && nb + 1 < sizeof(buf), "the longest [PlanModeHour] line fits its buffer, not cut");
 }
 
 int main()

@@ -1807,10 +1807,17 @@ AiPlayerbot.Planner.MinBindSec = 120
 AiPlayerbot.Planner.MinDwellSec = 120
 # twow-repo#776 (MODESWITCH-CODEREAD 9401b61f, OB-10 02a595ac): the mode guard of writing bots (Planner = 2), one bit per part,
 # each on its own. 1 = a plan the budget cut (over_budget: BudgetMs ran out before every candidate was added) asks for no
-# QUEST -> GRIND, because its tier C can come from the quest candidates it never added; the request is asked once more on the
-# next plan within the budget while the pick is the same. GRIND -> QUEST is not held. 0 = off (default). A value with a bit not
-# built yet is 0 with one error line at load. [PlanMin] at Planner = 2 gets mode_cut_grind, mode_cut_quest, mode_cut_expired
-# (counted at every value), mode_guard_held and mode_guard_retry.
+# QUEST -> GRIND, because its tier C can come from the quest candidates it never added. GRIND -> QUEST is not held.
+# 2 = no QUEST -> GRIND within 60 s of a quest reward plan (the next quest often enters the log seconds later).
+# 4 = QUEST -> GRIND only after 2 tier-C plans in a row, the first at least 60 s before (the second comes on the next event or
+# MaxIdleSec).
+# 8 = GRIND -> QUEST also waits MinDwellSec, except the first turn-in of a quest; a QUEST -> GRIND inside the dwell is held
+# too (asked again later instead of denied and lost). 8 needs 4.
+# A held request is checked again on each later plan while the pick is the same, and sent when no bit holds it any more; after
+# 600 s it is sent once whatever holds. 0 = off (default). An unknown bit, or 8 without 4, is 0 with one error line at load.
+# [PlanMin] at Planner = 2 gets mode_cut_grind, mode_cut_quest, mode_cut_expired (counted at every value), mode_guard_held,
+# mode_guard_retry, and the pair-2 fields (the would-switch shadow of every bot, the holds per bit); [PlanModeHour] counts per
+# bot and hour.
 AiPlayerbot.Planner.ModeGuard = 0
 AiPlayerbot.Planner.MaxIdleSec = 300
 AiPlayerbot.Planner.MaxCandidates = 32
