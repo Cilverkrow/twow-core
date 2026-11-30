@@ -38,6 +38,33 @@
 #include "LFGMgr.h"
 #include "LFGHandler.h"
 #include "Chat.h"
+
+namespace
+{
+// twow-repo#798: the async DB workers drain the shared delay queue in parallel, so two writes with serial id 0 have no
+// order. Group::Create's transaction (DELETE group_member WHERE groupId, then the leader) used to run after the
+// invitee's INSERT and deleted it: every runtime 2-member group was saved leader-only and lost at the next LoadGroups.
+// Every groups/group_member write of one group therefore goes to one serial queue keyed by the group id. A write inside
+// an already open transaction joins it (Create's own transaction carries the same key).
+class GroupDbSerial
+{
+public:
+    explicit GroupDbSerial(uint32 groupId) : m_own(!CharacterDatabase.InTransaction())
+    {
+        if (m_own)
+            CharacterDatabase.BeginTransaction(groupId);
+    }
+    ~GroupDbSerial()
+    {
+        if (m_own)
+            CharacterDatabase.CommitTransaction();
+    }
+    GroupDbSerial(GroupDbSerial const&) = delete;
+    GroupDbSerial& operator=(GroupDbSerial const&) = delete;
+private:
+    bool const m_own;
+};
+}
 #include "Logging/DatabaseLogger.hpp"
 #include "ScriptObjects.h"
 
@@ -142,8 +169,8 @@ bool Group::Create(ObjectGuid guid, const char * name)
 
         Player::ConvertInstancesToGroup(leader, this, guid);
 
-        // store group in database
-        CharacterDatabase.BeginTransaction();
+        // store group in database (#798: serial queue of this group, see GroupDbSerial)
+        CharacterDatabase.BeginTransaction(m_Id);
         CharacterDatabase.PExecute("DELETE FROM `groups` WHERE groupId ='%u'", m_Id);
         CharacterDatabase.PExecute("DELETE FROM group_member WHERE groupId ='%u'", m_Id);
 
@@ -159,7 +186,11 @@ bool Group::Create(ObjectGuid guid, const char * name)
     }
 
     if (!AddMember(guid, name))
+    {
+        if (!isBGGroup())
+            CharacterDatabase.RollbackTransaction();
         return false;
+    }
 
     if (!isBGGroup())
         CharacterDatabase.CommitTransaction();
@@ -238,7 +269,10 @@ void Group::ConvertToRaid()
     _initRaidSubGroupsCounter();
 
     if (!isBGGroup())
+    {
+        GroupDbSerial serial(m_Id);
         CharacterDatabase.PExecute("UPDATE groups SET isRaid = 1 WHERE groupId='%u'", m_Id);
+    }
     SendUpdate();
 
     // update quest related GO states (quest activity dependent from raid membership)
@@ -632,7 +666,7 @@ void Group::Disband(bool hideDestroy, ObjectGuid initiator)
 
     if (!isBGGroup())
     {
-        CharacterDatabase.BeginTransaction();
+        CharacterDatabase.BeginTransaction(m_Id);
         CharacterDatabase.PExecute("DELETE FROM `groups` WHERE groupId='%u'", m_Id);
         CharacterDatabase.PExecute("DELETE FROM group_member WHERE groupId='%u'", m_Id);
         CharacterDatabase.CommitTransaction();
@@ -1636,6 +1670,7 @@ bool Group::_addMember(ObjectGuid guid, const char* name, bool isAssistant, uint
     if (!isBGGroup())
     {
         // insert into group table
+        GroupDbSerial serial(m_Id);
         CharacterDatabase.PExecute("INSERT INTO group_member(groupId,memberGuid,assistant,subgroup) VALUES('%u','%u','%u','%u')",
                                    m_Id, member.guid.GetCounter(), ((member.assistant == 1) ? 1 : 0), member.group);
     }
@@ -1672,7 +1707,10 @@ bool Group::_removeMember(ObjectGuid guid)
     }
 
     if (!isBGGroup())
-        CharacterDatabase.PExecute("DELETE FROM group_member WHERE memberGuid='%u'", guid.GetCounter());
+    {
+        GroupDbSerial serial(m_Id);
+        CharacterDatabase.PExecute("DELETE FROM group_member WHERE memberGuid='%u' AND groupId='%u'", guid.GetCounter(), m_Id);
+    }
 
     if (m_leaderGuid == guid)                               // leader was removed
     {
@@ -1742,7 +1780,7 @@ void Group::_setLeader(ObjectGuid guid)
         uint32 leader_lowguid = m_leaderGuid.GetCounter();
 
         // TODO: set a time limit to have this function run rarely cause it can be slow
-        CharacterDatabase.BeginTransaction();
+        CharacterDatabase.BeginTransaction(m_Id);   // #798: serial queue of this group
 
         // update the group's bound instances when changing leaders
 
@@ -1843,8 +1881,9 @@ bool Group::_swapMembersGroup(ObjectGuid guid, ObjectGuid swapGuid)
     // Don't need to change group counters since we are swapping
     if (!isBGGroup())
     {
-        CharacterDatabase.PExecute("UPDATE group_member SET subgroup='%u' WHERE memberGuid='%u'", slot->group, guid.GetCounter());
-        CharacterDatabase.PExecute("UPDATE group_member SET subgroup='%u' WHERE memberGuid='%u'", swapSlot->group, swapGuid.GetCounter());
+        GroupDbSerial serial(m_Id);
+        CharacterDatabase.PExecute("UPDATE group_member SET subgroup='%u' WHERE memberGuid='%u' AND groupId='%u'", slot->group, guid.GetCounter(), m_Id);
+        CharacterDatabase.PExecute("UPDATE group_member SET subgroup='%u' WHERE memberGuid='%u' AND groupId='%u'", swapSlot->group, swapGuid.GetCounter(), m_Id);
     }
 
     return true;
@@ -1861,7 +1900,10 @@ bool Group::_setMembersGroup(ObjectGuid guid, uint8 group)
     SubGroupCounterIncrease(group);
 
     if (!isBGGroup())
-        CharacterDatabase.PExecute("UPDATE group_member SET subgroup='%u' WHERE memberGuid='%u'", group, guid.GetCounter());
+    {
+        GroupDbSerial serial(m_Id);
+        CharacterDatabase.PExecute("UPDATE group_member SET subgroup='%u' WHERE memberGuid='%u' AND groupId='%u'", group, guid.GetCounter(), m_Id);
+    }
 
     return true;
 }
@@ -1874,7 +1916,10 @@ bool Group::_setAssistantFlag(ObjectGuid guid, const bool &state)
 
     slot->assistant = state;
     if (!isBGGroup())
-        CharacterDatabase.PExecute("UPDATE group_member SET assistant='%u' WHERE memberGuid='%u'", (state) ? 1 : 0, guid.GetCounter());
+    {
+        GroupDbSerial serial(m_Id);
+        CharacterDatabase.PExecute("UPDATE group_member SET assistant='%u' WHERE memberGuid='%u' AND groupId='%u'", (state) ? 1 : 0, guid.GetCounter(), m_Id);
+    }
 
     return true;
 }
@@ -1897,7 +1942,10 @@ bool Group::_setMainTank(ObjectGuid guid)
     m_mainTankGuid = guid;
 
     if (!isBGGroup())
+    {
+        GroupDbSerial serial(m_Id);
         CharacterDatabase.PExecute("UPDATE groups SET mainTank='%u' WHERE groupId='%u'", m_mainTankGuid.GetCounter(), m_Id);
+    }
 
     return true;
 }
@@ -1920,8 +1968,11 @@ bool Group::_setMainAssistant(ObjectGuid guid)
     m_mainAssistantGuid = guid;
 
     if (!isBGGroup())
+    {
+        GroupDbSerial serial(m_Id);
         CharacterDatabase.PExecute("UPDATE groups SET mainAssistant='%u' WHERE groupId='%u'",
                                    m_mainAssistantGuid.GetCounter(), m_Id);
+    }
 
     return true;
 }
