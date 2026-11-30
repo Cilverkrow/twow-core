@@ -907,6 +907,84 @@ void ReplanTick(PlayerbotAI* ai_, Player* bot, PlanState& st, Snapshot const& cu
     }
 }
 
+// twow-repo#776 ModeGuard pair 2 (DESIGN-MODEGUARD-PAIR2 v0.1, OB-10 dc9bcccc). [PlanModeHour] (Planner = 2): at the bot's first
+// plan in a new clock hour, the line of its last hour if any count is above 0 (own path, not the [Plan] line budget: at most one
+// line per bot and hour).
+void RollModeHour(ModeHour& m, std::uint32_t guid)
+{
+    std::uint32_t const hour = std::uint32_t(time(nullptr)) / 3600u;
+    if (m.hour == hour)
+        return;
+    if (m.hour && ModeHourAny(m))
+    {
+        char buf[192];
+        FormatPlanModeHour(buf, sizeof(buf), guid, ai::cohort::Letter(guid), m);
+        sLog.outBasic("%s", buf);
+    }
+    m = ModeHour();
+    m.hour = hour;
+}
+
+// The guard-0 simulated mode of every bot (both arms, every ModeGuard value) on a pick change, and the bits that would hold its
+// switch (non-exclusive). The same rule in A and B; B's real switches stay in mode_quest_grind / mode_grind_quest.
+void SimModeStep(PlanState& st, PlanMinCounts& c, Pick const& p, Tier tier, bool overBudget, std::uint32_t nowMs,
+    std::uint32_t minDwellMs)
+{
+    ModeAsk a;
+    a.wantGrind = PickWantsGrind(p.kind == Kind::Grind, tier);
+    if (a.wantGrind == st.simGrind)
+        return;
+    a.overBudget = overBudget;
+    a.afterReward = AfterReward(st.lastRewardMs, nowMs);
+    a.tierCSettled = TierCSettled(st.tierCRun, st.tierCFirstMs, nowMs);
+    a.dwellShort = st.simSinceMs != 0 && nowMs - st.simSinceMs < minDwellMs;
+    a.dwellExempt = p.kind == Kind::QuestTurnIn && !DwellExemptUsed(st.simDwellExempt, p.questId);
+    if (!SimModeSwitch(st.simGrind, st.simSinceMs, a.wantGrind, nowMs, minDwellMs))
+        return;
+    if (!a.wantGrind && a.dwellShort && a.dwellExempt)
+        DwellExemptAdd(st.simDwellExempt, p.questId);   // the simulated switch used this quest's exemption
+    ++c.modeWouldSwitch;
+    ++st.modeHour.would;
+    std::uint32_t const m = ModeHoldMask(kModeGuardKnown, a);
+    if (m & kModeGuardBudgetCut)
+        ++c.modeWouldCut;
+    if (m & kModeGuardReward)
+        ++c.modeSwitchAfterReward;
+    if (m & kModeGuardOnce)
+        ++c.modeWouldOnce;
+    if (m & kModeGuardDwell)
+        ++c.modeWouldDwellGq;
+}
+
+// A writing bot's hold: begins for the current pick (counted once, by the bits that began it), ends with its length (and
+// whether a pick change ended it).
+void StartModeHold(PlanState& st, PlanMinCounts& c, std::uint32_t bits, std::uint32_t nowMs)
+{
+    if (bits & kModeGuardBudgetCut)
+        ++c.modeGuardHeld;
+    if (bits & kModeGuardReward)
+        ++c.modeGuardHeldReward;
+    if (bits & kModeGuardOnce)
+        ++c.modeGuardHeldOnce;
+    if (bits & kModeGuardDwell)
+        ++c.modeGuardHeldDwell;
+    ++st.modeHour.held;
+    st.modeHeldAtMs = nowMs;
+    st.modeHeld = true;
+    st.modeHeldKey = st.pick.key;
+    st.modeHeldSinceMs = st.pick.sinceMs;
+}
+
+void EndModeHold(PlanState& st, PlanMinCounts& c, std::uint32_t nowMs, bool byPickChange)
+{
+    if (!st.modeHeld)
+        return;
+    c.modeHoldMsSum += nowMs - st.modeHeldAtMs;
+    if (byPickChange)
+        ++c.modeHoldEndedSwitch;
+    st.modeHeld = false;
+}
+
 // The body of Supervisor::PlanTick (file-local, so the planner names never meet the supervisor ones): the supervisor passes
 // itself (P-3a: condition 1 and PlannerMode), its planner state, mode, lane owner and last writer.
 void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& plan_, Mode mode_, Lane owner_, WriterId lastWriter,
@@ -933,6 +1011,7 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
         st.appliedAtMs = 0;
         st.turninQuest = 0;
         st.evNext = 0;
+        st.modeHeld = false;   // twow-repo#776 ModeGuard: a hold belongs to a writing bot (no stale hold when it writes again)
     }
 
     // ---- the snapshot (every tick, also outside QUEST and GRIND: no old event fires on the return) ----
@@ -1732,23 +1811,56 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
     if (ev & EvClosed)
         reason = top && reason != Reason::MaxHold ? Reason::DeadTarget : reason;
 
+    // twow-repo#776 ModeGuard pair 2: the plan's mode inputs, every bot (both arms), every ModeGuard value: the reward window (bit
+    // 2), the tier-C run (bit 4), quest_cands_back_lt60 and, at Planner = 2, the bot's [PlanModeHour] hour.
+    std::uint32_t const minDwellMs = sPlayerbotAIConfig.plannerMinDwellSec * 1000u;
+    if (ev & EvQuestReward)
+        st.lastRewardMs = nowMs;
+    if (NoteTier(tier.tier, nowMs, st.tierCRun, st.tierCFirstMs, st.candsGoneMs))
+        ++c.questCandsBackLt60;
+    if (p3)
+        RollModeHour(st.modeHour, guid);
+
     // ---- the hysteresis (section 4) ----
     Hold hold = Hold::Switch;
     Slot const* pickSlot = nullptr;
     bool wrote = false;         // P-3a: this plan expired the live target ([Plan] write=1)
     bool modeChanged = false;   // P-3a: this plan switched QUEST <-> GRIND (one more [Plan] line, ev=mode)
     // The one mode request of a writing bot (section 2.6: Requester::Planner, the dwell decides), from the pick change below or
-    // from the ModeGuard bit 1 retry after the hysteresis (twow-repo#776).
+    // from the ModeGuard hold after the hysteresis (twow-repo#776). It returns true when the mode changed.
     auto const requestMode = [&](Mode want)
     {
         if (sup.PlannerMode(want, nowMs - st.modeSinceMs, arbiter).allowed)
         {
             ++(want == Mode::Grind ? c.modeQuestGrind : c.modeGrindQuest);
+            ++(want == Mode::Grind ? st.modeHour.realQg : st.modeHour.realGq);
             st.modeSinceMs = nowMs;
             modeChanged = true;
+            return true;
         }
-        else
-            ++c.modeDenied;
+        ++c.modeDenied;
+        return false;
+    };
+    // twow-repo#776 ModeGuard pair 2: a request's inputs for ModeHoldMask (this plan's tier-C run and reward window, the real dwell
+    // since the last mode change, the pick's turn-in exemption).
+    std::uint32_t const modeGuard = sPlayerbotAIConfig.plannerModeGuard;
+    auto const modeAsk = [&](Mode want, Pick const& pk)
+    {
+        ModeAsk a;
+        a.wantGrind = want == Mode::Grind;
+        a.overBudget = overBudget;
+        a.afterReward = AfterReward(st.lastRewardMs, nowMs);
+        a.tierCSettled = TierCSettled(st.tierCRun, st.tierCFirstMs, nowMs);
+        a.dwellShort = st.modeSinceMs != 0 && nowMs - st.modeSinceMs < minDwellMs;
+        a.dwellExempt = pk.kind == Kind::QuestTurnIn && !DwellExemptUsed(st.dwellExempt, pk.questId);
+        return a;
+    };
+    // Sends a request the guard let through. Bit 8: a GRIND -> QUEST inside the dwell that the turn-in exemption let through uses
+    // up that quest's exemption.
+    auto const sendMode = [&](Mode want, ModeAsk const& a, Pick const& pk)
+    {
+        if (requestMode(want) && (modeGuard & kModeGuardDwell) != 0 && !a.wantGrind && a.dwellShort && a.dwellExempt)
+            DwellExemptAdd(st.dwellExempt, pk.questId);
     };
     if (top)
     {
@@ -1803,6 +1915,8 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
                 // grind pick of tier C (the pick that asks for GRIND); it needs no mode and does not depend on ModeGuard.
                 if (overBudget && PickWantsGrind(p.kind == Kind::Grind, tier.tier))
                     ++c.cutGrindPick;
+                // twow-repo#776 ModeGuard pair 2: the guard-0 simulated mode of every bot (both arms), at every ModeGuard value.
+                SimModeStep(st, c, p, tier.tier, overBudget, nowMs, minDwellMs);
                 if (writes)
                 {
                     // P-3a (section 2.3): the expire of the live target, conditions 2-7 (PlannerWrite.cpp); a denial by WORK,
@@ -1829,11 +1943,12 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
                     // OB-10 V-1: back_to_band never gets here (its pick is set outside the hysteresis, then held by Bind, no
                     // tier C): it switches no mode and expires nothing; the mode line stays QUEST.
                     // twow-repo#776 (ModeGuard): an over-budget pick change that asks for a mode change is counted at every
-                    // ModeGuard value (mode_cut_*); bit 1 holds its QUEST -> GRIND for the retry below. The expire above has
-                    // run either way (OB-10 02a595ac: "an over-budget plan keeps its previous pick" stays a shadow count).
+                    // ModeGuard value (mode_cut_*); the active bits (ModeHoldMask) hold the request for the hold below. The
+                    // expire above has run either way (OB-10 02a595ac: "an over-budget plan keeps its previous pick" stays a
+                    // shadow count).
                     if (ModeSwitchFrom(hold))
                     {
-                        st.modeHeld = false;   // a pick change asks for itself
+                        EndModeHold(st, c, nowMs, true);   // a pick change asks for itself
                         Mode const want = PickWantsGrind(p.kind == Kind::Grind, tier.tier) ? Mode::Grind : Mode::Quest;
                         Mode const from = sup.CurrentMode();
                         if (want != from)
@@ -1844,35 +1959,49 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
                                 if (want == Mode::Grind && wrote)
                                     ++c.modeCutExpired;
                             }
-                            if (ModeGuardHolds(sPlayerbotAIConfig.plannerModeGuard, overBudget, want == Mode::Grind))
-                            {
-                                ++c.modeGuardHeld;
-                                st.modeHeld = true;
-                                st.modeHeldKey = st.pick.key;
-                                st.modeHeldSinceMs = st.pick.sinceMs;
-                            }
+                            ModeAsk const ask = modeAsk(want, p);
+                            std::uint32_t const held = ModeHoldMask(modeGuard, ask);
+                            if (held)
+                                StartModeHold(st, c, held, nowMs);
                             else
-                                requestMode(want);
+                                sendMode(want, ask, p);
                         }
                     }
                 }
             }
         }
     }
-    // twow-repo#776 ModeGuard bit 1: a held QUEST -> GRIND request is asked once more, on the next plan within the budget, while the
-    // pick is still the one it was held for (Same / Margin / Bind kept it); this plan's tier decides. A plan within the budget ends
-    // the hold either way; a pick change has ended it above.
-    if (writes && st.modeHeld && !overBudget)
+    // twow-repo#776 ModeGuard: a held request is checked again on each later plan of the pick it was held for (Same / Margin / Bind
+    // kept it), with this plan's tier and inputs. While an active bit still holds it, it stays held, at most kModeHoldMaxMs (then
+    // it is sent once: mode_guard_hold_capped, OB-10 dc9bcccc D3). Otherwise the hold ends (mode_guard_retry) and the request is
+    // sent if the mode still differs (mode_guard_retry_sent). Bit 1 alone: its only reason ends on the first plan within the
+    // budget, the plan that asks, as before pair 2.
+    if (writes && st.modeHeld)
     {
-        bool const due = ModeRetryDue(st.modeHeld, st.modeHeldKey, st.modeHeldSinceMs, overBudget, st.pick.has, st.pick.key,
-            st.pick.sinceMs);
-        st.modeHeld = false;
-        if (due)
+        if (!ModeHoldSame(st.modeHeld, st.modeHeldKey, st.modeHeldSinceMs, st.pick.has, st.pick.key, st.pick.sinceMs))
+            EndModeHold(st, c, nowMs, true);
+        else
         {
-            ++c.modeGuardRetry;
             Mode const want = PickWantsGrind(st.pick.kind == Kind::Grind, tier.tier) ? Mode::Grind : Mode::Quest;
-            if (want != sup.CurrentMode())
-                requestMode(want);
+            ModeAsk const ask = modeAsk(want, st.pick);
+            bool const capped = ModeHoldCapped(st.modeHeldAtMs, nowMs);
+            bool const differs = want != sup.CurrentMode();   // the mode already is what the pick wants: nothing left to hold
+            if (capped || !differs || !ModeHoldMask(modeGuard, ask))
+            {
+                ++c.modeGuardRetry;
+                EndModeHold(st, c, nowMs, false);
+                if (differs)
+                {
+                    ++c.modeGuardRetrySent;
+                    if (capped)
+                    {
+                        ++c.modeGuardHoldCapped;
+                        requestMode(want);   // once, whatever holds; a denial is not held again
+                    }
+                    else
+                        sendMode(want, ask, st.pick);
+                }
+            }
         }
     }
     ++c.plans;

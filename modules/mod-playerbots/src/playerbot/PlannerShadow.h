@@ -218,9 +218,23 @@ struct PlanState
     std::uint32_t turninQuest = 0;     // turnin_unreached (B12): the applied turn-in's quest
     std::uint32_t turninAtMs = 0;
     std::uint32_t modeSinceMs = 0;     // section 2.6: the last mode change the snapshot saw (the dwell of Decide)
-    bool modeHeld = false;             // twow-repo#776 ModeGuard bit 1: a QUEST -> GRIND request held on an over-budget plan ...
-    std::uint32_t modeHeldKey = 0;     // ... for this pick (key and sinceMs); asked once more on the next plan within the budget
+    bool modeHeld = false;             // twow-repo#776 ModeGuard: a mode request held by a guard bit (or a bit-8 dwell denial) ...
+    std::uint32_t modeHeldKey = 0;     // ... for this pick (key and sinceMs); re-checked on each later plan of the same pick
     std::uint32_t modeHeldSinceMs = 0;
+    // twow-repo#776 ModeGuard pair 2 (DESIGN-MODEGUARD-PAIR2 v0.1, OB-10 dc9bcccc): the hold stays while the pick is the same and
+    // some active bit still holds (or a dwell denial under bit 8), at most kModeHoldMaxMs from modeHeldAtMs.
+    std::uint32_t modeHeldAtMs = 0;    // the hold began (mode_hold_ms_sum, the cap)
+    std::uint32_t lastRewardMs = 0;    // bit 2: the last plan on ev=quest_reward (0 = none)
+    std::uint32_t tierCRun = 0;        // bit 4: tier-C plans in a row (a tier-A or tier-B plan resets it)
+    std::uint32_t tierCFirstMs = 0;    // bit 4: the first plan of that run
+    std::uint32_t candsGoneMs = 0;     // quest_cands_back_lt60: the first plan of the last tier-C run (0 = none since tier A)
+    DwellExempt dwellExempt;           // bit 8: the quests whose turn-in used the dwell exemption (8 entries; gone at logout)
+    // The guard-0 simulated mode (both arms, every ModeGuard value): QUEST at the bot's first plan, simSinceMs 0 = "long ago";
+    // its own dwell exemptions (the real ones fill only for a writing bot with bit 8).
+    bool simGrind = false;
+    std::uint32_t simSinceMs = 0;
+    DwellExempt simDwellExempt;
+    ModeHour modeHour;                 // [PlanModeHour] (Planner = 2): this bot's counts of the current hour
     std::uint32_t fbArbiterTicks = 0;  // fb_arbiter / fb_cohort ticks since the last flush, and their minute
     std::uint32_t fbCohortTicks = 0;
     std::uint32_t fbMinute = 0;
