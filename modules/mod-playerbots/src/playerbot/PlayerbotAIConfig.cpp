@@ -1177,12 +1177,13 @@ bool PlayerbotAIConfig::Initialize()
     plannerMinBindSec = plannerSec("AiPlayerbot.Planner.MinBindSec", 120, 1, 3600);
     plannerMaxIdleSec = plannerSec("AiPlayerbot.Planner.MaxIdleSec", 300, 0, 3600);
     plannerMinDwellSec = plannerSec("AiPlayerbot.Planner.MinDwellSec", 120, 0, 3600);
-    // twow-repo#776: the mode guard bits (PlannerShadowPolicy.h ValidModeGuard); a bit not built yet makes it 0 (fail closed).
+    // twow-repo#776: the mode guard bits (PlannerShadowPolicy.h ValidModeGuard); an unknown bit, or bit 8 without bit 4, makes it 0
+    // (fail closed).
     plannerModeGuard = uint32(config.GetIntDefault("AiPlayerbot.Planner.ModeGuard", 0));
     if (!ai::planner::ValidModeGuard(plannerModeGuard))
     {
-        sLog.outError("[Planner] config key=Planner.ModeGuard value=%u result=0 (bits: 1 an over-budget plan asks for no QUEST -> GRIND)",
-            plannerModeGuard);
+        sLog.outError("[Planner] config key=Planner.ModeGuard value=%u result=0 (bits 1 budget cut, 2 reward, 4 two tier-C plans, "
+            "8 dwell; 8 needs 4)", plannerModeGuard);
         plannerModeGuard = 0;
     }
     plannerMaxCandidates = uint32(config.GetIntDefault("AiPlayerbot.Planner.MaxCandidates", 32));
