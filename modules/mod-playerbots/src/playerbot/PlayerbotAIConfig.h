@@ -1024,10 +1024,10 @@ public:
     uint32 plannerMinBindSec = 120;
     uint32 plannerMaxIdleSec = 300;
     uint32 plannerMinDwellSec = 120;   // P-3a: the QUEST -> GRIND dwell of Decide(..., Requester::Planner) (writing bots)
-    // twow-repo#776 (AiPlayerbot.Planner.ModeGuard, default 0; MODESWITCH-CODEREAD 9401b61f, OB-10 02a595ac): the mode guard of
-    // writing bots, one bit per part (PlannerShadowPolicy.h). Bit 1: an over-budget plan asks for no QUEST -> GRIND. A value with a
-    // bit not built yet is 0 with one error line.
-    uint32 plannerModeGuard = 0;
+    // twow-repo#776 (AiPlayerbot.Planner.ModeGuard, default 15 = bits 1/2/4/8 since the P3-AB2 ADOPT; MODESWITCH-CODEREAD 9401b61f,
+    // OB-10 02a595ac): the mode guard of writing bots, one bit per part (PlannerShadowPolicy.h). Bit 1: an over-budget plan
+    // asks for no QUEST -> GRIND. A value with a bit not built yet is 0 (off) with one error line.
+    uint32 plannerModeGuard = 15;
     uint32 plannerMaxCandidates = 32;
     uint32 plannerBudgetMs = 2;
     uint32 plannerDeadWaitMaxSec = 600;

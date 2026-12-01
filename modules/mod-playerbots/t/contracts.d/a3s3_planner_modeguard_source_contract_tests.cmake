@@ -1,8 +1,9 @@
 cmake_policy(VERSION 3.16)
 # twow-repo#776 planner mode guard (MODESWITCH-CODEREAD 9401b61f, OB-10 02a595ac, OB-00 29.11.; pair 2 DESIGN-MODEGUARD-PAIR2 v0.1,
-# OB-10 dc9bcccc; AiPlayerbot.Planner.ModeGuard, default 0; Planner = 2 writing bots only). Pinned here:
-#   (a) the key: default 0 in PlayerbotAIConfig.h and the conf.dist, read once, an unknown bit or bit 8 without bit 4 is 0 with
-#       one error line (ValidModeGuard), echoed;
+# OB-10 dc9bcccc; AiPlayerbot.Planner.ModeGuard, default 15 since the P3-AB2 ADOPT, RESULT d9f7a311 / OB-10 5e7a2042;
+# Planner = 2 writing bots only). Pinned here:
+#   (a) the key: default 15 in PlayerbotAIConfig.cpp, PlayerbotAIConfig.h and the conf.dist, read once, an unknown bit or bit 8
+#       without bit 4 is 0 (off) with one error line (ValidModeGuard), echoed;
 #   (b) the policy: bits 1 / 2 / 4 / 8 known, 8 needs 4; ModeGuardHolds holds only QUEST -> GRIND of an over-budget plan; each
 #       pair-2 bit on its own reason in ModeHoldMask; the hold for the same pick (key and sinceMs) only; the 60 s settle and the
 #       600 s cap; the three [PlanMin] format literals the p3ab / c1dry kits grep in the pin source (OB-30 30.11.) byte-identical;
@@ -89,7 +90,7 @@ read_file("${PB_MODULE_DIR}/t/planner_shadow_policy_tests.cpp" planner_tests)
 
 # ---- (a) the key --------------------------------------------------------------------------------------------------------------
 function(check_key config_cpp config_h conf out)
-  set(k1 "    plannerModeGuard = uint32(config.GetIntDefault(\"AiPlayerbot.Planner.ModeGuard\", 0));\n    if (!ai::planner::ValidModeGuard(plannerModeGuard))\n    {")
+  set(k1 "    plannerModeGuard = uint32(config.GetIntDefault(\"AiPlayerbot.Planner.ModeGuard\", 15));\n    if (!ai::planner::ValidModeGuard(plannerModeGuard))\n    {")
   set(k2 "        plannerModeGuard = 0;\n    }")
   set(k3 "            {\"Planner.ModeGuard\", Value(plannerModeGuard)},")
   check_once("${config_cpp}" "PlayerbotAIConfig.cpp" r k1 k2 k3)
@@ -97,13 +98,13 @@ function(check_key config_cpp config_h conf out)
     set(${out} "${r}" PARENT_SCOPE)
     return()
   endif()
-  set(hd "    uint32 plannerModeGuard = 0;")
+  set(hd "    uint32 plannerModeGuard = 15;")
   check_once("${config_h}" "PlayerbotAIConfig.h" r hd)
   if(NOT "${r}" STREQUAL "")
     set(${out} "${r}" PARENT_SCOPE)
     return()
   endif()
-  set(cd "\nAiPlayerbot.Planner.ModeGuard = 0\n")
+  set(cd "\nAiPlayerbot.Planner.ModeGuard = 15\n")
   check_once("${conf}" "aiplayerbot.conf.dist.in" r cd)
   set(${out} "${r}" PARENT_SCOPE)
 endfunction()
@@ -186,13 +187,17 @@ function(expect_caught what reason)
     message(FATAL_ERROR "${TAG}: negative probe not caught: ${what}")
   endif()
 endfunction()
-string(REPLACE "\nAiPlayerbot.Planner.ModeGuard = 0\n" "\nAiPlayerbot.Planner.ModeGuard = 1\n" m "${conf}")
+string(REPLACE "\nAiPlayerbot.Planner.ModeGuard = 15\n" "\nAiPlayerbot.Planner.ModeGuard = 0\n" m "${conf}")
 check_key("${config_cpp}" "${config_h}" "${m}" r)
-expect_caught("the conf.dist default is not 0" "${r}")
+expect_caught("the conf.dist default is not 15" "${r}")
 math(EXPR probes "${probes} + 1")
-string(REPLACE "    uint32 plannerModeGuard = 0;" "    uint32 plannerModeGuard = 1;" m "${config_h}")
+string(REPLACE "\"AiPlayerbot.Planner.ModeGuard\", 15));" "\"AiPlayerbot.Planner.ModeGuard\", 0));" m "${config_cpp}")
+check_key("${m}" "${config_h}" "${conf}" r)
+expect_caught("the read default is not 15" "${r}")
+math(EXPR probes "${probes} + 1")
+string(REPLACE "    uint32 plannerModeGuard = 15;" "    uint32 plannerModeGuard = 0;" m "${config_h}")
 check_key("${config_cpp}" "${m}" "${conf}" r)
-expect_caught("the header default is not 0" "${r}")
+expect_caught("the header default is not 15" "${r}")
 math(EXPR probes "${probes} + 1")
 string(REPLACE "        plannerModeGuard = 0;\n    }" "    }" m "${config_cpp}")
 check_key("${m}" "${config_h}" "${conf}" r)
