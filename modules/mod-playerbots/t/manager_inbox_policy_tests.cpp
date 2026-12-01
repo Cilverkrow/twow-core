@@ -304,6 +304,15 @@ void TestEdgeAndWish()
     w.mapId = 70000;
     Event const wc = MakeWish(42, 8, w);
     Require(wc.reason == kWishOpenMask && wc.hpPct10 == 0xFFFF, "open objectives clamp to 7, a map id above 16 bits to 0xFFFF");
+    // twow-repo#627 H-NP0: canLead is bit 0x08 (free above the open mask); without it the byte is the old one.
+    Require(!WishOf(wc).canLead && (wc.reason & kWishCanLead) == 0, "key 0: no canLead bit, the old byte");
+    w.canLead = true;
+    w.dropOnly = true;
+    Event const wl = MakeWish(42, 8, w);
+    Require(wl.reason == (kWishOpenMask | kWishCanLead | kWishDropOnly) && (kWishOpenMask & kWishCanLead) == 0 &&
+        (kWishDropOnly & kWishCanLead) == 0, "canLead bit 0x08 next to the open count and the drop bit");
+    WishFacts const wlb = WishOf(wl);
+    Require(wlb.canLead && wlb.dropOnly && wlb.openObjectives == 7, "canLead round trip");
 }
 
 StatusSnapshot Snap(std::uint8_t flags, std::uint32_t receivedMs)

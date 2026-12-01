@@ -1802,9 +1802,10 @@ void TestLeftReasons()
     Require(std::string(EndReasonName(EndReason::BotLeftDone)) == "bot_left_done" &&
         std::string(EndReasonName(EndReason::BotLeftLost)) == "bot_left_lost" &&
         std::string(EndReasonName(EndReason::BotLeftOff)) == "bot_left_off", "the three bot_left reason names");
-    // T33-1 appends gather_timeout after them; the values above stay.
+    // T33-1 appends gather_timeout after them, twow-repo#627 H-NP0 no_lead after that; the values above stay.
     Require(std::size_t(EndReason::BotLeftOff) + 1 == std::size_t(EndReason::GatherTimeout) &&
-        std::size_t(EndReason::GatherTimeout) + 1 == kEndReasons && kEndReasons <= 128, "appended right before Count, fits b9-15");
+        std::size_t(EndReason::GatherTimeout) + 1 == std::size_t(EndReason::NoLead) &&
+        std::size_t(EndReason::NoLead) + 1 == kEndReasons && kEndReasons <= 128, "appended right before Count, fits b9-15");
     DirectiveBits d;
     d.verb = Verb::Exit;
     d.reason = EndReason::BotLeftOff;
@@ -1812,7 +1813,8 @@ void TestLeftReasons()
     Require(std::string(AckReasonName(21)) == "legacy_group_role" && std::string(AckReasonName(22)) == "arbiter_off" &&
         std::string(AckReasonName(23)) == "lane_busy" && std::string(AckReasonName(24)) == "goal_not_in_log" &&
         std::string(AckReasonName(25)) == "focus_conflict" && std::string(AckReasonName(26)) == "goal_done" &&
-        std::string(AckReasonName(27)) == "goal_lost" && std::string(AckReasonName(28)) == "unknown", "ack reasons 21-27 (T02-GROUP)");
+        std::string(AckReasonName(27)) == "goal_lost" && std::string(AckReasonName(28)) == "no_lead" &&
+        std::string(AckReasonName(29)) == "unknown", "ack reasons 21-27 (T02-GROUP), 28 no_lead (H-NP0)");
     Require(std::string(AckStateName(mi::kAckLeft)) == "left" && mi::kAckLeft == 4 && std::string(AckStateName(5)) == "unknown",
         "ack state 4 = left");
     Require(FromLeftReason(kAckReasonGoalDone) == EndReason::BotLeftDone && FromLeftReason(kAckReasonGoalLost) == EndReason::BotLeftLost &&
@@ -1825,6 +1827,113 @@ void TestLeftReasons()
         IsNaturalEnd(EndReason::GroupDone) && !IsNaturalEnd(EndReason::NoProgress), "the natural ends (G5)");
     Require(IsManagerReason(EndReason::BotLeftLost) && IsManagerReason(EndReason::BotLeftOff) && !IsManagerReason(EndReason::BotLeftDone),
         "bot_left_lost / bot_left_off are the manager's own, bot_left_done is not");
+    // twow-repo#627 H-NP0: left reason 28 = no_lead, the manager's own end (retry cooldown), no natural end, no S7 attempt.
+    Require(FromLeftReason(kAckReasonNoLead) == EndReason::NoLead && kAckReasonNoLead == 28 &&
+        std::string(EndReasonName(EndReason::NoLead)) == "no_lead", "left reason 28 no_lead");
+    Require(IsManagerReason(EndReason::NoLead) && !IsNaturalEnd(EndReason::NoLead) && !CountsAsQuestAttempt(EndReason::NoLead),
+        "no_lead: the manager's own, not natural, no S7 attempt");
+}
+
+// twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck): the engine forms a QUEST group only around a wish that can lead, the
+// leader is the highest level of those; key off: the old leader (most open objectives, then the lower guid), canLead ignored.
+void TestLeadCheckForm()
+{
+    Rules r;
+    r.mode = 1;
+    r.types = kTypeQuest;
+    r.statusSeconds = 10;
+    r.intervalMs = 1000;
+    auto two = [](World& w, bool lead1, bool lead2) {
+        SetStatus(w, 1, 1000, 0.0f, 0.0f, 300, -1);
+        SetStatus(w, 2, 1000, 100.0f, 0.0f, 300, -1);
+        w.status[2].level = 12;
+        SetEdge(w, 1, 1000);
+        SetEdge(w, 2, 1000);
+        SetWish(w, 1, 1000, 300, 0.0f, 0.0f);
+        SetWish(w, 2, 1000, 300, 100.0f, 0.0f);
+        w.wishes[1].wish.canLead = lead1;
+        w.wishes[2].wish.canLead = lead2;
+    };
+    auto rejects = [](FakeIo const& io) {
+        std::size_t n = 0;
+        for (std::string const& l : io.lines)
+            n += l.find("[GroupMgr] event=form_reject reason=no_dest quest=300 map=1 cands=2 maxlvl=12") != std::string::npos ? 1 : 0;
+        return n;
+    };
+    // (a) key off: canLead is ignored, the old leader (equal open objectives: the lower guid).
+    {
+        Engine e;
+        World w;
+        FakeIo io;
+        two(w, false, false);
+        Run(e, w, r, io, 1000);
+        Require(io.joins.size() == 1 && io.joins[0].inviter == 1 && rejects(io) == 0, "LeadCheck off: the old leader, no reject");
+    }
+    Rules rl = r;
+    rl.leadCheck = true;
+    // (b) key on, nobody can lead: no group, one form_reject line (10-minute limit).
+    {
+        Engine e;
+        World w;
+        FakeIo io;
+        two(w, false, false);
+        std::uint32_t t = 1000;
+        Run(e, w, rl, io, t);
+        for (int i = 0; i < 5; ++i)
+        {
+            t += 1000;
+            Refresh(w, t);
+            Run(e, w, rl, io, t);
+        }
+        Require(io.joins.empty(), "LeadCheck: nobody can lead, no group");
+        Require(rejects(io) == 1, "LeadCheck: one form_reject line per bucket and 10 minutes");
+    }
+    // (c) both can lead: the higher level leads.
+    {
+        Engine e;
+        World w;
+        FakeIo io;
+        two(w, true, true);
+        Run(e, w, rl, io, 1000);
+        Require(io.joins.size() == 1 && io.joins[0].inviter == 2 && io.joins[0].invitee == 1, "LeadCheck: the highest level leads");
+    }
+    // (d) only the lower level can lead: it leads, the other joins as a member.
+    {
+        Engine e;
+        World w;
+        FakeIo io;
+        two(w, true, false);
+        Run(e, w, rl, io, 1000);
+        Require(io.joins.size() == 1 && io.joins[0].inviter == 1 && io.joins[0].invitee == 2 && rejects(io) == 0,
+            "LeadCheck: a member need not lead");
+    }
+}
+
+// twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck): the minute2 line is unchanged without the key (no leave_no_lead in the
+// leave loop) and AppendLeadCheck puts every H-NP0 field at its end.
+void TestLeadCheckMinute2()
+{
+    MinuteCounts m;
+    m.leave[std::size_t(EndReason::GatherTimeout)] = 3;
+    m.leave[std::size_t(EndReason::NoLead)] = 7;
+    m.formRejectNoDest = 4;
+    m.probes = 9;
+    m.probeUs = 1234;
+    m.probeCanLead = 5;
+    m.probeRej[std::size_t(ai::lead_probe::Reject::Level)] = 2;
+    m.probeRej[std::size_t(ai::lead_probe::Reject::NoDest)] = 1;
+    m.otherMapOpenMaxMs = 11;
+    char buf[4096];
+    int const n = FormatMinute2(buf, sizeof(buf), m);
+    std::string const base(buf);
+    Require(n > 0 && base.find("leave_no_lead") == std::string::npos && base.find(" leave_gather_timeout=3") != std::string::npos &&
+        EndsWith(buf, " follow_other_map_open_max_ms=11"), "key 0: minute2 without leave_no_lead, ends as before");
+    int const n2 = AppendLeadCheck(buf, sizeof(buf), n, m);
+    std::string const all(buf);
+    Require(n2 > n && all.compare(0, base.size(), base) == 0, "the key's fields only appended");
+    Require(all.substr(base.size()) == " leave_no_lead=7 form_reject_no_dest=4 probes=9 probe_us=1234 probe_can_lead=5"
+        " probe_rej_strategy=0 probe_rej_goal=0 probe_rej_elite=0 probe_rej_level=2 probe_rej_fight_equal=0 probe_rej_raid=0"
+        " probe_rej_mob=0 probe_rej_quest_type=0 probe_rej_no_dest=1", "the H-NP0 tail");
 }
 
 // The state word: b0-7 the state, b16-31 the serial; an old-style ack (state 2, upper bits 0) reads and matches as before.
@@ -2892,6 +3001,8 @@ int main()
     TestFinalFlush();
     TestManagedSerialView();
     TestLeftReasons();
+    TestLeadCheckForm();
+    TestLeadCheckMinute2();
     TestAckWord();
     TestSelfLeft();
     TestEliteFormFloor();
