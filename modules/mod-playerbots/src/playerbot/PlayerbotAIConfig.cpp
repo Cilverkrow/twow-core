@@ -1187,7 +1187,7 @@ bool PlayerbotAIConfig::Initialize()
     plannerMinDwellSec = plannerSec("AiPlayerbot.Planner.MinDwellSec", 120, 0, 3600);
     // twow-repo#776: the mode guard bits (PlannerShadowPolicy.h ValidModeGuard); an unknown bit, or bit 8 without bit 4, makes it 0
     // (fail closed).
-    plannerModeGuard = uint32(config.GetIntDefault("AiPlayerbot.Planner.ModeGuard", 0));
+    plannerModeGuard = uint32(config.GetIntDefault("AiPlayerbot.Planner.ModeGuard", 15));
     if (!ai::planner::ValidModeGuard(plannerModeGuard))
     {
         sLog.outError("[Planner] config key=Planner.ModeGuard value=%u result=0 (bits 1 budget cut, 2 reward, 4 two tier-C plans, "
