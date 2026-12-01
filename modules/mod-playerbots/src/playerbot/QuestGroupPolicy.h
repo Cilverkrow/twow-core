@@ -104,6 +104,7 @@ struct Candidate
     std::uint32_t openObjectives = 0;
     float x = 0.0f;
     float y = 0.0f;
+    bool canLead = false;             // twow-repo#627 H-NP0: the bot's lead probe found a possible destination (wish bit)
 };
 
 struct FormLimits
@@ -111,6 +112,9 @@ struct FormLimits
     std::uint32_t maxSize = 5;        // QuestGroups.MaxSize (clamped 2..5)
     std::uint32_t levelWindow = 3;    // max - min inside the group
     float recruitRadius = 800.0f;     // yards from the leader, same map
+    // twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck, default 0): a group starts only from a candidate that can lead, the
+    // highest level of those first (ties: lower guid); members need not. false: the old order and starts.
+    bool leadCheck = false;
 };
 
 inline float Dist2(Candidate const& a, Candidate const& b)
@@ -132,11 +136,23 @@ inline std::vector<std::vector<Candidate>> Form(std::vector<Candidate> pool, For
     {
         return a.openObjectives != b.openObjectives ? a.openObjectives > b.openObjectives : a.guid < b.guid;
     });
+    // twow-repo#627 H-NP0 (OB-10 ac50b9df (ii)): with the lead check the leader order is: can lead first, then the highest
+    // level, then the lower guid (a total order, so the sort above leaves no trace). Without it the order above, unchanged.
+    if (lim.leadCheck)
+        std::sort(pool.begin(), pool.end(), [](Candidate const& a, Candidate const& b)
+        {
+            if (a.canLead != b.canLead)
+                return a.canLead;
+            return a.level != b.level ? a.level > b.level : a.guid < b.guid;
+        });
     std::vector<bool> used(pool.size(), false);
     for (std::size_t s = 0; s < pool.size(); ++s)
     {
         if (used[s])
             continue;
+        // H-NP0: no group starts from a candidate that cannot lead (sorted last, so none after it can either).
+        if (lim.leadCheck && !pool[s].canLead)
+            break;
         Candidate const& leader = pool[s];
         std::vector<std::size_t> near;
         for (std::size_t i = 0; i < pool.size(); ++i)

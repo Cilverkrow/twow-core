@@ -77,6 +77,30 @@ int main()
     groups = Form({ C(40, 20, 1, 0), C(41, 20, 1, 1), C(42, 20, 1, 2), C(43, 20, 1, 3), C(44, 20, 1, 4), C(45, 20, 1, 5), C(46, 20, 1, 6) }, lim);
     Require(groups.size() == 2 && groups[0].size() == 5 && groups[1].size() == 2, "max size clamped to 5; the other two form their own group");
 
+    // twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck): canLead is ignored without the key; with it a group starts only from a
+    // candidate that can lead, the highest level of those first (ties: lower guid); members need not lead.
+    {
+        FormLimits ll;
+        ll.maxSize = 3; ll.levelWindow = 3; ll.recruitRadius = 100.0f;
+        std::vector<Candidate> lp{ C(50, 20, 3, 0), C(51, 22, 1, 10), C(52, 21, 1, 20) };
+        lp[1].canLead = true;
+        lp[2].canLead = true;
+        auto const off = Form(lp, ll);
+        Require(off.size() == 1 && off[0][0].guid == 50, "LeadCheck off: leader = most open objectives, canLead ignored");
+        ll.leadCheck = true;
+        auto const on = Form(lp, ll);
+        Require(on.size() == 1 && on[0][0].guid == 51 && on[0].size() == 3, "LeadCheck on: the highest level that can lead leads, 50 joins");
+        std::vector<Candidate> tie{ C(60, 22, 1, 0), C(61, 22, 1, 10) };
+        tie[0].canLead = true;
+        tie[1].canLead = true;
+        Require(Form(tie, ll)[0][0].guid == 60, "LeadCheck on: equal level, the lower guid leads");
+        std::vector<Candidate> none{ C(70, 22, 3, 0), C(71, 21, 1, 10) };
+        Require(Form(none, ll).empty(), "LeadCheck on: nobody can lead, no group");
+        std::vector<Candidate> far{ C(80, 22, 1, 0), C(81, 21, 1, 500), C(82, 21, 1, 510) };
+        far[0].canLead = true;
+        Require(Form(far, ll).empty(), "LeadCheck on: no group starts from 81/82 (cannot lead), 80 has nobody in reach");
+    }
+
     // Life cycle.
     Timers t;
     GroupFacts g;
