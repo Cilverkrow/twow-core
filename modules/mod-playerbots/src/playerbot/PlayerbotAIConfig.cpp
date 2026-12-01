@@ -1660,6 +1660,7 @@ bool PlayerbotAIConfig::Initialize()
     pathTransportBoardFix = config.GetBoolDefault("AiPlayerbot.Path.TransportBoardFix", true);
     pathTransportSameMapGuard = config.GetBoolDefault("AiPlayerbot.Path.TransportSameMapGuard", true);   // twow-repo#575 H4
     pathTransportTeleportTrace = config.GetBoolDefault("AiPlayerbot.Path.TransportTeleportTrace", false);   // twow-repo#790
+    pathTransportAckReplace = config.GetBoolDefault("AiPlayerbot.Path.TransportAckReplace", false);   // twow-repo#790 step 4
     if (pathTransportBoardFix && transportTeleportType == 0)   // twow-repo#342 (S3b-1)
         sLog.outError("AiPlayerbot.Path.TransportBoardFix is built for TransportTeleportType 1 / 2; walking onto transports (0) is not supported");
     pathTaxiCancelForm = config.GetBoolDefault("AiPlayerbot.Path.TaxiCancelForm", false);
@@ -2660,6 +2661,7 @@ bool PlayerbotAIConfig::Initialize()
             {"Path.PosStuck", Value(pathPosStuck)},
             {"Path.PosStuck.Minutes", Value(pathPosStuckMinutes)},
             {"Path.TaxiCancelForm", Value(pathTaxiCancelForm)},
+            {"Path.TransportAckReplace", Value(pathTransportAckReplace)},
             {"Path.TransportBoardFix", Value(pathTransportBoardFix)},
             {"Path.TransportDeckProbe", Value(pathTransportDeckProbe)},
             {"Path.TransportEdgeTrace", Value(pathTransportEdgeTrace)},
