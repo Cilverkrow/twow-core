@@ -950,6 +950,8 @@ public:
     uint32 botGroupsAdhocScanIntervalSeconds = 10;
     float botGroupsAdhocRadius = 50.0f;
     uint32 botGroupsAdhocPairCooldownSeconds = 600;
+    // twow-repo#776 P3-AB2 (OB-00 01.12.2026): 0 = no filter, 2 = ad-hoc invites only within one GUID parity (AdhocGroupPolicy.h).
+    uint32 botGroupsAdhocSameCohort = 0;
     // twow-repo#628: ad-hoc groups form and leave in the world-thread manager (AdhocGroupWorld.h).
     bool botGroupsAdhocWorldThread = false;
     // twow-repo#628: the manager pass spread over this many updates (0/1 = the whole pass in one update).
