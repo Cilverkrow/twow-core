@@ -48,6 +48,22 @@ inline Invite Decide(std::uint32_t aGuid, bool aGrouped, bool aLeadsAdhoc,
     return aGuid < bGuid ? Invite::AInvitesB : Invite::BInvitesA;
 }
 
+// twow-repo#776 P3-AB2 (OB-00 01.12.2026; AiPlayerbot.BotGroups.AdHoc.SameCohort, default 0): with 2, an ad-hoc invite goes only
+// between two bots of the same GUID parity (the cohort rule of Planner.WriteCohort 2: odd = B, even = A), so an A/B run has no
+// ad-hoc group that holds bots of both arms. A group only grows by invites of its leader or into it, so every ad-hoc group stays
+// within one parity. 0 = no filter (live, the behaviour before). Any other value is 0 with one error line at load (fail closed).
+constexpr std::uint32_t kSameCohortParity = 2u;
+
+inline bool ValidSameCohort(std::uint32_t value)
+{
+    return value == 0u || value == kSameCohortParity;
+}
+
+inline bool CohortPairOk(std::uint32_t sameCohort, std::uint32_t aGuid, std::uint32_t bGuid)
+{
+    return sameCohort != kSameCohortParity || (aGuid % 2u) == (bGuid % 2u);
+}
+
 inline bool LevelWindowOk(std::uint32_t minLevel, std::uint32_t maxLevel, std::uint32_t window)
 {
     return maxLevel >= minLevel && maxLevel - minLevel <= window;
