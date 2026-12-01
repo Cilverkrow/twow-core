@@ -1911,6 +1911,8 @@ void TestLeadCheckForm()
 
 // twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck): the minute2 line is unchanged without the key (no leave_no_lead in the
 // leave loop) and AppendLeadCheck puts every H-NP0 field at its end.
+bool EndsWith(std::string const& s, char const* suffix);
+
 void TestLeadCheckMinute2()
 {
     MinuteCounts m;
