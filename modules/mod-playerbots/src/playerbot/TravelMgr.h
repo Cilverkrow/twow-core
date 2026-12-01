@@ -159,8 +159,16 @@ namespace ai
 		// thread and written by it; null everywhere else (no count).
 		void SetGiverDrops(ai::quest_search::GiverDropCounts* counts) { giverDrops = counts; }
 		ai::quest_search::GiverDropCounts* GetGiverDrops() const { return giverDrops; }
+		// twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck, default 0): the lead probe's own info only. AsGroupGoal puts the two
+		// fields the bot's info has in GROUP on c (group goal c, no elite rule: PlayerbotAI::EliteRuleJudges is false in GROUP);
+		// SetLeadProbe gives QuestObjectiveTravelDestination::IsPossible a slot for its refusal stage (LeadProbePolicy.h) and
+		// silences its global notes. Neither is called on any travel fetch, choice or trip (null slot: no change).
+		void AsGroupGoal(std::uint32_t questId) { groupGoalQuest = questId; eliteRule = false; }
+		void SetLeadProbe(std::uint8_t* slot) { leadProbe = slot; }
+		std::uint8_t* GetLeadProbe() const { return leadProbe; }
 
 	private:
+		std::uint8_t* leadProbe = nullptr;   // twow-repo#627 H-NP0: the lead probe's refusal stage (null = no probe)
 		WorldPosition position;
 		Team team = TEAM_NONE;
 		uint32 level = 0;

@@ -154,13 +154,14 @@ require_text("${travel_h}" "		bool eliteRule = false;" "snapshot bit default fal
 # 5) E1, the travel gate: before the old tests, focus bypass, outside instances only, Pursue AND readiness, counted.
 require_text("${travel_mgr}" "        (!forceThisQuest && info.HasEliteRule() && IsOverWorld(info.GetPosition())) ? PlayerbotAI::EliteQuestScope(GetQuestId()) : nullptr;" "scope only for a judged bot, no focus quest, outside instances")
 require_text("${travel_mgr}" "        bool const ready = info.GetEliteMembers() > 1 ? info.GetBoolValue(\"can fight elite\") : info.GetBoolValue(\"can fight equal\");\n        if (!ready || !ai::elite_quest::Pursue(" "E1: Pursue AND the old readiness (A1)")
-require_text("${travel_mgr}" "            PlayerbotAI::NoteEliteQuest(uint8(ai::elite_quest::Event::TravelDeferred), info.GetEliteGuid());\n            return false;" "deferred destination counted and refused")
+# twow-repo#627 H-NP0: a lead probe (its own info, a probe slot) is no travel decision and is not counted; every travel is.
+require_text("${travel_mgr}" "            if (!probe)\n                PlayerbotAI::NoteEliteQuest(uint8(ai::elite_quest::Event::TravelDeferred), info.GetEliteGuid());\n            return false;" "deferred destination counted and refused")
 require_order("${travel_mgr}" "PlayerbotAI::EliteQuestScope(GetQuestId())" "        if (info.HasQuestBook())\n        {\n            if (ai::questbook::Excluded(GetQuestId()))" "E1 before the old objective tests")
 # The old rank veto stays for every target the scope does not cover (rank 4 with the key on; everything with the key off).
 require_text("${travel_mgr}" "            if (cInfo->Rank > CREATURE_ELITE_NORMAL && !(eliteScope && ai::elite_quest::EliteRank(cInfo->Rank)))" "rank 4 keeps the old veto")
 require_text("${travel_mgr}" "        if (!skipKillableCheck && !eliteScope && GetQuestTemplate()->GetType() == QUEST_TYPE_ELITE && !info.GetBoolValue(\"can fight elite\"))" "type 1 veto only outside the scope")
 require_text("${travel_mgr}" "            if (cInfo && (int)cInfo->MaxLevel - (int)info.GetLevel() > 4)\n                return false;" "MaxLevel - level > 4 rule unchanged (OB-10)")
-require_text("${travel_mgr}" "    if (eliteScope)\n        PlayerbotAI::NoteEliteQuest(uint8(ai::elite_quest::Event::Pursued), info.GetEliteGuid());\n    return true;" "pursued counted")
+require_text("${travel_mgr}" "    if (eliteScope && !probe)\n        PlayerbotAI::NoteEliteQuest(uint8(ai::elite_quest::Event::Pursued), info.GetEliteGuid());\n    return true;" "pursued counted (not for a lead probe)")
 
 # 6) E2: its own value; subtracted only at the grind target choice and the QuestFirstOrder grind destination test.
 require_text("${value_context}" "            creators[\"deferred elite entries\"] = [](PlayerbotAI* ai) { return new DeferredEliteEntriesValue(ai); };" "value registered")

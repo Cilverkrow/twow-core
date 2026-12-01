@@ -1163,6 +1163,10 @@ public:
     // twow-repo#627 GRP2030 wish skip (OB-00 28.11. R1; default 0): 1 = the wish skips a quest the manager blocks for the bot
     // (retry cooldown, attempts used up, its own end reasons); an exhausted quest stays blocked for DeadQuestHours.
     uint32 questGroupsManagerWishSkipBlocked = 0;
+    // twow-repo#627 H-NP0 lead check (OB-10 37a3bd1e; default 0): 1 = a bot of the manager's cohort probes its wish with its own
+    // travel filter (the objective destinations' IsPossible in the group state of c) and the manager forms a QUEST group only
+    // around a member that can lead it (the highest level of those); a leader without a goal target after 600 s leaves (no_lead).
+    uint32 questGroupsManagerLeadCheck = 0;
     // WS30-ELITE-QUEST-01 (OB-20 rule f6ab4497, EliteQuestPolicy.h): AiPlayerbot.QuestElite.Defer - elite quests only with a group of
     // >= MinGroup in the zone at >= the effective quest level (1a) or a bot >= that level + SoloLevelsAbove (1b), else deferred
     // (kept, not abandoned); 0 off, 1 all, 2 cohort B (odd low guid), 3 cohort A (even low guid)

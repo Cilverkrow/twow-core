@@ -8,12 +8,14 @@
 #include "SupervisorPolicy.h"
 #include "GroupOpPolicy.h"
 #include "GroupDeadQuestPolicy.h"   // twow-repo#627 GRP2030 lever 2 (pure)
+#include "LeadProbePolicy.h"        // twow-repo#627 H-NP0 (pure): the lead probe counts and reject names
 
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <iterator>
 #include <mutex>
 #include <unordered_map>
@@ -96,6 +98,10 @@ enum class EndReason : std::uint8_t
     // T33-1 (design T33 2.3, K1-4): a member that joined after its group gathered did not arrive within its own deadline. The
     // manager's own (retry cooldown only). Appended: the values above stay.
     GatherTimeout,
+    // twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck, default 0): the leader had no target of the group quest for 600 s in
+    // GROUP (left reason 28 no_lead). The manager's own (retry cooldown only; OB-10 37a3bd1e (b): no dead-quest count). Appended:
+    // the values above stay; minute2 shows it only with the key on, at the end of the line.
+    NoLead,
     Count,
 };
 constexpr std::size_t kEndReasons = std::size_t(EndReason::Count);
@@ -139,6 +145,7 @@ inline char const* EndReasonName(EndReason r)
         case EndReason::BotLeftLost: return "bot_left_lost";
         case EndReason::BotLeftOff: return "bot_left_off";
         case EndReason::GatherTimeout: return "gather_timeout";
+        case EndReason::NoLead: return "no_lead";
         case EndReason::Count: break;
     }
     return "unknown";
@@ -316,6 +323,9 @@ constexpr std::uint8_t kAckReasonGoalNotInLog = 24;
 constexpr std::uint8_t kAckReasonFocusConflict = 25;
 constexpr std::uint8_t kAckReasonGoalDone = 26;
 constexpr std::uint8_t kAckReasonGoalLost = 27;
+// twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck, default 0): a left ack (state 4) of a leader without a goal target for
+// 600 s in GROUP.
+constexpr std::uint8_t kAckReasonNoLead = 28;
 
 inline char const* AckReasonName(std::uint8_t reason)
 {
@@ -337,6 +347,7 @@ inline char const* AckReasonName(std::uint8_t reason)
         case kAckReasonFocusConflict: return "focus_conflict";
         case kAckReasonGoalDone: return "goal_done";
         case kAckReasonGoalLost: return "goal_lost";
+        case kAckReasonNoLead: return "no_lead";
         default: break;
     }
     return "unknown";
@@ -359,6 +370,9 @@ inline char const* AckStateName(std::uint8_t state)
 // expected) bot_left_off.
 inline EndReason FromLeftReason(std::uint8_t reason)
 {
+    // twow-repo#627 H-NP0: 28 no_lead (sent only with QuestGroups.Manager.LeadCheck 1).
+    if (reason == kAckReasonNoLead)
+        return EndReason::NoLead;
     return reason == kAckReasonGoalDone ? EndReason::BotLeftDone :
         reason == kAckReasonGoalLost ? EndReason::BotLeftLost : EndReason::BotLeftOff;
 }
@@ -400,6 +414,9 @@ struct Rules
     // twow-repo#627 GRP2030 wish skip (OB-00 28.11. R1; QuestGroups.Manager.WishSkipBlocked, default 0 = off): the view lists
     // the (bot, quest) pairs QuestBlocked blocks, the queue keeps them while skipped (quest_groups::BlockHold).
     bool wishSkipBlocked = false;
+    // twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck, default 0 = off): QUEST groups start only from a candidate whose wish
+    // can lead (leader = the highest level of those), a bucket without one is a form_reject; minute2 appends the H-NP0 fields.
+    bool leadCheck = false;
     quest_groups::Timers timers;
     // WS30-ELITE-QUEST-01 E4 (AiPlayerbot.QuestElite.Defer, default 0; GroupManager.cpp fills both only with the key on):
     // eliteFormOk(questId, leaderLow, size, minLevel) = the form floor (PlayerbotAI::EliteMayForm); nullptr = no floor.
@@ -473,6 +490,8 @@ struct PassInput
     std::uint64_t mgrMs = 0;
     PlaceTable const* places = nullptr;
     GatherRules gatherRules;
+    // twow-repo#627 H-NP0: the bots' lead probe counts since the last pass (ai::lead_probe::Harvest); added only with the key on.
+    ai::lead_probe::Counts leadProbe;
 };
 
 // ---- the registry (design 3.2) --------------------------------------------------------------------------------------------
@@ -1017,6 +1036,13 @@ struct MinuteCounts
     std::uint64_t otherMapMaxMs = 0;
     std::uint64_t otherMapOpen = 0;
     std::uint64_t otherMapOpenMaxMs = 0;
+    // twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck): increments, filled and printed only with the key on - the buckets
+    // without a candidate that can lead (form_reject_no_dest) and the bots' lead probes (count, us, can lead, refusal stage).
+    std::uint64_t formRejectNoDest = 0;
+    std::uint64_t probes = 0;
+    std::uint64_t probeUs = 0;
+    std::uint64_t probeCanLead = 0;
+    std::uint64_t probeRej[ai::lead_probe::kRejects] = {};
 };
 
 // "[GroupMgr] minute types= passes= cand_adhoc= ... owned=": fixed fields, increments except the stands (types, groups,
@@ -1045,10 +1071,13 @@ inline int FormatMinute(char* buf, std::size_t size, MinuteCounts const& m, Stan
 // follow_other_map_open_max_ms=": every reason, 0 included (increments), then the T30-1b counters osc and self_left
 // (increments), skip_unknown_30m (a level), the T30-1c left_stale (an increment) and the T30-1d counters (increments, then the
 // minute's max, and the open episodes and the oldest one's age, levels), each appended at the end.
+// twow-repo#627 H-NP0: the leave loop stops before NoLead (appended after GatherTimeout), so the line stays as it was with the
+// key 0; AppendLeadCheck prints leave_no_lead with the key on, at the end.
+constexpr std::size_t kEndReasonsMinute2 = std::size_t(EndReason::NoLead);
 inline int FormatMinute2(char* buf, std::size_t size, MinuteCounts const& m)
 {
     int n = std::snprintf(buf, size, "[GroupMgr] minute2");
-    for (std::size_t i = 1; i < kEndReasons && n > 0 && std::size_t(n) < size; ++i)
+    for (std::size_t i = 1; i < kEndReasonsMinute2 && n > 0 && std::size_t(n) < size; ++i)
         n += std::snprintf(buf + n, size - std::size_t(n), " leave_%s=%llu", EndReasonName(EndReason(i)), (unsigned long long)m.leave[i]);
     for (std::size_t i = kCountsMinuteLoop; i < kCountsMinute2Loop && n > 0 && std::size_t(n) < size; ++i)
         n += std::snprintf(buf + n, size - std::size_t(n), " %s=%llu", CntName(Cnt(i)), (unsigned long long)m.c[i]);
@@ -1060,6 +1089,21 @@ inline int FormatMinute2(char* buf, std::size_t size, MinuteCounts const& m)
         n += std::snprintf(buf + n, size - std::size_t(n), " follow_other_map_max_ms=%llu follow_other_map_open=%llu"
             " follow_other_map_open_max_ms=%llu", (unsigned long long)m.otherMapMaxMs, (unsigned long long)m.otherMapOpen,
             (unsigned long long)m.otherMapOpenMaxMs);
+    return n;
+}
+
+// twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck = 1 only): appended to the minute2 line after FormatMinute2 (n = its
+// length) - leave_no_lead= form_reject_no_dest= probes= probe_us= probe_can_lead= probe_rej_<reason>= (increments, every
+// reason 0 included, in LeadProbePolicy.h order). The key 0 never calls it: the line as before.
+inline int AppendLeadCheck(char* buf, std::size_t size, int n, MinuteCounts const& m)
+{
+    if (n > 0 && std::size_t(n) < size)
+        n += std::snprintf(buf + n, size - std::size_t(n), " leave_no_lead=%llu form_reject_no_dest=%llu probes=%llu probe_us=%llu"
+            " probe_can_lead=%llu", (unsigned long long)m.leave[std::size_t(EndReason::NoLead)], (unsigned long long)m.formRejectNoDest,
+            (unsigned long long)m.probes, (unsigned long long)m.probeUs, (unsigned long long)m.probeCanLead);
+    for (std::size_t i = 1; i < ai::lead_probe::kRejects && n > 0 && std::size_t(n) < size; ++i)
+        n += std::snprintf(buf + n, size - std::size_t(n), " probe_rej_%s=%llu", ai::lead_probe::RejectName(ai::lead_probe::Reject(i)),
+            (unsigned long long)m.probeRej[i]);
     return n;
 }
 
@@ -1114,6 +1158,18 @@ public:
         // WS30-ELITE-QUEST-01 E4 refusal lock (OB-10 Q2): only while the floor and the wish skip are both on.
         if (!r.eliteFormOk || !r.wishSkipBlocked)
             eliteLock_.clear();
+        // twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck): the bots' probe counts of this pass into the minute (key on only).
+        leadCheck_ = r.leadCheck;
+        if (leadCheck_)
+        {
+            minute_.probes += in.leadProbe.probes;
+            minute_.probeUs += in.leadProbe.probeUs;
+            minute_.probeCanLead += in.leadProbe.canLead;
+            for (std::size_t i = 0; i < ai::lead_probe::kRejects; ++i)
+                minute_.probeRej[i] += in.leadProbe.rej[i];
+        }
+        else
+            leadRejectLineMin_.clear();
         // T33-1: the lever's inputs of this pass (the manager clock, the leg = RendezvousMinutes); after an off gap the open
         // meetings get a fresh deadline (2.5) - no deadline or end rule runs in a resumed pass anyway.
         gatherNow_ = in.gather;
@@ -1667,6 +1723,15 @@ private:
         std::snprintf(line, sizeof(line), "[GroupMgr] event=formed group=%u core=%u type=%s quest=%u objective=%d leader=%u members=%u"
             " levels=%u-%u map=%u cohort=%c", g.serial, g.coreGroupId, TypeName(g.type), g.questId, int(g.objective), g.leaderLow, acked,
             hi ? lo : 0u, hi, g.mapId, cohort::InB(g.leaderLow) ? 'B' : 'A');
+        // twow-repo#627 H-NP0 (OB-10 ac50b9df (ii)): with the key a QUEST line ends with the leader rule and the leader's level
+        // (its snapshot; 0 without one). Key 0: the line as before.
+        if (leadCheck_ && g.type == GroupType::Quest)
+        {
+            manager_inbox::StatusSnapshot const* const ls = FindStatus(in.status, g.leaderLow);
+            std::size_t const len = std::strlen(line);
+            if (len < sizeof(line))
+                std::snprintf(line + len, sizeof(line) - len, " leader_rule=level leader_lvl=%u", ls ? unsigned(ls->level) : 0u);
+        }
         Emit(io, line);
         if (g.meetLever)
             OpenMeeting(g, io);
@@ -2683,6 +2748,7 @@ private:
             qc.openObjectives = c.w->wish.openObjectives;
             qc.x = c.s->x;
             qc.y = c.s->y;
+            qc.canLead = c.w->wish.canLead;   // twow-repo#627 H-NP0: read by Form only with lim.leadCheck
             buckets[key].push_back(qc);
             if (c.w->wish.dropOnly)
                 dropOnly[key] = true;
@@ -2697,7 +2763,10 @@ private:
             lim.maxSize = drop ? r.questMaxSizeDrop : r.questMaxSize;
             lim.levelWindow = r.questLevelWindow;
             lim.recruitRadius = r.recruitRadius;
+            lim.leadCheck = r.leadCheck;   // twow-repo#627 H-NP0 (default false: the old order and starts)
             std::vector<std::vector<quest_groups::Candidate>> const formed = quest_groups::Form(bucket.second, lim);
+            if (r.leadCheck && formed.empty())
+                LeadReject(bucket.first, bucket.second, *byLow[bucket.second.front().guid], io);
             if (formed.empty())
                 continue;
             // WS30-ELITE-QUEST-01 E4 (QuestElite.Defer, default 0; nullptr with the key 0): the form floor. The first formation whose
@@ -2739,6 +2808,30 @@ private:
             return true;
         }
         return false;
+    }
+
+    // twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck = 1): a bucket of >= 2 candidates of which none can lead is a
+    // form_reject (counted every pass it happens); its line at most once per bucket and 10 minutes. A bucket where someone can
+    // lead but no group forms (radius, level window) is no reject.
+    void LeadReject(std::uint64_t bucketKey, std::vector<quest_groups::Candidate> const& cands, Cand const& any, Io& io)
+    {
+        std::uint32_t maxLevel = 0;
+        for (quest_groups::Candidate const& c : cands)
+        {
+            if (c.canLead)
+                return;
+            maxLevel = std::max(maxLevel, c.level);
+        }
+        ++minute_.formRejectNoDest;
+        std::uint32_t const minuteNo = nowSec_ / 60;
+        auto const last = leadRejectLineMin_.find(bucketKey);
+        if (last != leadRejectLineMin_.end() && minuteNo < last->second + 10)
+            return;
+        leadRejectLineMin_[bucketKey] = minuteNo;
+        char line[192];
+        std::snprintf(line, sizeof(line), "[GroupMgr] event=form_reject reason=no_dest quest=%u map=%u cands=%u maxlvl=%u",
+            any.w->wish.questId, unsigned(any.s->mapId), unsigned(cands.size()), maxLevel);
+        Emit(io, line);
     }
 
     // QuestElite.Defer E4: size and lowest level of one formation against the form floor (r.eliteFormOk set).
@@ -3174,7 +3267,9 @@ private:
             char buf[2048];
             FormatMinute(buf, sizeof(buf), minute_, stands_);
             io.Line(buf);
-            FormatMinute2(buf, sizeof(buf), minute_);
+            int const n2 = FormatMinute2(buf, sizeof(buf), minute_);
+            if (leadCheck_)   // twow-repo#627 H-NP0: the key's fields at the end of the line (key 0: the line as before)
+                AppendLeadCheck(buf, sizeof(buf), n2, minute_);
             io.Line(buf);
         }
         minute_ = MinuteCounts();
@@ -3215,6 +3310,10 @@ private:
     quest_groups::BlockHold hold_;
     std::vector<std::uint64_t> blockedScratch_;
     std::uint32_t deadEnds_ = 0;
+    // twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck): this pass's key, and per bucket the minute of its last form_reject
+    // line (at most one line per bucket and 10 minutes; every reject counted).
+    bool leadCheck_ = false;
+    std::unordered_map<std::uint64_t, std::uint32_t> leadRejectLineMin_;
     std::uint32_t deadHours_ = dead_quest::kHoursDefault;
     std::uint32_t retryCooldownSec_ = 30 * 60;
     std::vector<Cand> adhocCands_;

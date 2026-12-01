@@ -321,12 +321,16 @@ inline EdgeFacts EdgeOf(Event const& e)
 // with the most open objectives of an ungrouped, not busy bot.
 constexpr std::uint8_t kWishOpenMask = 0x07;
 constexpr std::uint8_t kWishDropOnly = 0x80;
+// twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck, default 0): the bot's lead probe found a possible objective destination of
+// the wish quest (its own travel filter in the group state of the quest). Set only with the key on: key 0 = the old byte.
+constexpr std::uint8_t kWishCanLead = 0x08;
 
 struct WishFacts
 {
     std::uint32_t questId = 0;
     std::uint32_t openObjectives = 0;   // the wish keeps 0..7
     bool dropOnly = false;
+    bool canLead = false;               // H-NP0: kWishCanLead
     std::uint8_t level = 0;
     std::uint32_t mapId = 0;            // the wish keeps 16 bits (0xFFFF above)
     float x = 0.0f;
@@ -341,7 +345,8 @@ inline Event MakeWish(std::uint32_t botLow, std::uint32_t seq, WishFacts const& 
     e.kind = Kind::GroupWish;
     e.mapOrDungeon = f.questId;
     e.seq = seq;
-    e.reason = std::uint8_t((f.openObjectives > kWishOpenMask ? kWishOpenMask : f.openObjectives) | (f.dropOnly ? kWishDropOnly : 0));
+    e.reason = std::uint8_t((f.openObjectives > kWishOpenMask ? kWishOpenMask : f.openObjectives) | (f.dropOnly ? kWishDropOnly : 0) |
+        (f.canLead ? kWishCanLead : 0));
     e.level = f.level;
     e.hpPct10 = std::uint16_t(f.mapId > 0xFFFFu ? 0xFFFFu : f.mapId);
     e.x = f.x;
@@ -356,6 +361,7 @@ inline WishFacts WishOf(Event const& e)
     f.questId = e.mapOrDungeon;
     f.openObjectives = e.reason & kWishOpenMask;
     f.dropOnly = (e.reason & kWishDropOnly) != 0;
+    f.canLead = (e.reason & kWishCanLead) != 0;
     f.level = e.level;
     f.mapId = e.hpPct10;
     f.x = e.x;

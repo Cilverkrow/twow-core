@@ -6,10 +6,13 @@
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/TravelMgr.h"
+#include "playerbot/LeadProbePolicy.h"   // twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck): the lead probe counts
 #include "playerbot/strategy/AiObjectContext.h"
 #include "Group/Group.h"
 
 #include <algorithm>
+#include <chrono>
+#include <vector>
 
 // A3 step 6 T30-0: every function here runs on the bot's own map thread inside PlayerbotAI::PostManagerStatus and reads only
 // that bot: its flags, its travel target, its quest log and its own group's header (id, leader guid, size, type). No member
@@ -49,6 +52,58 @@ std::uint32_t OpenObjectives(Quest const* q, QuestStatusData const* st, bool& dr
         }
     return open;
 }
+
+// twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck, default 0; OB-10 ac50b9df / 37a3bd1e): the lead probe of one quest in the
+// bot's log. The bot's own travel filter decides, no rule of its own: the objective destinations of the quest's open objectives
+// (keyed by the quest id, as FindQuestDest), each asked QuestObjectiveTravelDestination::IsPossible with the bot's info in the
+// group state of the quest (PlayerTravelInfo::AsGroupGoal). IsPossible leaves its refusal stage in the slot (the furthest one
+// over the destinations); no destination on a reachable map = no_dest. Counted per probe (count, us, can lead, stage).
+bool LeadProbe(Player* bot, Quest const* q, QuestStatusData const* st, std::uint32_t questId)
+{
+    auto const start = std::chrono::steady_clock::now();
+    std::uint32_t flags = 0;
+    if (q && st)
+        for (std::uint8_t i = 0; i < QUEST_OBJECTIVES_COUNT; ++i)
+            if (st->m_itemcount[i] < q->ReqItemCount[i] || st->m_creatureOrGOcount[i] < q->ReqCreatureOrGOCount[i])
+                flags |= std::uint32_t(TravelDestinationPurpose::QuestObjective1) << i;
+    ai::lead_probe::Reject reject = ai::lead_probe::Reject::NoDest;
+    if (flags)
+    {
+        PlayerTravelInfo info(bot);
+        info.AsGroupGoal(questId);
+        std::uint8_t stage = 0;
+        info.SetLeadProbe(&stage);
+        bool any = false;
+        for (TravelDestination* d : sTravelMgr.GetDestinations(info, flags, { int32(questId) }, false, 0.0f))
+        {
+            QuestTravelDestination const* qd = dynamic_cast<QuestTravelDestination const*>(d);
+            if (!qd || qd->GetQuestId() != questId)
+                continue;
+            any = true;
+            if (d->IsPossible(info))
+            {
+                reject = ai::lead_probe::Reject::None;
+                break;
+            }
+        }
+        if (any && reject != ai::lead_probe::Reject::None)
+            reject = ai::lead_probe::Reject(stage);
+    }
+    ai::lead_probe::Note(std::uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now() - start).count()), reject);
+    return reject == ai::lead_probe::Reject::None;
+}
+
+// H-NP0: one waiting quest of the wish scan (the fields BetterWish orders by, and what the probe and the wish need).
+struct LeadCand
+{
+    bool help = false;
+    std::uint32_t open = 0;
+    std::uint32_t questId = 0;
+    bool drop = false;
+    Quest const* q = nullptr;
+    QuestStatusData const* st = nullptr;
+};
 }
 
 manager_inbox::StatusFlags ReadFlags(Player* bot, PlayerbotAI* ai)
@@ -142,6 +197,9 @@ bool ReadWish(Player* bot, PlayerbotAI* ai, manager_inbox::WishFacts& out)
     bool const scopeAll = owned && sPlayerbotAIConfig.questGroupsManagerWishScope;
     bool const skipDead = owned && sPlayerbotAIConfig.questGroupsManagerDeadQuestEnds;
     bool const skipBlocked = owned && sPlayerbotAIConfig.questGroupsManagerWishSkipBlocked;
+    // twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck, default 0): its own key, the same cohort binding. Key 0: no list, no probe.
+    bool const leadCheck = sPlayerbotAIConfig.questGroupsManagerLeadCheck && group_mgr::OwnsBot(bot->GetGUIDLow());
+    std::vector<LeadCand> leadCands;
     quest_groups::WishPick best;
     bool bestDrop = false;
     for (std::uint16_t slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
@@ -173,6 +231,9 @@ bool ReadWish(Player* bot, PlayerbotAI* ai, manager_inbox::WishFacts& out)
             continue;
         // One wish per period: the waiting quest with the most open objectives (F3 (a)); ties keep the earlier log slot. GRP2030
         // WishScope 1: a group-help quest still wins; between normal quests the lowest id (QuestGroupPolicy.h BetterWish).
+        // H-NP0: with the key every waiting quest is kept in log order for the probes below.
+        if (leadCheck && quest_groups::Waits(f))
+            leadCands.push_back(LeadCand{ help, f.openObjectives, questId, drop, q, st });
         if (!quest_groups::Waits(f) || !quest_groups::BetterWish(best, help, f.openObjectives, questId))
             continue;
         best.any = true;
@@ -183,10 +244,44 @@ bool ReadWish(Player* bot, PlayerbotAI* ai, manager_inbox::WishFacts& out)
     }
     if (!best.any)
         return false;
+    // H-NP0 (OB-10 (d)): the waiting quests in the wish order (BetterWish over the log order, so the first is the old wish), at
+    // most kMaxProbesPerWish probes; the first that can lead becomes the wish, marked canLead. None can: the old wish, unmarked
+    // (the bot can still join a group as a member).
+    bool canLead = false;
+    if (leadCheck)
+    {
+        std::vector<bool> tried(leadCands.size(), false);
+        for (std::uint32_t probes = 0; probes < ai::lead_probe::kMaxProbesPerWish; ++probes)
+        {
+            quest_groups::WishPick next;
+            std::size_t at = leadCands.size();
+            for (std::size_t i = 0; i < leadCands.size(); ++i)
+            {
+                if (tried[i] || !quest_groups::BetterWish(next, leadCands[i].help, leadCands[i].open, leadCands[i].questId))
+                    continue;
+                next.any = true;
+                next.help = leadCands[i].help;
+                next.open = leadCands[i].open;
+                next.questId = leadCands[i].questId;
+                at = i;
+            }
+            if (at == leadCands.size())
+                break;
+            tried[at] = true;
+            if (LeadProbe(bot, leadCands[at].q, leadCands[at].st, leadCands[at].questId))
+            {
+                best = next;
+                bestDrop = leadCands[at].drop;
+                canLead = true;
+                break;
+            }
+        }
+    }
     out = manager_inbox::WishFacts();
     out.questId = best.questId;
     out.openObjectives = best.open;
     out.dropOnly = bestDrop;
+    out.canLead = canLead;
     out.level = std::uint8_t(std::min<std::uint32_t>(255, bot->GetLevel()));
     out.mapId = bot->GetMapId();
     out.x = bot->GetPositionX();

@@ -2122,6 +2122,19 @@ AiPlayerbot.QuestGroups.Manager.DeadQuestHours = 6
 # DeadQuestHours after the last failure and may then be tried again. Other values = 0 (one error line). The "[GroupMgr]
 # minute" line counts in wish_blocked= (its last field, key on or off) the fresh wishes whose quest the manager blocks.
 AiPlayerbot.QuestGroups.Manager.WishSkipBlocked = 0
+# twow-repo#627 H-NP0 lead check (OB-10 37a3bd1e; default 0 = no behaviour change). Only bots of the manager's cohort.
+# LeadCheck: 0 = off, as before (the leader of a manager QUEST group is the member with the most open objectives, whether or not
+# its own travel may go to the quest); 1 = a bot probes its wish quest with its own travel filter (IsPossible of the quest's
+# open objective destinations, in the group state: group goal = the quest, no elite rule); without a possible destination it
+# probes its next waiting quest (at most 3 probes per wish) and else wishes as before, marked "cannot lead". The manager forms
+# a QUEST group only around a member that can lead it: the leader is the highest level of those (ties: lower guid); no such
+# member in a bucket = no group ("[GroupMgr] event=form_reject reason=no_dest", at most once per bucket and 10 minutes,
+# every reject counted). A leader that has no target of the group quest after 600 s in GROUP (the clock stands while it is in
+# combat or on a prepare target such as repair or sell; a dead leader is in RESCUE, not GROUP) leaves the group: end reason
+# no_lead (retry cooldown only, no dead-quest count). The "[GroupMgr] minute2" line then appends leave_no_lead=
+# form_reject_no_dest= probes= probe_us= probe_can_lead= and probe_rej_<reason>= (increments); with 0 the line is as before.
+# Other values = 0 (one error line).
+AiPlayerbot.QuestGroups.Manager.LeadCheck = 0
 # WS30-ELITE-QUEST-01 (OB-20 rule 27.11.2026 f6ab4497; finding CLI-GRP 27.11.: 539 of 815 manager QUEST groups on quest 255
 # "Mercenaries", 0 turn-ins): a quest is "elite" when its Type is 1 or one of its kill objectives is a creature of rank 1, 2 or 3
 # (elite, rare elite, boss; rank 4 rare is not - its old "can fight elite" test stays); never dungeon (81) / raid (62), never

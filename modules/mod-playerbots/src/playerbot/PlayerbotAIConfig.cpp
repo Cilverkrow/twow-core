@@ -1383,6 +1383,13 @@ bool PlayerbotAIConfig::Initialize()
         sLog.outError("[GroupMgr] config key=QuestGroups.Manager.WishSkipBlocked value=%d result=0 (0 or 1)", int32(questGroupsManagerWishSkipBlocked));
         questGroupsManagerWishSkipBlocked = 0;
     }
+    // twow-repo#627 H-NP0 lead check (OB-10 37a3bd1e; default 0): LeadCheck 0/1 (other = 0 + error line).
+    questGroupsManagerLeadCheck = uint32(config.GetIntDefault("AiPlayerbot.QuestGroups.Manager.LeadCheck", 0));
+    if (questGroupsManagerLeadCheck > 1)
+    {
+        sLog.outError("[GroupMgr] config key=QuestGroups.Manager.LeadCheck value=%d result=0 (0 or 1)", int32(questGroupsManagerLeadCheck));
+        questGroupsManagerLeadCheck = 0;
+    }
     // WS30-ELITE-QUEST-01 (OB-20 rule f6ab4497): a cohort mode (EliteQuestPolicy.h); an unknown mode is off. MinGroup / SoloLevelsAbove
     // outside their range: one error line, the default (never the nearest bound - ultracode review 28.11.). A negative value wraps
     // to a large uint32 (invalid too) and prints as the raw %d.
@@ -2777,6 +2784,7 @@ bool PlayerbotAIConfig::Initialize()
             {"QuestGroups.Enable", Value(questGroupsEnable)},
             {"QuestGroups.Manager.DeadQuestEnds", Value(questGroupsManagerDeadQuestEnds)},
             {"QuestGroups.Manager.DeadQuestHours", Value(questGroupsManagerDeadQuestHours)},
+            {"QuestGroups.Manager.LeadCheck", Value(questGroupsManagerLeadCheck)},
             {"QuestGroups.Manager.WishScope", Value(questGroupsManagerWishScope)},
             {"QuestGroups.Manager.WishSkipBlocked", Value(questGroupsManagerWishSkipBlocked)},
             {"QuestGroups.OneHeavyStep", Value(questGroupsOneHeavyStep)},
