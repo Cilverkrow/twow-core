@@ -206,6 +206,10 @@ private:
     bool leaderSeen_ = false;         // the leader was near once in this hold (follow_self vs leader_far)
     bool followSelf_ = false;         // follow_self counted in this hold
     bool leadBegun_ = false;
+    // twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck): the leader's counted ms without a goal target in this hold, and the
+    // game ms of the last check (0 = none yet).
+    std::uint32_t noLeadMs_ = 0;
+    std::uint32_t noLeadLastMs_ = 0;
     // Clocks (game ms; 0 = due now).
     std::uint32_t orphanFalseSinceMs_ = 0;
     std::uint32_t orphanNextAskMs_ = 0;

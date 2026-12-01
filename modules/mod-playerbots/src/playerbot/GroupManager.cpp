@@ -136,6 +136,7 @@ void WorldThreadManager::RunDirectives(std::map<std::uint32_t, Player*> const& b
     rules.deadQuestEnds = sPlayerbotAIConfig.questGroupsManagerDeadQuestEnds;     // twow-repo#627 GRP2030 lever 2
     rules.deadQuestHours = sPlayerbotAIConfig.questGroupsManagerDeadQuestHours;
     rules.wishSkipBlocked = sPlayerbotAIConfig.questGroupsManagerWishSkipBlocked != 0;   // twow-repo#627 GRP2030 wish skip (OB-00 28.11. R1)
+    rules.leadCheck = sPlayerbotAIConfig.questGroupsManagerLeadCheck != 0;   // twow-repo#627 H-NP0 (OB-10 37a3bd1e)
     // WS30-ELITE-QUEST-01 E4 (QuestElite.Defer, default 0): the form floor and the cohort bit of the QUEST buckets, only with the key on.
     rules.eliteFormOk = sPlayerbotAIConfig.questEliteDefer ? &PlayerbotAI::EliteMayForm : nullptr;
     rules.eliteCohortSplit = ai::elite_quest::BucketCohortBit(sPlayerbotAIConfig.questEliteDefer, 1u) != 0;
@@ -159,6 +160,9 @@ void WorldThreadManager::RunDirectives(std::map<std::uint32_t, Player*> const& b
     in.mgrMs = mgrMs_;
     in.places = &places_;
     in.gatherRules = GatherRulesNow();
+    // twow-repo#627 H-NP0: the bots' lead probe counts since the last pass (key 0: none taken, nothing printed).
+    if (rules.leadCheck)
+        in.leadProbe = ai::lead_probe::Harvest();
     // A bot that left the bot map (logout, roster release) can take no op: forgotten (map keys only). Not after a resume (M16).
     if (!resumedPass_)
         engine_.ForgetGone([&bots](std::uint32_t low) { return bots.find(low) != bots.end(); });

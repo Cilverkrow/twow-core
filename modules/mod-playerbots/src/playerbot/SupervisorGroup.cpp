@@ -11,6 +11,8 @@
 #include "playerbot/TravelMgr.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/CohortPolicy.h"
+#include "playerbot/LeadProbePolicy.h"     // twow-repo#627 H-NP0: kNoLeadMs
+#include "playerbot/PlayerbotAIConfig.h"   // twow-repo#627 H-NP0: QuestGroups.Manager.LeadCheck
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/values/TravelValues.h"
 #include "Group/Group.h"
@@ -327,6 +329,28 @@ void Supervisor::GroupTick(std::uint32_t nowMs, std::uint32_t arbiter)
         leadBegun_ = true;
         GroupLine(bot, arbiter, "ev=lead_begin serial=%u quest=%u", unsigned(groupSerial_), groupQuest_);
     }
+    // twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck, default 0; OB-10 37a3bd1e): a QUEST leader without a goal target for
+    // kNoLeadMs in GROUP leaves (left reason 28 no_lead, the manager's own end: retry cooldown only). The clock runs only out of
+    // combat and off a prepare target (repair, sell: survival and upkeep first); a dead leader is in RESCUE, where this check
+    // does not run. Once per hold; the manager's no_progress timer stays the upper bound (no_lead only ends a group earlier).
+    if (sPlayerbotAIConfig.questGroupsManagerLeadCheck && isLeader && !leadBegun_ &&
+        groupType_ == std::uint8_t(group_mgr::GroupType::Quest))
+    {
+        if (noLeadLastMs_ && !bot->IsInCombat() && live != LiveClass::Prepare)
+            noLeadMs_ += nowMs - noLeadLastMs_;
+        noLeadLastMs_ = nowMs;
+        if (noLeadMs_ >= ai::lead_probe::kNoLeadMs)
+        {
+            std::uint16_t const serial = groupSerial_;
+            GroupLine(bot, arbiter, "ev=no_lead serial=%u quest=%u waited_s=%u", unsigned(serial), groupQuest_, unsigned(noLeadMs_ / 1000));
+            LeaveGroupMode("no_lead");
+            GroupToQuest(Requester::Self, "no_lead");
+            SendLeft(serial, group_mgr::kAckReasonNoLead, false);
+            selfExitSerial_ = serial;
+            selfExitSinceMs_ = nowMs;
+            return;
+        }
+    }
     // The gather point (flag 1, kind b/c) is applied again when its temporary target ran out, while done = 0. atPoint as in
     // ApplyMove: a kind-c leader waiting at the point (PointWait) gets no new write.
     if (!gatherDone_ && target && bot->GetMapId() == groupMap_ &&
@@ -470,6 +494,8 @@ void Supervisor::EnterGroup(Event const& e, bool arbiter2, bool handlerOn, std::
     leaderSeen_ = false;
     followSelf_ = false;
     leadBegun_ = false;
+    noLeadMs_ = 0;       // twow-repo#627 H-NP0: the no_lead clock starts with each Enter or move
+    noLeadLastMs_ = 0;
     ApplyGoalRule(LiveTarget(ai_));
     if (!ApplyMove())
     {
@@ -848,6 +874,8 @@ void Supervisor::ForgetGroup()
     gatherDone_ = false;
     leaderLow_ = 0;
     leadBegun_ = false;
+    noLeadMs_ = 0;       // twow-repo#627 H-NP0
+    noLeadLastMs_ = 0;
     adoptDue_ = false;
     nextSecondMs_ = 0;
     OrphanReset(orphanFalseSinceMs_, orphanNextAskMs_);

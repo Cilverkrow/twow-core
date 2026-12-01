@@ -11,6 +11,7 @@
 #include "playerbot/QuestGrindModePolicy.h"
 #include "playerbot/LowLevelWindowPolicy.h"   // OB-10 22.11.: Grind.LowLevelWindow
 #include "playerbot/EliteQuestPolicy.h"   // WS30-ELITE-QUEST-01: QuestElite.Defer travel rule
+#include "playerbot/LeadProbePolicy.h"    // twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck): the refusal stage of a lead probe
 #include "playerbot/QuestSearchPolicy.h"
 #include "playerbot/QuestFeasibilityPolicy.h"
 #include "playerbot/QuestBook.h"         // A3 step 2 K2/K3 (AiPlayerbot.QuestBook): the one level window and the QB5 list
@@ -516,11 +517,17 @@ std::string QuestRelationTravelDestination::GetTitle() const {
 
 bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) const
 {
+    // twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck, default 0): only a lead probe's info carries a slot (null on every
+    // travel fetch, choice and trip). Raise records the stage a check is at, so a refusal leaves its stage there; with a slot the
+    // global [QuestBookMin] / [QuestElite] notes below are skipped (a probe is no travel decision). Null: the checks as before.
+    std::uint8_t* const probe = info.GetLeadProbe();
+    ai::lead_probe::Raise(probe, ai::lead_probe::Reject::Strategy);
     if (!info.GetBoolValue2("has strategy", "rpg quest"))
         return false;
 
     // A3 step 3 T02-GROUP (AiPlayerbot.Supervisor.Arbiter = 2, BotGroups.Manager.Types > 0; default 0): in GROUP only the group
     // goal c (no count). The focus relaxation then does not apply.
+    ai::lead_probe::Raise(probe, ai::lead_probe::Reject::Goal);
     if (info.GetGroupGoalQuest() && GetQuestId() != info.GetGroupGoalQuest())
         return false;
     bool forceThisQuest = info.HasFocusQuest() && !info.GetGroupGoalQuest();
@@ -532,6 +539,7 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
     // quest of a bot the rule judges, outside instances, is pursued only under rule 1a / 1b AND the old readiness ("can fight
     // elite" in a group, "can fight equal" alone, OB-10 A1); else the destination is deferred (the quest stays in the log). A
     // focus quest keeps its bypass. eliteScope is null for every other bot, quest or place: the old tests below, unchanged.
+    ai::lead_probe::Raise(probe, ai::lead_probe::Reject::Elite);
     ai::elite_quest::ScopeEntry const* const eliteScope =
         (!forceThisQuest && info.HasEliteRule() && IsOverWorld(info.GetPosition())) ? PlayerbotAI::EliteQuestScope(GetQuestId()) : nullptr;
     if (eliteScope)
@@ -541,7 +549,8 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
         if (!ready || !ai::elite_quest::Pursue(info.GetEliteMembers(), info.GetEliteMinLevel(), info.GetLevel(), eliteLevel,
                 sPlayerbotAIConfig.questEliteMinGroup, sPlayerbotAIConfig.questEliteSoloLevelsAbove))
         {
-            PlayerbotAI::NoteEliteQuest(uint8(ai::elite_quest::Event::TravelDeferred), info.GetEliteGuid());
+            if (!probe)
+                PlayerbotAI::NoteEliteQuest(uint8(ai::elite_quest::Event::TravelDeferred), info.GetEliteGuid());
             return false;
         }
     }
@@ -560,6 +569,7 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
 #endif
     }
 
+    ai::lead_probe::Raise(probe, ai::lead_probe::Reject::Level);
     if (!forceThisQuest)
     {
         // A3 step 2 K3 (AiPlayerbot.QuestBook, default 0): with an active quest book the objective travel uses the same window as
@@ -568,7 +578,8 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
         {
             if (ai::questbook::Excluded(GetQuestId()))
             {
-                ai::questbook::Note(info.GetQuestBookGuid(), ai::questbook::Count::TargetNoExcluded);
+                if (!probe)
+                    ai::questbook::Note(info.GetQuestBookGuid(), ai::questbook::Count::TargetNoExcluded);
                 return false;
             }
             // twow-repo#575 SZF-Q: only the "above the window" refusal yields to the objective window (a held bot, a quest in its log
@@ -578,7 +589,8 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
                 !(windowReason == ai::questbook::NoReason::AboveWindow && info.HasObjectiveWindow() &&
                     ai::zone_keep::ObjectiveLevelAllowed(info, GetQuestTemplate(), int32(sPlayerbotAIConfig.questBookAboveLevels))))
             {
-                ai::questbook::Note(info.GetQuestBookGuid(), ai::questbook::Count::TargetNoWindow);
+                if (!probe)
+                    ai::questbook::Note(info.GetQuestBookGuid(), ai::questbook::Count::TargetNoWindow);
                 return false;
             }
         }
@@ -592,14 +604,17 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
         else if ((int32)GetQuestTemplate()->GetQuestLevel() > (int32)info.GetLevel() + (int32)1)
             return false;
 
+        ai::lead_probe::Raise(probe, ai::lead_probe::Reject::FightEqual);
         if (!skipShouldGrindCheck && GetQuestTemplate()->GetQuestLevel() + 5 > (int)info.GetLevel() && !info.GetBoolValue("can fight equal"))
             return false;
     }
 
+    ai::lead_probe::Raise(probe, ai::lead_probe::Reject::Raid);
     if (info.IsInRaid() != (GetQuestTemplate()->GetType() == QUEST_TYPE_RAID))
         return false;
 
 
+    ai::lead_probe::Raise(probe, ai::lead_probe::Reject::Mob);
     bool skipKillableCheck = false;
 
     //Check mob level
@@ -646,6 +661,7 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
         }
     }
 
+    ai::lead_probe::Raise(probe, ai::lead_probe::Reject::QuestType);
     if (!forceThisQuest)
     {
         // QuestElite.Defer: a Type 1 scope quest was judged above (eliteScope), so this old group-only veto is not asked again.
@@ -667,7 +683,7 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
         }
     }
 
-    if (eliteScope)
+    if (eliteScope && !probe)
         PlayerbotAI::NoteEliteQuest(uint8(ai::elite_quest::Event::Pursued), info.GetEliteGuid());
     return true;
 }
