@@ -23,6 +23,7 @@
 #include "playerbot/EmergencyLadderPolicy.h"
 #include "playerbot/RestGatePolicy.h"
 #include "playerbot/GroupOpPolicy.h"   // BOT-12: BotGroups.OpQueue clamps
+#include "playerbot/AdhocGroupPolicy.h"   // twow-repo#776 P3-AB2: BotGroups.AdHoc.SameCohort
 #include "playerbot/GroupManagerPolicy.h"   // A3 step 6: BotGroups.Manager mode
 #include "playerbot/GroupGatherPolicy.h"   // A3 step 6 T33-0: BotGroups.Manager.Gather
 #include "playerbot/ManagerInboxPolicy.h"   // A3-GERUEST-L60 7.2.11: BotGroups.Manager.StatusSeconds clamp
@@ -1009,6 +1010,14 @@ bool PlayerbotAIConfig::Initialize()
     botGroupsAdhocScanSlices = std::min<uint32>(64, (uint32)config.GetIntDefault("AiPlayerbot.BotGroups.AdHoc.ScanSlices", 0));
     botGroupsAdhocScanBudgetUs = std::min<uint32>(20000, (uint32)config.GetIntDefault("AiPlayerbot.BotGroups.AdHoc.ScanBudgetUs", 0));
     botGroupsAdhocHelpUntilDone = config.GetBoolDefault("AiPlayerbot.BotGroups.AdHoc.HelpUntilDone", false);   // twow-repo#365
+    // twow-repo#776 P3-AB2 (OB-00 01.12.2026): 0 = no filter, 2 = ad-hoc invites only within one GUID parity; any other value
+    // is 0 with one error line (fail closed).
+    botGroupsAdhocSameCohort = (uint32)config.GetIntDefault("AiPlayerbot.BotGroups.AdHoc.SameCohort", 0);
+    if (!ai::adhoc_group::ValidSameCohort(botGroupsAdhocSameCohort))
+    {
+        sLog.outError("[BotGroup] config key=AdHoc.SameCohort value=%u result=0 (0 off, 2 same guid parity)", botGroupsAdhocSameCohort);
+        botGroupsAdhocSameCohort = 0;
+    }
     // BOT-12 (twow-repo#677, #628): an unknown mode is off (CohortPolicy.h: 0 off, 1 all, 2 cohort B, 3 cohort A).
     botGroupsLeaderOtherMap = config.GetIntDefault("AiPlayerbot.BotGroups.LeaderOtherMap", 0);
     if (botGroupsLeaderOtherMap > 3)
@@ -2560,6 +2569,7 @@ bool PlayerbotAIConfig::Initialize()
             {"ActivityTrace.StuckReason", Value(activityTraceStuckReason)},
             {"BotCheats", Value(botCheatMask)},
             {"BotGroups.AdHoc.HelpUntilDone", Value(botGroupsAdhocHelpUntilDone)},
+            {"BotGroups.AdHoc.SameCohort", Value(botGroupsAdhocSameCohort)},
             {"BotGroups.AdHoc.ScanBudgetUs", Value(botGroupsAdhocScanBudgetUs)},
             {"BotGroups.AdHoc.ScanSlices", Value(botGroupsAdhocScanSlices)},
             {"BotGroups.AdHoc.WorldThread", Value(botGroupsAdhocWorldThread)},

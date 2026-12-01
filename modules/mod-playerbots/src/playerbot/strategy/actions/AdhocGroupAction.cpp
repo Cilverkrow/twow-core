@@ -242,6 +242,9 @@ void AdhocGroupAction::Scan(uint32 now)
             continue;
         if (sServerFacade.GetDistance2d(bot, other) > radius || !IsCandidateBot(other))
             continue;
+        // twow-repo#776 P3-AB2 (BotGroups.AdHoc.SameCohort 2): no ad-hoc invite across the GUID parity (no group spans both arms).
+        if (!adhoc_group::CohortPairOk(sPlayerbotAIConfig.botGroupsAdhocSameCohort, bot->GetGUIDLow(), other->GetGUIDLow()))
+            continue;
         // BOT-12 (OpQueue): a neighbour with an op on the world thread is no candidate until it ran (never set with OpQueue 0;
         // a read only - the neighbour clears its own stale mark).
         if (PlayerbotAI* otherAi = GetBotAI(other))
