@@ -4831,6 +4831,12 @@ void PlayerbotAI::HandleTeleportAck()
         float const traceDestY = traceTransport ? bot->GetTeleportDest().y : 0.0f;
         bot->GetSession()->HandleMoveWorldportAckOpcode();
         NoteTeleportAck();   // R9-2 (twow-repo#575): the ack confirms the site's source, else teleport_ack (D7)
+        // twow-repo#790 (S3b-2 step 4, AiPlayerbot.Path.TransportAckReplace, default 0; OB-10 OK 01.12.2026): the core's worldport
+        // ack places a passenger before Map::Add, which does nothing, so the bot is in world at its old-map x/y; put it on its
+        // vessel now, in this call, before any AI tick can run the fell-off check. Only in world, on a vessel of its own map.
+        if (sPlayerbotAIConfig.pathTransportAckReplace && bot->IsInWorld() && bot->GetTransport() &&
+            bot->GetTransport()->GetMapId() == bot->GetMapId())
+            ReplaceTransportPassengerAfterFarAck();
         if (traceTransport)
             TraceTransportTeleportAck(traceEntry, traceDestMap, traceDestX, traceDestY);
 
@@ -4842,6 +4848,21 @@ void PlayerbotAI::HandleTeleportAck()
         bot->SendHeartBeat();
 
     Reset();
+}
+
+// twow-repo#790 (S3b-2 step 4): only called with the key on, for a bot in world on a vessel of its own map (HandleTeleportAck).
+// Transport::UpdatePassengerPosition puts the bot at the vessel's position plus its passenger offset (Map::PlayerRelocation);
+// the core skipped exactly this for the not-yet-added player. One line per call (a far ack while on a vessel: rare, no budget).
+void PlayerbotAI::ReplaceTransportPassengerAfterFarAck()
+{
+    Transport* const transport = bot->GetTransport();
+    if (!transport)
+        return;
+    float const before = bot->GetDistance2dToCenter(transport->GetPositionX(), transport->GetPositionY());
+    transport->UpdatePassengerPosition(bot);
+    float const after = bot->GetDistance2dToCenter(transport->GetPositionX(), transport->GetPositionY());
+    sLog.outBasic("[TransportAckReplace] entry=%u map=%u inst=%u dist_before=%.1f dist_after=%.1f",
+        transport->GetEntry(), bot->GetMapId(), bot->GetInstanceId(), before, after);
 }
 
 // twow-repo#790 (S3b-2 step 3 diagnosis, AiPlayerbot.Path.TransportTeleportTrace): only called with the key on, so with 0 there is no
