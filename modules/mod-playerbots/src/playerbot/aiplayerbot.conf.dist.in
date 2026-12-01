@@ -2736,6 +2736,13 @@ AiPlayerbot.Path.TransportSameMapGuard = 1
 # of the on-transport test, ride record, ms since the last such ack, both maps and instances). Both are rare, no line budget.
 # 0 = off (default).
 AiPlayerbot.Path.TransportTeleportTrace = 0
+# twow-repo#790 (S3b-2 step 4, BUG FIX, A/B first, OB-10 OK 01.12.2026): when a ship or zeppelin changes map, the core adds a
+# passenger to the new map at the x/y it had on the old map (the worldport ack places a passenger before it is in world, which
+# does nothing); the next vessel update corrects it, but a bot's fell-off check can run first and drops the bot there (#790
+# step 3: 18 of 230 such map changes). 1 = right after the far ack, in the same call, a bot that is in world and on a vessel
+# of its own map is put on the vessel (its passenger offset), with one [TransportAckReplace] line (distance before / after).
+# 0 = off (default), as before.
+AiPlayerbot.Path.TransportAckReplace = 0
 # twow-repo#575 (PATH-01 b, flight A/B 18.10.2026): a res=failed [TaxiUse] line names the refusal: reason=logout|combat|
 # disable_move|unknown_node|mounted|shapeshift|casting|no_path|money|other (first core check that holds; trace only).
 # twow-repo#575 (PATH-01 b, BUG FIX, profile 1 after the A/B): with a flight master the core refuses a flight in a
