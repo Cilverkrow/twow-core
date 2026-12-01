@@ -1814,11 +1814,12 @@ AiPlayerbot.Planner.MinDwellSec = 120
 # 8 = GRIND -> QUEST also waits MinDwellSec, except the first turn-in of a quest; a QUEST -> GRIND inside the dwell is held
 # too (asked again later instead of denied and lost). 8 needs 4.
 # A held request is checked again on each later plan while the pick is the same, and sent when no bit holds it any more; after
-# 600 s it is sent once whatever holds. 0 = off (default). An unknown bit, or 8 without 4, is 0 with one error line at load.
+# 600 s it is sent once whatever holds. 15 = all four bits (default since the P3-AB2 ADOPT, RESULT d9f7a311, OB-10 5e7a2042);
+# 0 = off. An unknown bit, or 8 without 4, is 0 (off) with one error line at load.
 # [PlanMin] at Planner = 2 gets mode_cut_grind, mode_cut_quest, mode_cut_expired (counted at every value), mode_guard_held,
 # mode_guard_retry, and the pair-2 fields (the would-switch shadow of every bot, the holds per bit); [PlanModeHour] counts per
 # bot and hour.
-AiPlayerbot.Planner.ModeGuard = 0
+AiPlayerbot.Planner.ModeGuard = 15
 AiPlayerbot.Planner.MaxIdleSec = 300
 AiPlayerbot.Planner.MaxCandidates = 32
 AiPlayerbot.Planner.BudgetMs = 2
