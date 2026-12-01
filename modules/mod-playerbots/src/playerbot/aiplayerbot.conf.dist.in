@@ -1483,6 +1483,12 @@ AiPlayerbot.BotGroups.WorldThreadDefer = 0
 AiPlayerbot.BotGroups.AdHoc.ScanIntervalSeconds = 10
 AiPlayerbot.BotGroups.AdHoc.Radius = 50
 AiPlayerbot.BotGroups.AdHoc.PairCooldownSeconds = 600
+# twow-repo#776 P3-AB2 (OB-00 01.12.2026): 0 = no filter (live, the behaviour
+# before). 2 = an ad-hoc invite goes only between two bots of the same GUID
+# parity (odd = cohort B, even = cohort A, as Planner.WriteCohort 2), so an A/B
+# test run has no ad-hoc group with bots of both arms. Any other value is 0 with
+# one "[BotGroup] config key=AdHoc.SameCohort" error line at load.
+AiPlayerbot.BotGroups.AdHoc.SameCohort = 0
 # #628: 1 = the ad-hoc groups form and leave in the roster manager on the world
 # thread (end of World::Update, maps idle), not in each bot's map-thread action.
 # The core handles group opcodes on the world thread only, and group creation

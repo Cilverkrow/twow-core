@@ -549,6 +549,8 @@ void WorldThreadManager::Pairs(std::map<std::uint32_t, Player*> const& bots, std
                 Live const& b = candidates[j];
                 if (done.count(b.bot->GetGUIDLow()) || a.key != b.key)
                     continue;  // a bucket collision of two objectives
+                if (!CohortPairOk(sPlayerbotAIConfig.botGroupsAdhocSameCohort, a.bot->GetGUIDLow(), b.bot->GetGUIDLow()))
+                    continue;  // twow-repo#776 P3-AB2 (BotGroups.AdHoc.SameCohort 2): no pair across the GUID parity
                 if (a.group && b.group)
                     continue;  // two ad-hoc groups are not merged
                 if (sServerFacade.GetDistance2d(a.bot, b.bot) > radius)

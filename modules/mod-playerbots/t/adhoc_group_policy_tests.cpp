@@ -37,6 +37,13 @@ int main()
 
     Require(LevelWindowOk(5, 8, 3) && !LevelWindowOk(5, 9, 3), "level window is max - min <= window");
 
+    // twow-repo#776 P3-AB2 (BotGroups.AdHoc.SameCohort): 0 = no filter, 2 = same GUID parity only, every other value invalid.
+    Require(CohortPairOk(0, 1, 2) && CohortPairOk(0, 4, 7), "SameCohort 0: a cross-parity pair is allowed (no filter)");
+    Require(CohortPairOk(2, 1, 3) && CohortPairOk(2, 2, 4) && CohortPairOk(2, 90001, 11), "SameCohort 2: a same-parity pair is allowed");
+    Require(!CohortPairOk(2, 1, 2) && !CohortPairOk(2, 2, 1) && !CohortPairOk(2, 90002, 11), "SameCohort 2: a cross-parity pair is blocked");
+    Require(ValidSameCohort(0) && ValidSameCohort(kSameCohortParity), "SameCohort 0 and 2 are valid");
+    Require(!ValidSameCohort(1) && !ValidSameCohort(3) && !ValidSameCohort(0xFFFFFFFFu), "SameCohort 1, 3 and a negative value are invalid (0 at load)");
+
     // Leave rules (design 3.2).
     LeaveFacts f;
     f.now = 1000;
