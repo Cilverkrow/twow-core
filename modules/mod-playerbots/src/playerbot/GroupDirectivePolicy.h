@@ -1193,6 +1193,8 @@ public:
             for (std::size_t i = 0; i < ai::lead_probe::kRejects; ++i)
                 minute_.probeRej[i] += in.leadProbe.rej[i];
         }
+        else
+            leadRejectLineMin_.clear();
         // twow-repo#627 keep-together (QuestGroups.Manager.KeepTogether): the bots' hold / leash counts of this pass (key on only).
         keepTogether_ = r.keepTogether;
         if (keepTogether_)
@@ -1205,8 +1207,6 @@ public:
             minute_.keep.waitMs += in.keep.waitMs;
             minute_.keep.leashOff += in.keep.leashOff;
         }
-        else
-            leadRejectLineMin_.clear();
         // T33-1: the lever's inputs of this pass (the manager clock, the leg = RendezvousMinutes); after an off gap the open
         // meetings get a fresh deadline (2.5) - no deadline or end rule runs in a resumed pass anyway.
         gatherNow_ = in.gather;
