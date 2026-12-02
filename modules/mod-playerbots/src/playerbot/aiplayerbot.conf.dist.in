@@ -2757,6 +2757,11 @@ AiPlayerbot.Path.TransportTeleportTrace = 0
 # of its own map is put on the vessel (its passenger offset), with one [TransportAckReplace] line (distance before / after).
 # 0 = off (default), as before.
 AiPlayerbot.Path.TransportAckReplace = 0
+# twow-repo#790 (rework diagnosis, log only, OB-10 02.12.2026): for 5 s after the far ack of a vessel's map change, one
+# [TransportDeckDiag] line per fell-off test of the bot (at most 40 per ack): ms since the ack and since the vessel's map change,
+# distance to the vessel, the static test, the deck test, the result the fell-off check uses, transport guid. Shows whether the
+# vessel's model answers a ray at the bot's position, not only at failures. 0 = off (default).
+AiPlayerbot.Path.TransportDeckDiag = 0
 # twow-repo#575 (PATH-01 b, flight A/B 18.10.2026): a res=failed [TaxiUse] line names the refusal: reason=logout|combat|
 # disable_move|unknown_node|mounted|shapeshift|casting|no_path|money|other (first core check that holds; trace only).
 # twow-repo#575 (PATH-01 b, BUG FIX, profile 1 after the A/B): with a flight master the core refuses a flight in a

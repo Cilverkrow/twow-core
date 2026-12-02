@@ -100,6 +100,8 @@ class Transport : public GameObject
         void SendOutOfRangeUpdateToMap();
         void SendCreateUpdateToMap();
         void RemoveMapReference(Map* pMap) { m_maps.erase(pMap); }
+        // twow-repo#790: WorldTimer ms of the last map change (TeleportTransport to another map), 0 = none yet. Read-only, for diagnosis.
+        uint32 GetLastMapChangeMs() const { return _lastMapChangeMs; }
 
     private:
         void MoveToNextWaypoint();
@@ -124,6 +126,7 @@ class Transport : public GameObject
         PassengerSet::iterator _passengerTeleportItr;
 
         uint32 _pathProgress;
+        uint32 _lastMapChangeMs = 0;   // twow-repo#790, see GetLastMapChangeMs
         std::unordered_set<Map*> m_maps;
 };
 

@@ -4,8 +4,9 @@
 # (#790 step 3: 18 of 230). With the key on, HandleTeleportAck puts the bot on its vessel right after the far ack, in the same call.
 # This contract pins: the key (dist 0, member false, read once with false, [ConfigEcho] sorted); the call in the far branch right
 # after the ack (only the R9-2 note in between), behind the explicit condition key && in world && on a vessel && same map; no
-# call in the near branch; a body that only re-places and logs. Negative probes: the checks catch a call before the ack, a missing
-# IsInWorld, a missing key gate, a call in the near branch and a body without the re-placement.
+# call in the near branch; a body that only re-places and logs. Seven negative probes: the checks catch a call before the ack, a
+# missing IsInWorld, a missing key gate, a missing same-map condition, a call in the near branch, a body without the re-placement
+# and a body that also stops the bot.
 
 cmake_policy(VERSION 3.16)
 

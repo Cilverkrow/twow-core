@@ -2,7 +2,7 @@
 # generated with -DHARM_RATCHET_UPDATE=ON; change only in a reviewed PR
 AdhocGroupWorld.cpp|2,0,0,2,0
 GroupOps.cpp|1,0,0,0,0
-PlayerbotAI.cpp|7,3,0,0,0
+PlayerbotAI.cpp|8,3,0,0,0
 PlayerbotAI.h|1,1,0,0,0
 PlayerbotMgr.cpp|4,3,0,0,0
 PlayerbotSecurity.cpp|1,1,0,0,0

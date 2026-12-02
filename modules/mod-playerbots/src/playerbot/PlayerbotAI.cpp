@@ -3537,6 +3537,10 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         }
     }
 
+    // twow-repo#790 (rework diagnosis, AiPlayerbot.Path.TransportDeckDiag, default 0, log only): the fell-off test below, logged
+    // with both ray answers for every check in the first 5 s after a vessel far ack. The window is open only with the key on.
+    if (transportDeckDiagAckMs)
+        TraceTransportDeckDiag();
     if (master && IsSafe(master) && bot->GetDistance(master) < INTERACTION_DISTANCE * 2.5 && master->GetTransport() != bot->GetTransport() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
     {
         bot->StopMoving();
@@ -4790,6 +4794,38 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
     SC_PHASE("UpdateAIInternal.exit", bot ? bot->GetName() : "(null)");
 }
 
+// twow-repo#790 (rework diagnosis, AiPlayerbot.Path.TransportDeckDiag): called from UpdateAI only while a window is open (key on).
+// Same preconditions as the fell-off branch (not a real player's bot, not teleporting, on a vessel of its own map, not moving
+// to a transport); the master branch before it is not excluded, master=1 marks a bot with a master. used = the answer the
+// fell-off branch takes (deck test only with TransportBoardFix and a ride record). Log only; at most 40 lines per window.
+void PlayerbotAI::TraceTransportDeckDiag()
+{
+    uint32 const nowMs = WorldTimer::getMSTime();
+    uint32 const sinceAck = WorldTimer::getMSTimeDiff(transportDeckDiagAckMs, nowMs);
+    if (sinceAck > 5000)
+    {
+        transportDeckDiagAckMs = 0;
+        return;
+    }
+    Transport* const transport = bot->GetTransport();
+    if (transportDeckDiagLines >= 40 || !transport || HasRealPlayerMaster() || bot->IsBeingTeleported() ||
+        bot->GetMapId() != transport->GetMapId() || isMovingToTransport)
+        return;
+    ++transportDeckDiagLines;
+    WorldPosition here(bot);
+    bool const onStatic = here.isOnTransport(transport, false);
+    bool const onDeck = here.isOnTransport(transport, true);
+    bool const fixedRide = MovementAction::HasFixedRide(this);
+    bool const used = (sPlayerbotAIConfig.pathTransportBoardFix && fixedRide) ? onDeck : onStatic;
+    uint32 const mapChangeMs = transport->GetLastMapChangeMs();
+    int32 const sinceMapChange = mapChangeMs ? int32(WorldTimer::getMSTimeDiff(mapChangeMs, nowMs)) : -1;
+    sLog.outBasic("[TransportDeckDiag] bot=%u entry=%u t_guid=%u map=%u inst=%u n=%u since_ack_ms=%u since_map_change_ms=%d "
+        "dist=%.1f on_static=%u on_deck=%u fixed_ride=%u used=%u master=%u off_z=%.1f",
+        bot->GetGUIDLow(), transport->GetEntry(), transport->GetGUIDLow(), bot->GetMapId(), bot->GetInstanceId(),
+        transportDeckDiagLines, sinceAck, sinceMapChange, here.distance(WorldPosition(transport)), onStatic ? 1u : 0u,
+        onDeck ? 1u : 0u, fixedRide ? 1u : 0u, used ? 1u : 0u, GetMaster() ? 1u : 0u, bot->GetTransOffsetZ());
+}
+
 void PlayerbotAI::HandleTeleportAck()
 {
     if (IsRealPlayer() && bot->IsBeingTeleportedFar())
@@ -4839,6 +4875,13 @@ void PlayerbotAI::HandleTeleportAck()
             ReplaceTransportPassengerAfterFarAck();
         if (traceTransport)
             TraceTransportTeleportAck(traceEntry, traceDestMap, traceDestX, traceDestY);
+        // twow-repo#790 (rework diagnosis, AiPlayerbot.Path.TransportDeckDiag, default 0): open the 5 s deck window (the
+        // same-map condition is checked per line in TraceTransportDeckDiag).
+        if (sPlayerbotAIConfig.pathTransportDeckDiag && bot->IsInWorld() && bot->GetTransport())
+        {
+            transportDeckDiagAckMs = std::max<uint32>(WorldTimer::getMSTime(), 1u);
+            transportDeckDiagLines = 0;
+        }
 
         // add delay to simulate teleport delay
         SetAIInternalUpdateDelay(urand(2000, 5000));
