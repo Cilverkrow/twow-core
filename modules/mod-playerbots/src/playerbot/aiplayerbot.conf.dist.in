@@ -2136,6 +2136,17 @@ AiPlayerbot.QuestGroups.Manager.WishSkipBlocked = 0
 # form_reject_no_dest= probes= probe_us= probe_can_lead= and probe_rej_<reason>= (increments); with 0 the line is as before.
 # Other values = 0 (one error line).
 AiPlayerbot.QuestGroups.Manager.LeadCheck = 0
+# twow-repo#627 keep-together lever (OB-10 review 7b38e913, default 0): 0 off, 1 all, 2 cohort B (odd guids), 3 cohort A (even
+# guids) of the bots the manager owns. K-a hold: a member of a manager QUEST group whose own objectives of the group quest are
+# complete does not travel to the quest taker alone; it stays in the group as a helper (follows, fights) while another member on
+# its map still has the quest open, then the group turns in together. Not for quests with a time limit or escort quests
+# (QuestFeasibility.SoloSkipEscortIds); the group's own ends (no_progress, max time, no_lead, leader_stuck) stay. Lines
+# "[Supervisor] ... ev=keep_helper" / "ev=keep_helper_end reason=none_open|group_end held_s=". K-b leash: the QUEST group's leader
+# starts no attack while a living member on its map is farther than 74 yd (the kill credit range), at most 20 s per wait;
+# self-defence is never held; after 3 full waits in a row on the same member the leash is off for it until it is back in range.
+# The "[GroupMgr] minute2" line then appends keep_hold= keep_hold_end_none_open= keep_hold_end_group_end= keep_hold_skip=
+# keep_wait_n= keep_wait_ms= keep_leash_off_n= (increments); with 0 the line is as before. Other values = 0 (one error line).
+AiPlayerbot.QuestGroups.Manager.KeepTogether = 0
 # WS30-ELITE-QUEST-01 (OB-20 rule 27.11.2026 f6ab4497; finding CLI-GRP 27.11.: 539 of 815 manager QUEST groups on quest 255
 # "Mercenaries", 0 turn-ins): a quest is "elite" when its Type is 1 or one of its kill objectives is a creature of rank 1, 2 or 3
 # (elite, rare elite, boss; rank 4 rare is not - its old "can fight elite" test stays); never dungeon (81) / raid (62), never
@@ -4158,7 +4169,7 @@ AiPlayerbot.ActivityTrace.StuckDetail = 0
 # A3-HARM-UPSTREAM T40 follow-up (OB-00 (a) 16.11.2026, log only, default 0): 1 = with ActivityTrace and
 # ActivityTrace.StuckDetail on, every [StuckDetail] line of a roster bot without a real master is followed by one line
 # "[StuckReason] bot= cls= aa_stage=never|useful|possible|executed aa_gate=none|activity|real_master|cannot_move|no_target|
-# unsafe|trip_no_grind|healer_or_pull|on_sight|travelling|ok|not_possible|failed aa_age_ms= aa_rel= pass_age_ms= pass_min=
+# unsafe|trip_no_grind|healer_or_pull|on_sight|travelling|ok|not_possible|failed|keep_leash aa_age_ms= aa_rel= pass_age_ms= pass_min=
 # grind= nc_mult= old_rule=none|unseen|invalid|valid|stale|nc cfm_max= cfm_fresh= leader=none|self|offline|other_map|same_map
 # leader_guid= group_size= leader_dist=" - where the bot's last "attack anything" evaluation ended (the gate of isUseful,
 # isPossible, or the Execute result) and how many ms ago, the start of its newest non-combat pass (ms ago, 1 = minimal),

@@ -6,6 +6,7 @@
 #include "playerbot/CorpseRunFirstPolicy.h"   // twow-repo#575 A3 step 4 S4-1: Revive.CorpseRunFirst loader clamps
 #include "playerbot/LootHoldPolicy.h"   // twow-repo#575 H1: Loot.HoldTravelWhileLootable.MaxSeconds clamp
 #include "playerbot/GroupDeadQuestPolicy.h"   // twow-repo#627 GRP2030: QuestGroups.Manager.DeadQuestHours clamp
+#include "playerbot/KeepTogetherPolicy.h"     // twow-repo#627 keep-together: QuestGroups.Manager.KeepTogether mode check
 #include "playerbot/RepopDeadOnlyPolicy.h"    // twow-repo#575 A3 step 4 S4-2: Rescue.RepopDeadOnly loader clamp
 #include "playerbot/PosStuckPolicy.h"
 #include "playerbot/CombatRulePolicy.h"   // A3 step 5: CombatRule.RestStartHp / RestStartMana loader clamps
@@ -1389,6 +1390,14 @@ bool PlayerbotAIConfig::Initialize()
     {
         sLog.outError("[GroupMgr] config key=QuestGroups.Manager.LeadCheck value=%d result=0 (0 or 1)", int32(questGroupsManagerLeadCheck));
         questGroupsManagerLeadCheck = 0;
+    }
+    // twow-repo#627 keep-together lever (OB-10 7b38e913; default 0): 0 off, 1 all, 2 cohort B, 3 cohort A (other = 0 + error line).
+    questGroupsManagerKeepTogether = uint32(config.GetIntDefault("AiPlayerbot.QuestGroups.Manager.KeepTogether", 0));
+    if (!ai::keep_together::ModeValid(int32(questGroupsManagerKeepTogether)))
+    {
+        sLog.outError("[GroupMgr] config key=QuestGroups.Manager.KeepTogether value=%d result=0 (0 off, 1 all, 2 cohort B, 3 cohort A)",
+            int32(questGroupsManagerKeepTogether));
+        questGroupsManagerKeepTogether = 0;
     }
     // WS30-ELITE-QUEST-01 (OB-20 rule f6ab4497): a cohort mode (EliteQuestPolicy.h); an unknown mode is off. MinGroup / SoloLevelsAbove
     // outside their range: one error line, the default (never the nearest bound - ultracode review 28.11.). A negative value wraps
@@ -2786,6 +2795,7 @@ bool PlayerbotAIConfig::Initialize()
             {"QuestGroups.Enable", Value(questGroupsEnable)},
             {"QuestGroups.Manager.DeadQuestEnds", Value(questGroupsManagerDeadQuestEnds)},
             {"QuestGroups.Manager.DeadQuestHours", Value(questGroupsManagerDeadQuestHours)},
+            {"QuestGroups.Manager.KeepTogether", Value(questGroupsManagerKeepTogether)},
             {"QuestGroups.Manager.LeadCheck", Value(questGroupsManagerLeadCheck)},
             {"QuestGroups.Manager.WishScope", Value(questGroupsManagerWishScope)},
             {"QuestGroups.Manager.WishSkipBlocked", Value(questGroupsManagerWishSkipBlocked)},
