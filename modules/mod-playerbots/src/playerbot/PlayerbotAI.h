@@ -1529,6 +1529,11 @@ public:
     // twow-repo#790 (S3b-2 step 4, AiPlayerbot.Path.TransportAckReplace, default 0): the far ack of a vessel's map change leaves
     // a passenger at its old-map x/y (the core places it before Map::Add); this puts the bot on its vessel right after the ack.
     void ReplaceTransportPassengerAfterFarAck();
+    // twow-repo#790 (rework diagnosis, AiPlayerbot.Path.TransportDeckDiag, default 0, log only): the far ack of a vessel's map
+    // change opens a 5 s window; every fell-off test in it writes one [TransportDeckDiag] line (at most 40 per window).
+    void TraceTransportDeckDiag();
+    uint32 transportDeckDiagAckMs = 0;   // 0 = no window open
+    uint32 transportDeckDiagLines = 0;
     ai::replan_wire::Taken TakeLastRelocSource(std::uint32_t nowMs);
     void ExpireLastRelocSource(std::uint32_t nowMs);
     // R9-2: the [Unreachable] results of this bot (Sample.unreachable, a diagnosis field); counted only while ReplanWired().

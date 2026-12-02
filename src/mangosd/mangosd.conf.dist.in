@@ -858,6 +858,16 @@ PerformanceLog.MapTickRegion = 0
 
 World.ForcedLogoutOnWorldThread = 0
 
+# Transport.ModelRelocateOnMapChange
+#        twow-repo#790 (bug fix): when a ship or zeppelin changes map, its collision model entered the new map's dynamic tree at
+#        the old map's position and was moved only by the vessel's next position update (50 ms timer, while moving). A ray
+#        against the deck at the new position missed in that window (bot passengers counted as fallen off). 1 = the model is
+#        relocated to the new position before it is added to the new map. The same-map path is unchanged. Startup line:
+#        "[CoreConfigEcho] Transport.ModelRelocateOnMapChange=<0|1>".
+#        Default: 0 (as before)
+
+Transport.ModelRelocateOnMapChange = 0
+
 # RaLogFile. Log file of RA commands.
 
 RaLogFile = ""
