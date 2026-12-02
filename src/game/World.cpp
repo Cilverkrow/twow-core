@@ -1681,6 +1681,11 @@ void World::LoadConfigSettingsFromFile(bool reload)
     setConfig(CONFIG_BOOL_AC_ANTISPAM_BAN_ENABLED, "Antispam.BanEnable", false);
     // twow-repo#600: forced logouts (ban, failed race change) wait for World::UpdateSessions instead of running on the calling thread.
     setConfig(CONFIG_BOOL_FORCED_LOGOUT_ON_WORLD_THREAD, "World.ForcedLogoutOnWorldThread", false);
+    // twow-repo#790 (bug fix, default 0): Transport::TeleportTransport relocates the vessel's collision model before it adds the
+    // vessel to the new map's dynamic tree. The line below is the in-process proof of the value (test kits check it per window).
+    setConfig(CONFIG_BOOL_TRANSPORT_MODEL_RELOCATE_ON_MAP_CHANGE, "Transport.ModelRelocateOnMapChange", false);
+    sLog.outString("[CoreConfigEcho] Transport.ModelRelocateOnMapChange=%u",
+        getConfig(CONFIG_BOOL_TRANSPORT_MODEL_RELOCATE_ON_MAP_CHANGE) ? 1u : 0u);
     setConfig(CONFIG_BOOL_AC_ANTISPAM_MERGE_ALL_WHISPERS, "Antispam.MergeAllWhispers", false);
     setConfig(CONFIG_UINT32_AC_ANTISPAM_MAX_RESTRICTION_LEVEL, "Antispam.MaxRestrictionLevel", 20);
     setConfig(CONFIG_UINT32_AC_ANTISPAM_ORIGINAL_NORMALIZE_MASK, "Antispam.OriginalNormalizeMask", 0);

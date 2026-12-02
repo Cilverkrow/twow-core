@@ -414,6 +414,12 @@ bool Transport::TeleportTransport(uint32 newMapid, float x, float y, float z, fl
 
     if (differentMap)
     {
+        // twow-repo#790 (Transport.ModelRelocateOnMapChange, default 0): the model is in no map's tree here (every old map
+        // removed it above, m_maps is empty), so it can be relocated without a tree update. Map::Add then inserts it at the new
+        // position instead of the old map's last one, which UpdateModelPosition would fix only on the next 50 ms position update.
+        if (m_model && sWorld.getConfig(CONFIG_BOOL_TRANSPORT_MODEL_RELOCATE_ON_MAP_CHANGE))
+            m_model->Relocate(*this);
+        _lastMapChangeMs = std::max<uint32>(WorldTimer::getMSTime(), 1u);   // twow-repo#790: read by the bots' deck diagnosis
         sMapMgr.GetOrCreateContinentInstances(newMapid, this, m_maps);
         for (auto const& pMap : m_maps)
             pMap->Add<Transport>(this);
