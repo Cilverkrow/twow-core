@@ -317,6 +317,7 @@ void Supervisor::GroupTick(std::uint32_t nowMs, std::uint32_t arbiter)
     TravelTarget* const target = LiveTarget(ai_);
     if (RcCheck(LiveClassOf(target, groupQuest_), false) == RcClose::Expire)
         CloseLive(target, kStatusExpired, "group_goal", true);
+    KeepTick(nowMs, arbiter);   // twow-repo#627 keep-together (key 0: one compare): before the follower check, which reads keepHeld_
     if (roleByHandler_)
         FollowCheck();
     LiveClass const live = LiveClassOf(target, groupQuest_);
@@ -760,8 +761,9 @@ void Supervisor::FollowCheck()
     Player* const leader = leaderLow_ ? sObjectMgr.GetPlayer(ObjectGuid(HIGHGUID_PLAYER, leaderLow_)) : nullptr;
     bool const leaderNear = leader && SameMapObject(bot, leader);
     bool const intact = leaderNear && quest_groups::FollowerIntact(ai_, leader);
+    // twow-repo#627 keep-together K-a: a held helper is not complete for the follower check (it keeps following, no turn-in set).
     FollowDecision const step =
-        FollowStep(FollowPhase::Follow, leaderNear, intact, quest_groups::Complete(bot, groupQuest_), leaderFar_);
+        FollowStep(FollowPhase::Follow, leaderNear, intact, quest_groups::Complete(bot, groupQuest_) && !keepHeld_, leaderFar_);
     followPhase_ = std::uint8_t(step.newPhase);
     leaderFar_ = step.leaderFar;
     if (FollowSelfEdge(step.newPhase, leaderNear, leaderSeen_, followSelf_))
@@ -857,9 +859,67 @@ void Supervisor::AdoptGroupOwner(std::uint32_t gen, EnforceCount why)
         CountEnforce(bot->GetGUIDLow(), why);
 }
 
+// twow-repo#627 keep-together K-a (AiPlayerbot.QuestGroups.Manager.KeepTogether, default 0; OB-10 7b38e913): once per second in
+// GROUP, for the leader and the followers alike. The hold itself is SupervisorEnforce.cpp KeepHold; here only its edges: the start
+// (ev=keep_helper, keep_hold), the end while still in GROUP (ev=keep_helper_end reason=none_open), and once per hold a complete
+// goal that may not be held (timed / escort: ev=keep_helper_skip, keep_hold_skip). The end by leaving GROUP is ForgetGroup's.
+void Supervisor::KeepTick(std::uint32_t nowMs, std::uint32_t arbiter)
+{
+    Player* const bot = ai_ ? ai_->GetBot() : nullptr;
+    if (!bot || (!keepHeld_ && !KeepOn(bot->GetGUIDLow())))
+        return;
+    bool skipped = false;
+    // A follower whose turn-in set is already applied (FollowPhase::TurnIn: no follow, own travel) starts no hold - a late
+    // othersOpen (a member entering the map object) would leave it with neither follow nor taker.
+    bool const pastTurnIn = roleByHandler_ && FollowPhase(followPhase_) == FollowPhase::TurnIn;
+    bool const hold = KeepHold(ai_, &skipped) && (keepHeld_ || !pastTurnIn);
+    if (hold && !keepHeld_)
+    {
+        keepHeld_ = true;
+        keepHeldSinceMs_ = nowMs;
+        keep_together::NoteHold();
+        GroupLine(bot, arbiter, "ev=keep_helper serial=%u quest=%u role=%s", unsigned(groupSerial_), groupQuest_,
+            leaderLow_ == bot->GetGUIDLow() ? "leader" : "follower");
+    }
+    else if (!hold && keepHeld_)
+    {
+        keepHeld_ = false;
+        keep_together::NoteHoldEnd(keep_together::HoldEnd::NoneOpen);
+        GroupLine(bot, arbiter, "ev=keep_helper_end serial=%u quest=%u reason=%s held_s=%u", unsigned(groupSerial_), groupQuest_,
+            keep_together::HoldEndName(keep_together::HoldEnd::NoneOpen), unsigned((nowMs - keepHeldSinceMs_) / 1000u));
+    }
+    // A taker trip of c picked before the hold started (the request may run between the objective's completion and this check)
+    // is closed like an R-c close (goal_close, cause keep_hold); the next request no longer offers that taker.
+    if (keepHeld_)
+    {
+        TravelTarget* const target = LiveTarget(ai_);
+        auto const* rel = target ? dynamic_cast<QuestRelationTravelDestination const*>(target->GetDestination()) : nullptr;
+        if (rel && rel->GetRelation() == 1 && rel->GetQuestId() == groupQuest_ && IsOpen(std::uint8_t(target->GetStatus()), false))
+            CloseLive(target, kStatusExpired, "keep_hold", true);
+    }
+    if (skipped && !keepSkipped_)
+    {
+        keepSkipped_ = true;
+        keep_together::NoteHoldSkip();
+        GroupLine(bot, arbiter, "ev=keep_helper_skip serial=%u quest=%u reason=timed_or_escort", unsigned(groupSerial_), groupQuest_);
+    }
+}
+
 // The held group is forgotten (the follow state is UndoFollow's).
 void Supervisor::ForgetGroup()
 {
+    // twow-repo#627 keep-together K-a: a hold still running ends with the group (reason group_end); the leash starts afresh.
+    if (keepHeld_)
+        if (Player* const bot = ai_ ? ai_->GetBot() : nullptr)
+        {
+            keep_together::NoteHoldEnd(keep_together::HoldEnd::GroupEnd);
+            GroupLine(bot, groupArbiter_, "ev=keep_helper_end serial=%u quest=%u reason=%s held_s=%u", unsigned(groupSerial_), groupQuest_,
+                keep_together::HoldEndName(keep_together::HoldEnd::GroupEnd), unsigned((WorldTimer::getMSTime() - keepHeldSinceMs_) / 1000u));
+        }
+    keepHeld_ = false;
+    keepSkipped_ = false;
+    keepHeldSinceMs_ = 0;
+    keepLeash_ = keep_together::LeashState();
     groupHeld_ = false;
     groupSerial_ = 0;
     groupSeq_ = 0;

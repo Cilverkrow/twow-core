@@ -9,6 +9,7 @@
 #include "GroupOpPolicy.h"
 #include "GroupDeadQuestPolicy.h"   // twow-repo#627 GRP2030 lever 2 (pure)
 #include "LeadProbePolicy.h"        // twow-repo#627 H-NP0 (pure): the lead probe counts and reject names
+#include "KeepTogetherPolicy.h"     // twow-repo#627 keep-together (pure): the hold / leash counts
 
 #include <algorithm>
 #include <atomic>
@@ -417,6 +418,9 @@ struct Rules
     // twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck, default 0 = off): QUEST groups start only from a candidate whose wish
     // can lead (leader = the highest level of those), a bucket without one is a form_reject; minute2 appends the H-NP0 fields.
     bool leadCheck = false;
+    // twow-repo#627 keep-together (QuestGroups.Manager.KeepTogether, default 0 = off): the bots act on their own (KeepTogetherPolicy.h);
+    // the manager only appends their counts to minute2.
+    bool keepTogether = false;
     quest_groups::Timers timers;
     // WS30-ELITE-QUEST-01 E4 (AiPlayerbot.QuestElite.Defer, default 0; GroupManager.cpp fills both only with the key on):
     // eliteFormOk(questId, leaderLow, size, minLevel) = the form floor (PlayerbotAI::EliteMayForm); nullptr = no floor.
@@ -492,6 +496,8 @@ struct PassInput
     GatherRules gatherRules;
     // twow-repo#627 H-NP0: the bots' lead probe counts since the last pass (ai::lead_probe::Harvest); added only with the key on.
     ai::lead_probe::Counts leadProbe;
+    // twow-repo#627 keep-together: the bots' hold / leash counts since the last pass (ai::keep_together::Harvest); key on only.
+    ai::keep_together::Counts keep;
 };
 
 // ---- the registry (design 3.2) --------------------------------------------------------------------------------------------
@@ -1043,6 +1049,8 @@ struct MinuteCounts
     std::uint64_t probeUs = 0;
     std::uint64_t probeCanLead = 0;
     std::uint64_t probeRej[ai::lead_probe::kRejects] = {};
+    // twow-repo#627 keep-together (QuestGroups.Manager.KeepTogether): the bots' counts, increments, filled and printed only with the key on.
+    ai::keep_together::Counts keep;
 };
 
 // "[GroupMgr] minute types= passes= cand_adhoc= ... owned=": fixed fields, increments except the stands (types, groups,
@@ -1107,6 +1115,23 @@ inline int AppendLeadCheck(char* buf, std::size_t size, int n, MinuteCounts cons
     return n;
 }
 
+// twow-repo#627 keep-together (QuestGroups.Manager.KeepTogether != 0 only): appended to the minute2 line after FormatMinute2 /
+// AppendLeadCheck (n = the length so far) - keep_hold= keep_hold_end_<reason>= keep_hold_skip= keep_wait_n= keep_wait_ms=
+// keep_leash_off_n= (increments, reasons in KeepTogetherPolicy.h order). The key 0 never calls it: the line as before.
+inline int AppendKeep(char* buf, std::size_t size, int n, MinuteCounts const& m)
+{
+    if (n > 0 && std::size_t(n) < size)
+        n += std::snprintf(buf + n, size - std::size_t(n), " keep_hold=%llu", (unsigned long long)m.keep.holds);
+    for (std::size_t i = 0; i < ai::keep_together::kHoldEnds && n > 0 && std::size_t(n) < size; ++i)
+        n += std::snprintf(buf + n, size - std::size_t(n), " keep_hold_end_%s=%llu",
+            ai::keep_together::HoldEndName(ai::keep_together::HoldEnd(i)), (unsigned long long)m.keep.holdEnd[i]);
+    if (n > 0 && std::size_t(n) < size)
+        n += std::snprintf(buf + n, size - std::size_t(n), " keep_hold_skip=%llu keep_wait_n=%llu keep_wait_ms=%llu keep_leash_off_n=%llu",
+            (unsigned long long)m.keep.holdSkip, (unsigned long long)m.keep.waits, (unsigned long long)m.keep.waitMs,
+            (unsigned long long)m.keep.leashOff);
+    return n;
+}
+
 // The group serial after last (design 3.2, 9b R3). The directive carries only its low 16 bits (b16-31), so a value whose low
 // 16 bits are 0 (the view's "no live membership") or still in use (inUse: a group in the registry, an open Exit) is skipped.
 // Terminates: far fewer than 65535 groups and Exits are ever held at once.
@@ -1167,6 +1192,18 @@ public:
             minute_.probeCanLead += in.leadProbe.canLead;
             for (std::size_t i = 0; i < ai::lead_probe::kRejects; ++i)
                 minute_.probeRej[i] += in.leadProbe.rej[i];
+        }
+        // twow-repo#627 keep-together (QuestGroups.Manager.KeepTogether): the bots' hold / leash counts of this pass (key on only).
+        keepTogether_ = r.keepTogether;
+        if (keepTogether_)
+        {
+            minute_.keep.holds += in.keep.holds;
+            for (std::size_t i = 0; i < ai::keep_together::kHoldEnds; ++i)
+                minute_.keep.holdEnd[i] += in.keep.holdEnd[i];
+            minute_.keep.holdSkip += in.keep.holdSkip;
+            minute_.keep.waits += in.keep.waits;
+            minute_.keep.waitMs += in.keep.waitMs;
+            minute_.keep.leashOff += in.keep.leashOff;
         }
         else
             leadRejectLineMin_.clear();
@@ -3268,8 +3305,11 @@ private:
             FormatMinute(buf, sizeof(buf), minute_, stands_);
             io.Line(buf);
             int const n2 = FormatMinute2(buf, sizeof(buf), minute_);
+            int n3 = n2;
             if (leadCheck_)   // twow-repo#627 H-NP0: the key's fields at the end of the line (key 0: the line as before)
-                AppendLeadCheck(buf, sizeof(buf), n2, minute_);
+                n3 = AppendLeadCheck(buf, sizeof(buf), n2, minute_);
+            if (keepTogether_)   // twow-repo#627 keep-together: its fields after those (key 0: the line as before)
+                AppendKeep(buf, sizeof(buf), n3, minute_);
             io.Line(buf);
         }
         minute_ = MinuteCounts();
@@ -3313,6 +3353,7 @@ private:
     // twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck): this pass's key, and per bucket the minute of its last form_reject
     // line (at most one line per bucket and 10 minutes; every reject counted).
     bool leadCheck_ = false;
+    bool keepTogether_ = false;   // twow-repo#627 keep-together: this pass's key (minute2 fields)
     std::unordered_map<std::uint64_t, std::uint32_t> leadRejectLineMin_;
     std::uint32_t deadHours_ = dead_quest::kHoursDefault;
     std::uint32_t retryCooldownSec_ = 30 * 60;

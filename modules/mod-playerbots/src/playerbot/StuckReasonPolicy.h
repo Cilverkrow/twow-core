@@ -19,7 +19,8 @@ enum class AaStage : std::uint8_t { Never, Useful, Possible, Executed };
 // The gate tested last (isUseful), or the result (isPossible: Ok / NotPossible; Execute: Ok / Failed).
 enum class AaGate : std::uint8_t
 {
-    None, Activity, RealMaster, CannotMove, NoTarget, Unsafe, TripNoGrind, HealerOrPull, OnSight, Travelling, Ok, NotPossible, Failed
+    None, Activity, RealMaster, CannotMove, NoTarget, Unsafe, TripNoGrind, HealerOrPull, OnSight, Travelling, Ok, NotPossible, Failed,
+    KeepLeash,   // twow-repo#627 keep-together K-b (QuestGroups.Manager.KeepTogether): the leader waits for a far member
 };
 
 // The bot's record of its last "attack anything" evaluation (stage 0 = never). Written only with the switch on.
@@ -181,6 +182,7 @@ inline char const* GateToken(std::uint8_t gate)
     case AaGate::Ok: return "ok";
     case AaGate::NotPossible: return "not_possible";
     case AaGate::Failed: return "failed";
+    case AaGate::KeepLeash: return "keep_leash";
     default: return "unknown";
     }
 }

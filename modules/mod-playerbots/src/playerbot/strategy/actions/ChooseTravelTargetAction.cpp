@@ -3764,6 +3764,11 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
     if (failureClasses || bookCheck)
         validatedTurnIns = PreValidateTurnIns(ai, bot, parkTarget);
 
+    // twow-repo#627 keep-together K-a (AiPlayerbot.QuestGroups.Manager.KeepTogether, default 0; OB-10 7b38e913): a helper held for
+    // its group quest c (SupervisorEnforce.cpp KeepHold: own objectives complete, another member on its map still open) offers no
+    // taker of c and does not count c as finished, so it keeps to c's objectives with the group. Key 0: 0 after one compare.
+    uint32 const keepQuest = ai::supervisor::KeepHeldQuest(ai);
+
     for (ObjectGuid guid : AI_VALUE(std::list<ObjectGuid>, "group members"))
     {
         Player* player = sObjectMgr.GetPlayer(guid);
@@ -3797,6 +3802,10 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
 
             if (player->CanRewardQuest(questTemplate, false))
             {
+                // twow-repo#627 keep-together K-a: the held helper's own taker of c is not offered.
+                if (player == bot && questId == keepQuest)
+                    continue;
+
                 // twow-repo#485: a turn-in this bot parked gets no taker fetch, and neither does
                 // a group member's copy of that quest (its CopyTarget would refuse the taker on
                 // every request). The targets of the other quests come back.
@@ -3880,6 +3889,9 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
                 continue;
 
             active++;
+            // twow-repo#627 keep-together K-a: the held group quest c is active, but not a finished quest of this request.
+            if (questId == keepQuest)
+                continue;
             if (questStatus.m_status == QUEST_STATUS_COMPLETE && (!turnInParking || parkTarget->IsTurnInOpen(questId)))
                 finished++;
         }
