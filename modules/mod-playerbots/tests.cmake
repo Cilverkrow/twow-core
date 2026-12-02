@@ -1498,6 +1498,21 @@ add_test(NAME grp2030_dose_policy
   COMMAND grp2030_dose_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
+# twow-repo#627 keep-together lever (QuestGroups.Manager.KeepTogether, default 0; OB-10 7b38e913): KeepTogetherPolicy.h (hold rule,
+# leash step, counters); source contract in t/contracts.d.
+add_executable(keep_together_policy_tests
+  "${PB_MODULE_DIR}/t/keep_together_policy_tests.cpp")
+
+target_include_directories(keep_together_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(keep_together_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME keep_together_policy
+  COMMAND keep_together_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
 # twow-repo#575 H3: Revive.DelayResurrectRequest mode (guid bit 1, orthogonal to the cohort parity).
 add_executable(resurrect_delay_policy_tests
   "${PB_MODULE_DIR}/t/resurrect_delay_policy_tests.cpp")

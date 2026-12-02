@@ -57,4 +57,18 @@ bool GroupCopyFree(PlayerbotAI* ai);
 
 // QuestBand step and walk: true while a group goal is set (band_held counted); the band rests until the group ends.
 bool BandHeldByGroup(PlayerbotAI* ai);
+
+// ---- twow-repo#627 keep-together (AiPlayerbot.QuestGroups.Manager.KeepTogether, default 0; KeepTogetherPolicy.h) ------------
+// The key's cohort covers the bot and the manager owns it (group_mgr::OwnsBot). Key 0: false after one compare.
+bool KeepOn(std::uint32_t guidLow);
+// K-a: the bot holds as a helper for its group goal c now - keep on, GROUP (through EnforcingSupervisor), its own objectives of c
+// complete and c not turned in, c neither timed nor a listed escort, and another member on the bot's map object has c open.
+// skipped (optional) = keep on and complete, but c is timed or an escort. No count, no line (the GROUP handler counts the edges).
+bool KeepHold(PlayerbotAI* ai, bool* skipped = nullptr);
+// The quest c the GROUP handler holds this bot for (its ev=keep_helper edge, once per second), else 0. The travel request reads
+// this, never KeepHold itself: a follower already in its turn-in phase starts no hold (SupervisorGroup.cpp KeepTick).
+std::uint32_t KeepHeldQuest(PlayerbotAI* ai);
+// K-b: the QUEST group's leader may start this attack (true) or waits for a far member (false). selfDefence = the bot is in
+// combat or the target attacks it or its group: always true. Counts the waits (keep_wait_n / keep_wait_ms / keep_leash_off_n).
+bool KeepLeashGo(PlayerbotAI* ai, bool selfDefence);
 }

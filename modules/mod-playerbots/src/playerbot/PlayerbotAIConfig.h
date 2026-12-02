@@ -1169,6 +1169,10 @@ public:
     // travel filter (the objective destinations' IsPossible in the group state of c) and the manager forms a QUEST group only
     // around a member that can lead it (the highest level of those); a leader without a goal target after 600 s leaves (no_lead).
     uint32 questGroupsManagerLeadCheck = 0;
+    // twow-repo#627 keep-together lever (OB-10 7b38e913; default 0; KeepTogetherPolicy.h): 0 off, 1 all, 2 cohort B, 3 cohort A of
+    // the manager's bots. K-a: a member whose objectives of the group quest are complete stays as a helper while another member is
+    // open (not timed / escort quests); K-b: the QUEST leader starts no attack while a living member is > 74 yd (max 20 s per wait).
+    uint32 questGroupsManagerKeepTogether = 0;
     // WS30-ELITE-QUEST-01 (OB-20 rule f6ab4497, EliteQuestPolicy.h): AiPlayerbot.QuestElite.Defer - elite quests only with a group of
     // >= MinGroup in the zone at >= the effective quest level (1a) or a bot >= that level + SoloLevelsAbove (1b), else deferred
     // (kept, not abandoned); 0 off, 1 all, 2 cohort B (odd low guid), 3 cohort A (even low guid)
