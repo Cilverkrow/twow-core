@@ -21,12 +21,12 @@ int main()
     using namespace ai::profession_grant;
     namespace p = ai::profession;
 
-    // Mode: 0 off, 1 all, 2 cohort B (odd), 3 cohort A (even), anything else off.
+    // Mode: 0 off (rollback), 1 all (default), 2 cohort B (odd), 3 cohort A (even), anything else = the default 1.
     Require(!Applies(0, 7) && !Applies(0, 8), "mode 0 is off");
     Require(Applies(1, 7) && Applies(1, 8), "mode 1 applies to every bot");
     Require(Applies(2, 7) && !Applies(2, 8), "mode 2 = cohort B (odd low guid)");
     Require(!Applies(3, 7) && Applies(3, 8), "mode 3 = cohort A (even low guid)");
-    Require(!Applies(4, 7) && !Applies(4, 8) && ClampMode(9) == 0, "an unknown mode is off");
+    Require(Applies(4, 7) && Applies(4, 8) && ClampMode(9) == 1 && ClampMode(0xFFFFFFFFu) == 1, "an unknown mode is the default 1");
 
     // Starter tools (owner economy decision 28.11.2026 via OB-00; OB-40 54e8be01).
     Require(StarterTools(p::kMining)[0] == 2901 && StarterTools(p::kMining)[1] == 0, "mining: Mining Pick");
