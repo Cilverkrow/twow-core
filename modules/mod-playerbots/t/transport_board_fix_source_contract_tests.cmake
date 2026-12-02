@@ -322,10 +322,11 @@ function(check_gates wp move node ai out_var)
     return()
   endif()
   # twow-repo#790: + 2 log-only calls in TraceTransportTeleportFellOff (static and deck answer, pinned by
-  # contracts.d/transport_teleport_trace_source_contract_tests.cmake), so 2 checks + 2 trace reads.
+  # contracts.d/transport_teleport_trace_source_contract_tests.cmake), so 2 checks + 2 trace reads; #790 rework: + 2 log-only
+  # reads in TraceTransportDeckDiag (pinned by contracts.d/transport_model_relocate_source_contract_tests.cmake).
   occurrences("${ai}" "isOnTransport(" n_ai)
-  if(NOT n_ai EQUAL 4)
-    set(${out_var} "expected the 2 isOnTransport checks + 2 #790 trace reads in PlayerbotAI.cpp, found ${n_ai}" PARENT_SCOPE)
+  if(NOT n_ai EQUAL 6)
+    set(${out_var} "expected the 2 isOnTransport checks + 2 #790 trace reads + 2 #790 deck diag reads in PlayerbotAI.cpp, found ${n_ai}" PARENT_SCOPE)
     return()
   endif()
 endfunction()
