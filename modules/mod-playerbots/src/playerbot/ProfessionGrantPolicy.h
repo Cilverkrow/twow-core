@@ -13,14 +13,15 @@
 // economy decision 28.11.2026 via OB-00: the starter tools are given, verbatim "schenken"). A persistent roster bot
 // that lacks one of the two primaries of its persisted profession_pair learns the apprentice rank the way the bots'
 // trainer path does (TrainerAction::Learn) - same core state check, same learnSpell of the taught spell - without a
-// trainer visit and without money. Key AiPlayerbot.ProfessionTraining.GrantOnInit, 0 off (default), 1 all,
-// 2 cohort B (odd low guid), 3 cohort A (even low guid).
+// trainer visit and without money. Key AiPlayerbot.ProfessionTraining.GrantOnInit, 1 all (default since the
+// acceptance unit A, owner 28.11.2026: "A reicht, B vor Live"), 0 off = rollback, 2 cohort B (odd low guid),
+// 3 cohort A (even low guid).
 namespace ai::profession_grant
 {
-// Mode values above 3 are off (the loader writes one error line).
+// Mode values above 3 are the default 1 (owner-ordered default; the loader writes one error line).
 inline std::uint32_t ClampMode(std::uint32_t mode)
 {
-    return mode > cohort::ModeOnlyA ? cohort::ModeOff : mode;
+    return mode > cohort::ModeOnlyA ? cohort::ModeAll : mode;
 }
 
 inline bool Applies(std::uint32_t mode, std::uint32_t guidLow)
