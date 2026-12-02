@@ -4875,9 +4875,9 @@ void PlayerbotAI::HandleTeleportAck()
             ReplaceTransportPassengerAfterFarAck();
         if (traceTransport)
             TraceTransportTeleportAck(traceEntry, traceDestMap, traceDestX, traceDestY);
-        // twow-repo#790 (rework diagnosis, AiPlayerbot.Path.TransportDeckDiag, default 0): open the 5 s deck window.
-        if (sPlayerbotAIConfig.pathTransportDeckDiag && bot->IsInWorld() && bot->GetTransport() &&
-            bot->GetTransport()->GetMapId() == bot->GetMapId())
+        // twow-repo#790 (rework diagnosis, AiPlayerbot.Path.TransportDeckDiag, default 0): open the 5 s deck window (the
+        // same-map condition is checked per line in TraceTransportDeckDiag).
+        if (sPlayerbotAIConfig.pathTransportDeckDiag && bot->IsInWorld() && bot->GetTransport())
         {
             transportDeckDiagAckMs = std::max<uint32>(WorldTimer::getMSTime(), 1u);
             transportDeckDiagLines = 0;
