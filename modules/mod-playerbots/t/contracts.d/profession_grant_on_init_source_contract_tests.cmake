@@ -1,9 +1,9 @@
 # twow-repo#333 Berufe GrantOnInit (owner 27.11.2026 via OB-00: roster bots get their professions at start; owner economy
-# decision 28.11.2026 via OB-00: starter tools given). AiPlayerbot.ProfessionTraining.GrantOnInit (code default 0; 1 all,
-# 2 cohort B, 3 cohort A): a persistent roster bot lacking a primary of its profession_pair learns the apprentice rank at
-# login like TrainerAction::Learn (core GREEN state check, learnSpell of the taught spell, no cast, no money) and gets the
+# decision 28.11.2026 via OB-00: starter tools given). AiPlayerbot.ProfessionTraining.GrantOnInit (code default 1 since
+# 02.12.2026, owner "A reicht, B vor Live"; 0 off = rollback, 2 cohort B, 3 cohort A): a persistent roster bot lacking a
+# primary of its profession_pair learns the apprentice rank at login like TrainerAction::Learn (core GREEN state check, learnSpell of the taught spell, no cast, no money) and gets the
 # missing starter tools. The rule behaviour is tested in t/profession_grant_policy_tests.cpp; this contract pins the switch
-# (dist key, member, read with > 3 = off, sorted [ConfigEcho] entry) and the wiring (login after plan + bags, roster check,
+# (dist key, member, read with > 3 = the default 1, sorted [ConfigEcho] entry) and the wiring (login after plan + bags, roster check,
 # GREEN gate, learn path, no money, apprentice table from both trainer lists).
 
 # cmake 3.x script mode (Debian trixie builder / CI): policies as in the host cmake 4.x.
@@ -59,10 +59,13 @@ read_source("${PB_SOURCE_DIR}/RandomPlayerbotMgr.h" mgr_h)
 read_source("${PB_SOURCE_DIR}/ProfessionGrantPolicy.h" policy)
 read_source("${PB_SOURCE_DIR}/PlayerbotFactory.cpp" factory)
 
-# 0. The switch: default 0, modes 0..3, unknown = 0, sorted [ConfigEcho] entry.
-require_text("${dist}" "\nAiPlayerbot.ProfessionTraining.GrantOnInit = 0\n" "dist key, default 0")
-require_text("${config_h}" "uint32 professionTrainingGrantOnInit = 0;" "config member, default 0")
-require_text("${config_cpp}" "professionTrainingGrantOnInit = config.GetIntDefault(\"AiPlayerbot.ProfessionTraining.GrantOnInit\", 0);\n    if (professionTrainingGrantOnInit > 3)\n    {\n        sLog.outError(\"[ProfessionGrant] config key=GrantOnInit value=%u result=off (0 off, 1 all, 2 cohort B, 3 cohort A)\", professionTrainingGrantOnInit);\n        professionTrainingGrantOnInit = 0;\n    }" "config read, > 3 = off")
+# 0. The switch: default 1 (owner-ordered, 0 = rollback), modes 0..3, unknown = 1, sorted [ConfigEcho] entry.
+require_text("${dist}" "\nAiPlayerbot.ProfessionTraining.GrantOnInit = 1\n" "dist key, default 1")
+require_text("${dist}" "# BEHAVIOUR CHANGE, ON by default since 02.12.2026" "dist BEHAVIOUR CHANGE note")
+require_text("${dist}" "Any other value acts like 1 (with an error line).\nAiPlayerbot.ProfessionTraining.GrantOnInit = 1\n" "dist unknown = 1")
+forbid_text("${dist}" "\nAiPlayerbot.ProfessionTraining.GrantOnInit = 0\n" "dist key still default 0")
+require_text("${config_h}" "uint32 professionTrainingGrantOnInit = 1;" "config member, default 1")
+require_text("${config_cpp}" "professionTrainingGrantOnInit = config.GetIntDefault(\"AiPlayerbot.ProfessionTraining.GrantOnInit\", 1);\n    if (professionTrainingGrantOnInit > 3)\n    {\n        sLog.outError(\"[ProfessionGrant] config key=GrantOnInit value=%u result=all (0 off = rollback, 1 all, 2 cohort B, 3 cohort A)\", professionTrainingGrantOnInit);\n        professionTrainingGrantOnInit = 1;\n    }" "config read, > 3 = the default 1")
 require_text("${config_cpp}" "            {\"PotionFind.BySpell\", Value(potionFindBySpell)},\n            {\"ProfessionTraining.GrantOnInit\", Value(professionTrainingGrantOnInit)},\n            {\"ProfessionTraining.NearRadius\"" "parsed mode in [ConfigEcho], sorted")
 
 # 1. Login: after the plan backfill and the bags (room for the tools), inside the roster branch.
@@ -120,7 +123,7 @@ require_text("${table}" "if (!inserted && tSpell.reqLevel > row->second.reqLevel
 # 5. Policy: starter tools and modes as decided; the factory stays plan-only.
 require_text("${policy}" "case profession::kEngineering:    return { kBlacksmithHammer, kArclightSpanner };" "engineering tools")
 require_text("${policy}" "constexpr std::uint32_t kJewelersKit = 55155;" "Jewelers Kit")
-require_text("${policy}" "return mode > cohort::ModeOnlyA ? cohort::ModeOff : mode;" "unknown mode off")
+require_text("${policy}" "return mode > cohort::ModeOnlyA ? cohort::ModeAll : mode;" "unknown mode = the default 1")
 require_text("${factory}" "Factory owns plan selection only" "factory stays plan-only")
 
 # 6. Every given tool is kept by the bot's item usage (IsItemNeededForSkill); without a keep case the bot sells it at the next vendor
