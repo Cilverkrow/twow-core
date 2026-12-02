@@ -4,6 +4,7 @@
 #include "playerbot/SupervisorShadow.h"
 #include "playerbot/ArbiterLanePolicy.h"
 #include "playerbot/PlannerShadow.h"
+#include "playerbot/KeepTogetherPolicy.h"   // twow-repo#627 keep-together: the leader's leash state
 
 #include <cstddef>
 #include <cstdint>
@@ -90,6 +91,10 @@ public:
     // ---- A3 step 3 T02-GROUP (AiPlayerbot.Supervisor.Arbiter = 2, BotGroups.Manager.Types > 0; default 0) ----------------
     // Read by SupervisorEnforce.cpp through EnforcingSupervisor only (own bot thread).
     std::uint32_t GroupGoalQuest() const { return mode_ == Mode::Group ? groupQuest_ : 0; }
+    // twow-repo#627 keep-together (QuestGroups.Manager.KeepTogether): the core group leader of the GROUP hold, and the K-b leash state.
+    std::uint32_t GroupLeaderLow() const { return mode_ == Mode::Group ? leaderLow_ : 0; }
+    ai::keep_together::LeashState& KeepLeash() { return keepLeash_; }
+    std::uint32_t KeepHeldQuest() const { return mode_ == Mode::Group && keepHeld_ ? groupQuest_ : 0; }
     bool SelfExitLocked() const { return selfExitSerial_ != 0; }
     void NoteWriter(WriterId writer, std::uint32_t gen) { lastWriter_ = writer; lastWriterGen_ = gen; }
     void AdoptGroupOwner(std::uint32_t gen, EnforceCount why);   // SupervisorGroup.cpp; the only group lane owner write
@@ -149,6 +154,7 @@ private:
     bool ManagedNow();
     void StartFollow();
     void FollowCheck();
+    void KeepTick(std::uint32_t nowMs, std::uint32_t arbiter);   // twow-repo#627 keep-together K-a edges (SupervisorGroup.cpp)
     void UndoFollow();
     bool ApplyMove();
     bool PointWrite();
@@ -210,6 +216,12 @@ private:
     // game ms of the last check (0 = none yet).
     std::uint32_t noLeadMs_ = 0;
     std::uint32_t noLeadLastMs_ = 0;
+    // twow-repo#627 keep-together (QuestGroups.Manager.KeepTogether): the K-a hold of this GROUP hold (held = keep_helper line
+    // written, since = its game ms; skipped = keep_hold_skip counted once) and the K-b leash state (KeepLeashGo).
+    bool keepHeld_ = false;
+    bool keepSkipped_ = false;
+    std::uint32_t keepHeldSinceMs_ = 0;
+    ai::keep_together::LeashState keepLeash_;
     // Clocks (game ms; 0 = due now).
     std::uint32_t orphanFalseSinceMs_ = 0;
     std::uint32_t orphanNextAskMs_ = 0;

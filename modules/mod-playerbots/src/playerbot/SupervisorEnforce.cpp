@@ -7,6 +7,11 @@
 #include "playerbot/TravelMgr.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/CohortPolicy.h"
+#include "playerbot/KeepTogetherPolicy.h"   // twow-repo#627 keep-together: Hold, the leash step and its counts
+#include "playerbot/GroupManagerView.h"     // twow-repo#627 keep-together: group_mgr::OwnsBot
+#include "playerbot/QuestGroupWorld.h"      // twow-repo#627 keep-together: quest_groups::Complete / TurnedIn
+#include "playerbot/BotSlots.h"             // twow-repo#627 keep-together: SameMapObject
+#include "Group/Group.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -200,6 +205,80 @@ bool BandHeldByGroup(PlayerbotAI* ai)
         return false;
     CountEnforce(ai->GetBot()->GetGUIDLow(), EnforceCount::BandHeld);
     return true;
+}
+
+// ---- twow-repo#627 keep-together (AiPlayerbot.QuestGroups.Manager.KeepTogether, default 0; OB-10 7b38e913) -----------------
+// Other members are read only on the bot's own map object (SameMapObject): their quest status (K-a) or position and life (K-b).
+bool KeepOn(std::uint32_t guidLow)
+{
+    std::uint32_t const mode = sPlayerbotAIConfig.questGroupsManagerKeepTogether;
+    return mode && cohort::Applies(mode, guidLow) && group_mgr::OwnsBot(guidLow);
+}
+
+bool KeepHold(PlayerbotAI* ai, bool* skipped)
+{
+    if (skipped)
+        *skipped = false;
+    Player* const bot = ai ? ai->GetBot() : nullptr;
+    if (!bot || !KeepOn(bot->GetGUIDLow()))
+        return false;
+    std::uint32_t const questId = GroupGoalSnapshot(ai);
+    if (!questId || !quest_groups::Complete(bot, questId) || quest_groups::TurnedIn(bot, questId))
+        return false;
+    Quest const* const quest = sObjectMgr.GetQuestTemplate(questId);
+    bool const excluded = !quest || quest->GetLimitTime() > 0 || sPlayerbotAIConfig.questFeasibilitySoloSkipEscortIds.count(questId) != 0;
+    if (excluded)
+    {
+        if (skipped)
+            *skipped = true;
+        return false;
+    }
+    bool othersOpen = false;
+    if (Group* const group = bot->GetGroup())
+        for (GroupReference* ref = group->GetFirstMember(); ref && !othersOpen; ref = ref->next())
+        {
+            Player* const member = ref->getSource();
+            if (!member || member == bot || !SameMapObject(bot, member))
+                continue;
+            othersOpen = member->GetQuestStatus(questId) == QUEST_STATUS_INCOMPLETE;
+        }
+    return keep_together::Hold(true, true, excluded, othersOpen);
+}
+
+std::uint32_t KeepHeldQuest(PlayerbotAI* ai)
+{
+    Player* const bot = ai ? ai->GetBot() : nullptr;
+    if (!bot || !KeepOn(bot->GetGUIDLow()))
+        return 0;
+    Supervisor* const supervisor = EnforcingSupervisor(ai);
+    return supervisor ? supervisor->KeepHeldQuest() : 0;
+}
+
+bool KeepLeashGo(PlayerbotAI* ai, bool selfDefence)
+{
+    Player* const bot = ai ? ai->GetBot() : nullptr;
+    if (!bot || !KeepOn(bot->GetGUIDLow()))
+        return true;
+    Supervisor* const supervisor = EnforcingSupervisor(ai);
+    if (!supervisor || !supervisor->GroupGoalQuest() || supervisor->GroupLeaderLow() != bot->GetGUIDLow())
+        return true;
+    Group* const group = bot->GetGroup();
+    if (!group)
+        return true;
+    keep_together::LeashMember members[keep_together::kLeashSlots];
+    std::size_t n = 0;
+    for (GroupReference* ref = group->GetFirstMember(); ref && n < keep_together::kLeashSlots; ref = ref->next())
+    {
+        Player* const member = ref->getSource();
+        if (!member || member == bot || !SameMapObject(bot, member) || !member->IsAlive())
+            continue;   // other map, dead or a ghost (a death / return state): not waited for
+        members[n].low = member->GetGUIDLow();
+        members[n].away = bot->GetDistance(member) > keep_together::kLeashYards;
+        ++n;
+    }
+    keep_together::LeashStep const step = keep_together::Step(supervisor->KeepLeash(), members, n, selfDefence, WorldTimer::getMSTime());
+    keep_together::NoteLeash(step);
+    return !step.wait;
 }
 
 // twow-repo#726 (AiPlayerbot.Supervisor.ArmLate, default 0): the late arm. The arming edge checks a bot once; one that is

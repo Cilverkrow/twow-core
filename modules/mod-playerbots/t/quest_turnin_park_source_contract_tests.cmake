@@ -265,8 +265,10 @@ require_text("${search_policy}" "inline bool GatherYieldsToTurnIn(bool rosterOnI
 extract_between("${choose}" "bool const turnInParking = sPlayerbotAIConfig.questFirstProgressionTurnInParkFailures > 0;"
   "if ((UsesQuestFirstProgression(bot) && finished > 0) || finished >= 5 || active + 2 >= MAX_QUEST_LOG_SIZE)" handin_gate
   "hand-in-only count before the gate")
+# twow-repo#627 keep-together K-a: keepQuest is 0 with QuestGroups.Manager.KeepTogether 0 (never a quest id), so key 0 still
+# counts every COMPLETE quest; a held helper's group quest c is active but not finished.
 require_text("${handin_gate}"
-  "            if (questStatus.m_rewarded)\n                continue;\n\n            active++;\n            if (questStatus.m_status == QUEST_STATUS_COMPLETE && (!turnInParking || parkTarget->IsTurnInOpen(questId)))\n                finished++;"
+  "            if (questStatus.m_rewarded)\n                continue;\n\n            active++;\n            // twow-repo#627 keep-together K-a: the held group quest c is active, but not a finished quest of this request.\n            if (questId == keepQuest)\n                continue;\n            if (questStatus.m_status == QUEST_STATUS_COMPLETE && (!turnInParking || parkTarget->IsTurnInOpen(questId)))\n                finished++;"
   "key 0: every COMPLETE quest counts")
 string(REGEX MATCHALL "finished\\+\\+" handin_increments "${handin_gate}")
 list(LENGTH handin_increments handin_increment_count)

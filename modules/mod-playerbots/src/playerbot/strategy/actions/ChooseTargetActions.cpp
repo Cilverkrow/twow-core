@@ -18,6 +18,7 @@
 #include "playerbot/QuestGrindModePolicy.h"
 #include "playerbot/QuestSearchPolicy.h"   // twow-repo#614: GreyByLevel
 #include "playerbot/QuestNeedPolicy.h"   // A3 step 2 H5: [QuestNeed] picks (QuestBook.NeedPerObjective.Log)
+#include "playerbot/SupervisorEnforce.h"   // twow-repo#627 keep-together K-b: KeepOn / KeepLeashGo
 #include "playerbot/strategy/values/SharedValueContext.h"   // A3 step 2 H5: the item drop list (GAI_VALUE2)
 #include "Formulas.h"
 #include <algorithm>
@@ -85,6 +86,24 @@ bool AttackAnythingAction::isUseful()
     // target already fights the bot.
     if (!ai::combat_rule::MayPull(ai, target))
         return false;
+
+    // twow-repo#627 keep-together K-b (AiPlayerbot.QuestGroups.Manager.KeepTogether, default 0; OB-10 7b38e913): the leader of a
+    // manager QUEST group starts no attack while a living member on its map is farther than 74 yd (at most 20 s per wait, off for
+    // a member after 3 full waits in a row). Self-defence is never held: the bot in combat, or a target that attacks the bot or its
+    // group ("possible attack targets", as TripNoGrind above). Key 0 or another cohort: KeepOn is false, nothing is read.
+    // [StuckReason] aa_gate=keep_leash: a leash wait is not counted as healer_or_pull.
+    stuckNote.gate = ai::stuck_reason::AaGate::KeepLeash;
+    if (ai::supervisor::KeepOn(bot->GetGUIDLow()))
+    {
+        bool selfDefence = bot->IsInCombat() || target->GetVictim() == bot;
+        if (!selfDefence)
+        {
+            std::list<ObjectGuid> const attackers = AI_VALUE(std::list<ObjectGuid>, "possible attack targets");
+            selfDefence = std::find(attackers.begin(), attackers.end(), target->GetObjectGuid()) != attackers.end();
+        }
+        if (!ai::supervisor::KeepLeashGo(ai, selfDefence))
+            return false;
+    }
 
     stuckNote.gate = ai::stuck_reason::AaGate::OnSight;
     if(!target->IsPlayer() && bot->isInFront(target,target->GetAttackDistance(bot)*1.5f, M_PI_F*0.5f) && target->CanAttackOnSight(bot) && target->GetLevel() < bot->GetLevel() + 3.0) //Attack before being attacked.

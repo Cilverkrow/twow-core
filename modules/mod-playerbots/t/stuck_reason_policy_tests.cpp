@@ -67,7 +67,7 @@ int main()
     }
 
     // 2) The isUseful result each gate implies: only OnSight and Ok are true.
-    for (int g = int(AaGate::None); g <= int(AaGate::Failed); ++g)
+    for (int g = int(AaGate::None); g <= int(AaGate::KeepLeash); ++g)
     {
         AaGate const gate = AaGate(g);
         bool const expected = gate == AaGate::OnSight || gate == AaGate::Ok;
@@ -156,10 +156,10 @@ int main()
             stages.insert(StageToken(std::uint8_t(s)));
         Require(stages == std::set<std::string>{ "never", "useful", "possible", "executed" }, "stage tokens");
         std::set<std::string> gates;
-        for (int g = int(AaGate::None); g <= int(AaGate::Failed); ++g)
+        for (int g = int(AaGate::None); g <= int(AaGate::KeepLeash); ++g)
             gates.insert(GateToken(std::uint8_t(g)));
         Require(gates == std::set<std::string>{ "none", "activity", "real_master", "cannot_move", "no_target", "unsafe", "trip_no_grind",
-            "healer_or_pull", "on_sight", "travelling", "ok", "not_possible", "failed" }, "gate tokens");
+            "healer_or_pull", "on_sight", "travelling", "ok", "not_possible", "failed", "keep_leash" }, "gate tokens");
         std::set<std::string> rules;
         for (int r = int(OldRule::None); r <= int(OldRule::Valid); ++r)
             rules.insert(OldRuleToken(OldRule(r)));
