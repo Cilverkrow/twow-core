@@ -830,7 +830,7 @@ enum eConfigBoolValues
     CONFIG_BOOL_NAMES_SKIP_PROFANITY_RESERVED,          // twow-repo#593 (NAMES-01): CharacterNames.SkipProfanityReserved, default 0
     CONFIG_BOOL_PATHFINDER_UNITLESS,                    // twow-repo#592 (PATH-02): PathFinder.Unitless, default 0
     CONFIG_BOOL_FORCED_LOGOUT_ON_WORLD_THREAD,          // twow-repo#600: World.ForcedLogoutOnWorldThread, default 0
-    CONFIG_BOOL_TRANSPORT_MODEL_RELOCATE_ON_MAP_CHANGE, // twow-repo#790: Transport.ModelRelocateOnMapChange, default 0
+    CONFIG_BOOL_TRANSPORT_MODEL_RELOCATE_ON_MAP_CHANGE, // twow-repo#790: Transport.ModelRelocateOnMapChange, default 1 since the MODELFIX ADOPT (03.12.2026)
     CONFIG_BOOL_VALUE_COUNT
 };
 
