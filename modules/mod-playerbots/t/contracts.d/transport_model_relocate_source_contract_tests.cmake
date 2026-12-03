@@ -1,10 +1,10 @@
-# twow-repo#790 (rework, BUG FIX, default 0, OB-10 option (a) 02.12.2026): Transport.ModelRelocateOnMapChange (core) and
+# twow-repo#790 (rework, BUG FIX, core key default 1 since the MODELFIX ADOPT 03.12.2026, OB-10 option (a) 02.12.2026): Transport.ModelRelocateOnMapChange (core) and
 # AiPlayerbot.Path.TransportDeckDiag (module, log only).
 # The core's Transport::TeleportTransport added a vessel to the new map with its collision model still at the old map's position
 # (UpdateModelPosition runs only on the next 50 ms position update), so a deck ray at the new position missed right after the map
 # change. With the key on, the model is relocated inside the different-map block, after Relocate(x, y, z, o) and before
 # Map::Add<Transport> (the model is in no tree there: every old map removed it). The same-map path is unchanged.
-# This contract pins: the core key (dist 0, enum, read with false, [CoreConfigEcho] startup line), the relocate site and gate, the
+# This contract pins: the core key (dist 1, enum, read with true, [CoreConfigEcho] startup line), the relocate site and gate, the
 # map-change timestamp; the module diag key (dist 0, member false, read once, [ConfigEcho] sorted), its window opened only in the
 # far branch with the key, the call before the fell-off test only while a window is open, a log-only body, and the fell-off
 # condition itself unchanged. Negative probes: a relocate before Relocate(x, y, z, o), a relocate after the Add loop, a missing key
@@ -152,11 +152,11 @@ read_source("${CORE_SOURCE_DIR}/src/game/World.h" world_h)
 read_source("${CORE_SOURCE_DIR}/src/game/World.cpp" world_cpp)
 read_source("${CORE_SOURCE_DIR}/src/game/Transports/Transport.cpp" transport_cpp)
 read_source("${CORE_SOURCE_DIR}/src/game/Transports/Transport.h" transport_h)
-fail_if_missing("${mangosd_dist}" "\nTransport.ModelRelocateOnMapChange = 0\n" "mangosd dist default 0")
+fail_if_missing("${mangosd_dist}" "(rollback, as before).\n\nTransport.ModelRelocateOnMapChange = 1\n" "mangosd dist default 1, 0 = rollback")
 fail_unless_count("${mangosd_dist}" "Transport.ModelRelocateOnMapChange =" 1 "one mangosd dist line")
 fail_unless_count("${world_h}" "    CONFIG_BOOL_TRANSPORT_MODEL_RELOCATE_ON_MAP_CHANGE," 1 "enum entry")
 fail_unless_count("${world_cpp}" "\"Transport.ModelRelocateOnMapChange\"" 1 "key read once")
-fail_if_missing("${world_cpp}" "    setConfig(CONFIG_BOOL_TRANSPORT_MODEL_RELOCATE_ON_MAP_CHANGE, \"Transport.ModelRelocateOnMapChange\", false);\n    sLog.outString(\"[CoreConfigEcho] Transport.ModelRelocateOnMapChange=%u\",\n        getConfig(CONFIG_BOOL_TRANSPORT_MODEL_RELOCATE_ON_MAP_CHANGE) ? 1u : 0u);" "read with false + [CoreConfigEcho] line")
+fail_if_missing("${world_cpp}" "    setConfig(CONFIG_BOOL_TRANSPORT_MODEL_RELOCATE_ON_MAP_CHANGE, \"Transport.ModelRelocateOnMapChange\", true);\n    sLog.outString(\"[CoreConfigEcho] Transport.ModelRelocateOnMapChange=%u\",\n        getConfig(CONFIG_BOOL_TRANSPORT_MODEL_RELOCATE_ON_MAP_CHANGE) ? 1u : 0u);" "read with true + [CoreConfigEcho] line")
 
 # 2. Core relocate site and timestamp.
 check_relocate("${transport_cpp}" r)

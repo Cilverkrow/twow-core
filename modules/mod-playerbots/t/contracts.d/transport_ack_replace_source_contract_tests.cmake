@@ -1,8 +1,8 @@
-# twow-repo#790 (S3b-2 step 4, BUG FIX, default 0, OB-10 OK 01.12.2026): AiPlayerbot.Path.TransportAckReplace.
+# twow-repo#790 (S3b-2 step 4, BUG FIX, default 1 since the MODELFIX ADOPT 03.12.2026, OB-10 review 6099c0bc): AiPlayerbot.Path.TransportAckReplace.
 # The core's worldport ack places a transport passenger before Map::Add (Transport::UpdatePassengerPosition relocates a player
 # only in world), so a bot whose vessel changed map is in world at its old-map x/y; the bot's fell-off check could drop it there
 # (#790 step 3: 18 of 230). With the key on, HandleTeleportAck puts the bot on its vessel right after the far ack, in the same call.
-# This contract pins: the key (dist 0, member false, read once with false, [ConfigEcho] sorted); the call in the far branch right
+# This contract pins: the key (dist 1, member true, read once with true, [ConfigEcho] sorted); the call in the far branch right
 # after the ack (only the R9-2 note in between), behind the explicit condition key && in world && on a vessel && same map; no
 # call in the near branch; a body that only re-places and logs. Seven negative probes: the checks catch a call before the ack, a
 # missing IsInWorld, a missing key gate, a missing same-map condition, a call in the near branch, a body without the re-placement
@@ -133,12 +133,12 @@ read_source("${PB_SOURCE_DIR}/aiplayerbot.conf.dist.in" dist)
 read_source("${PB_SOURCE_DIR}/PlayerbotAI.h" ai_h)
 read_source("${PB_SOURCE_DIR}/PlayerbotAI.cpp" ai_cpp)
 
-# 1. The key: off by default everywhere, read once, echoed in sorted place.
-fail_if_missing("${dist}" "\nAiPlayerbot.Path.TransportAckReplace = 0\n" "dist default 0")
+# 1. The key: on by default everywhere since the MODELFIX ADOPT (0 = rollback), read once, echoed in sorted place.
+fail_if_missing("${dist}" "(rollback, as before).\nAiPlayerbot.Path.TransportAckReplace = 1\n" "dist default 1, 0 = rollback")
 fail_unless_count("${dist}" "AiPlayerbot.Path.TransportAckReplace =" 1 "one dist line")
-fail_if_missing("${config_h}" "    bool pathTransportAckReplace = false;" "member default false")
+fail_if_missing("${config_h}" "    bool pathTransportAckReplace = true;" "member default true")
 fail_unless_count("${config_cpp}" "\"AiPlayerbot.Path.TransportAckReplace\"" 1 "key read once")
-fail_if_missing("${config_cpp}" "    pathTransportAckReplace = config.GetBoolDefault(\"AiPlayerbot.Path.TransportAckReplace\", false);" "read with default false")
+fail_if_missing("${config_cpp}" "    pathTransportAckReplace = config.GetBoolDefault(\"AiPlayerbot.Path.TransportAckReplace\", true);" "read with default true")
 fail_if_missing("${config_cpp}" "            {\"Path.TaxiCancelForm\", Value(pathTaxiCancelForm)},\n            {\"Path.TransportAckReplace\", Value(pathTransportAckReplace)},\n            {\"Path.TransportBoardFix\", Value(pathTransportBoardFix)}," "[ConfigEcho] sorted")
 fail_if_missing("${ai_h}" "    void ReplaceTransportPassengerAfterFarAck();" "declaration")
 

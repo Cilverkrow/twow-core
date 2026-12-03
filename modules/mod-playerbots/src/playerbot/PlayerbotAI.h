@@ -1526,7 +1526,7 @@ public:
     void TraceTransportTeleportAck(uint32 entry, uint32 destMap, float destX, float destY);
     void TraceTransportTeleportFellOff();
     uint32 transportFarAckMs = 0;
-    // twow-repo#790 (S3b-2 step 4, AiPlayerbot.Path.TransportAckReplace, default 0): the far ack of a vessel's map change leaves
+    // twow-repo#790 (S3b-2 step 4, AiPlayerbot.Path.TransportAckReplace, default 1): the far ack of a vessel's map change leaves
     // a passenger at its old-map x/y (the core places it before Map::Add); this puts the bot on its vessel right after the ack.
     void ReplaceTransportPassengerAfterFarAck();
     // twow-repo#790 (rework diagnosis, AiPlayerbot.Path.TransportDeckDiag, default 0, log only): the far ack of a vessel's map
