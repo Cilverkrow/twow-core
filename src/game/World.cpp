@@ -1683,7 +1683,7 @@ void World::LoadConfigSettingsFromFile(bool reload)
     setConfig(CONFIG_BOOL_FORCED_LOGOUT_ON_WORLD_THREAD, "World.ForcedLogoutOnWorldThread", false);
     // twow-repo#790 (bug fix, default 0): Transport::TeleportTransport relocates the vessel's collision model before it adds the
     // vessel to the new map's dynamic tree. The line below is the in-process proof of the value (test kits check it per window).
-    setConfig(CONFIG_BOOL_TRANSPORT_MODEL_RELOCATE_ON_MAP_CHANGE, "Transport.ModelRelocateOnMapChange", false);
+    setConfig(CONFIG_BOOL_TRANSPORT_MODEL_RELOCATE_ON_MAP_CHANGE, "Transport.ModelRelocateOnMapChange", true);
     sLog.outString("[CoreConfigEcho] Transport.ModelRelocateOnMapChange=%u",
         getConfig(CONFIG_BOOL_TRANSPORT_MODEL_RELOCATE_ON_MAP_CHANGE) ? 1u : 0u);
     setConfig(CONFIG_BOOL_AC_ANTISPAM_MERGE_ALL_WHISPERS, "Antispam.MergeAllWhispers", false);

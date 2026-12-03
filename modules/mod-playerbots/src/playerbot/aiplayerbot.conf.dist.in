@@ -2760,8 +2760,9 @@ AiPlayerbot.Path.TransportTeleportTrace = 0
 # does nothing); the next vessel update corrects it, but a bot's fell-off check can run first and drops the bot there (#790
 # step 3: 18 of 230 such map changes). 1 = right after the far ack, in the same call, a bot that is in world and on a vessel
 # of its own map is put on the vessel (its passenger offset), with one [TransportAckReplace] line (distance before / after).
-# 0 = off (default), as before.
-AiPlayerbot.Path.TransportAckReplace = 0
+# Default 1 since the #790 MODELFIX A/B ADOPT (03.12.2026), tested as a package with Transport.ModelRelocateOnMapChange
+# (mangosd.conf). 0 = off (rollback, as before).
+AiPlayerbot.Path.TransportAckReplace = 1
 # twow-repo#790 (rework diagnosis, log only, OB-10 02.12.2026): for 5 s after the far ack of a vessel's map change, one
 # [TransportDeckDiag] line per fell-off test of the bot (at most 40 per ack): ms since the ack and since the vessel's map change,
 # distance to the vessel, the static test, the deck test, the result the fell-off check uses, transport guid. Shows whether the
