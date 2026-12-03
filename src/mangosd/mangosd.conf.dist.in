@@ -864,9 +864,10 @@ World.ForcedLogoutOnWorldThread = 0
 #        against the deck at the new position missed in that window (bot passengers counted as fallen off). 1 = the model is
 #        relocated to the new position before it is added to the new map. The same-map path is unchanged. Startup line:
 #        "[CoreConfigEcho] Transport.ModelRelocateOnMapChange=<0|1>".
-#        Default: 0 (as before)
+#        Default: 1 since the #790 MODELFIX A/B ADOPT (03.12.2026), tested as a package with
+#        AiPlayerbot.Path.TransportAckReplace (aiplayerbot.conf). 0 = off (rollback, as before).
 
-Transport.ModelRelocateOnMapChange = 0
+Transport.ModelRelocateOnMapChange = 1
 
 # RaLogFile. Log file of RA commands.
 

@@ -4867,7 +4867,7 @@ void PlayerbotAI::HandleTeleportAck()
         float const traceDestY = traceTransport ? bot->GetTeleportDest().y : 0.0f;
         bot->GetSession()->HandleMoveWorldportAckOpcode();
         NoteTeleportAck();   // R9-2 (twow-repo#575): the ack confirms the site's source, else teleport_ack (D7)
-        // twow-repo#790 (S3b-2 step 4, AiPlayerbot.Path.TransportAckReplace, default 0; OB-10 OK 01.12.2026): the core's worldport
+        // twow-repo#790 (S3b-2 step 4, AiPlayerbot.Path.TransportAckReplace, default 1 since the MODELFIX ADOPT 03.12.2026): the core's worldport
         // ack places a passenger before Map::Add, which does nothing, so the bot is in world at its old-map x/y; put it on its
         // vessel now, in this call, before any AI tick can run the fell-off check. Only in world, on a vessel of its own map.
         if (sPlayerbotAIConfig.pathTransportAckReplace && bot->IsInWorld() && bot->GetTransport() &&
