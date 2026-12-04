@@ -2251,6 +2251,12 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
 
     std::vector<TravelNode*> badStartNodes, badEndNodes;
 
+    // twow-repo#575 (live pin 3s, 04.12.2026): why the pairs fail, for [RouteFailDetail]. Counted only with a detail (trace on),
+    // written with the other loop results after the loop; the search itself is unchanged.
+    bool const failDiag = outDetail != nullptr;
+    uint32 astarSame = 0, astarNoRoute = 0, astarExhausted = 0, endLegBestPts = 0;
+    float endLegBestGap = -1.0f, endLegBestDz = 0.0f, startLegBestGap = -1.0f;
+
     // twow-repo#592 (PATH-02, AiPlayerbot.Perf.RoutePrecheck): the target and start checks of this getFullPath build
     // (RoutePrecheckPolicy.h; other callers of getRoute run as before). Level 1 only counts and compares with the
     // result below. From level 2 a check that proves no pair can give a route marks every start node bad: the loop then
@@ -2327,7 +2333,20 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
             }
 
             if (route.isEmpty())
+            {
+                // twow-repo#575: the node A* returns no route for one node, for nodes in separate graph parts (its own
+                // hasRouteTo check, cached on the node), or when the link costs leave no path.
+                if (failDiag)
+                {
+                    if (startNode == endNode)
+                        ++astarSame;
+                    else if (!startNode->hasRouteTo(endNode))
+                        ++astarNoRoute;
+                    else
+                        ++astarExhausted;
+                }
                 continue;
+            }
 
             if (endPath.empty())
             {
@@ -2351,6 +2370,9 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
 
                     if (!hasPath)
                     {
+                        if (failDiag && !endPath.empty())   // twow-repo#575: how close the end leg came to the target
+                            ai::path_fail::NoteLegGap(endPath.back().getX(), endPath.back().getY(), endPath.back().getZ(), endPath.size(),
+                                endPos.getX(), endPos.getY(), endPos.getZ(), endLegBestGap, &endLegBestDz, &endLegBestPts);
                         endPath.clear();
                         badEndNodes.push_back(endNode);
                         // #452 (heap profile 01.10.): a discarded route frees its portal nodes.
@@ -2408,6 +2430,10 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
                 return route;
             }           
 
+            if (failDiag && !newStartPath.empty())   // twow-repo#575: how close the start leg came to its node
+                ai::path_fail::NoteLegGap(newStartPath.back().getX(), newStartPath.back().getY(), newStartPath.back().getZ(),
+                    newStartPath.size(), startNodePosition.getX(), startNodePosition.getY(), startNodePosition.getZ(), startLegBestGap,
+                    nullptr, nullptr);
             badStartNodes.push_back(startNode);
             // #452: a discarded route frees its portal nodes (hearthstone, teleports).
             route.cleanTempNodes();
@@ -2420,6 +2446,13 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
         outDetail->pairs = routePairs;
         outDetail->badStart = uint32(badStartNodes.size());
         outDetail->badEnd = uint32(badEndNodes.size());
+        outDetail->astarSame = astarSame;   // twow-repo#575 (live pin 3s, 04.12.2026): the causes counted in the loop
+        outDetail->astarNoRoute = astarNoRoute;
+        outDetail->astarExhausted = astarExhausted;
+        outDetail->endLegBestGap = endLegBestGap;
+        outDetail->endLegBestDz = endLegBestDz;
+        outDetail->endLegBestPts = endLegBestPts;
+        outDetail->startLegBestGap = startLegBestGap;
     }
 
     

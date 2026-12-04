@@ -5,8 +5,10 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -33,7 +35,48 @@ struct RouteFailDetail
     bool earlySkip = false;           // twow-repo#592: left out before the direct attempt (AiPlayerbot.Perf.RouteFailEarlySkip 2)
     ai::route_time::RouteTimes times; // twow-repo#592 (PATH-02): phase times of the build (AiPlayerbot.Perf.RouteTimeTrace)
     ai::route_precheck::BuildContext precheck; // twow-repo#592 (PATH-02): what the pre-check saw (AiPlayerbot.Perf.RoutePrecheck)
+    // twow-repo#575 (live pin 3s analysis 04.12.2026, 91afd1fd): why the pair loop found no route. 5 440 of 6 780 failed searches
+    // had a polygon at the target (precheck=poly) and no cause in the line. Filled with the other loop results, after the loop.
+    std::uint32_t astarSame = 0;       // pairs whose start and end node are one node (the node A* returns no route)
+    std::uint32_t astarNoRoute = 0;    // pairs whose nodes lie in separate parts of the node graph (hasRouteTo false: travel node data)
+    std::uint32_t astarExhausted = 0;  // pairs joined in the graph whose A* found no path anyway (link costs: level, money, faction, spells)
+    float endLegBestGap = -1.0f;       // the failed end leg that came closest: 2D distance of its end from the target (-1 = none)
+    float endLegBestDz = 0.0f;         // ... its end's height minus the target's
+    std::uint32_t endLegBestPts = 0;   // ... its point count
+    float startLegBestGap = -1.0f;     // the failed start leg that came closest: 2D distance of its end from the start node (-1 = none)
 };
+
+// twow-repo#575: keeps the leg whose last point came closest (2D) to its goal; the height difference and the point count of that
+// leg when asked for. An empty leg is no leg.
+inline void NoteLegGap(float endX, float endY, float endZ, std::size_t points, float goalX, float goalY, float goalZ, float& bestGap,
+    float* bestDz, std::uint32_t* bestPts)
+{
+    if (!points)
+        return;
+    float const dx = endX - goalX, dy = endY - goalY;
+    float const gap = std::sqrt(dx * dx + dy * dy);
+    if (bestGap >= 0.0f && gap >= bestGap)
+        return;
+    bestGap = gap;
+    if (bestDz)
+        *bestDz = endZ - goalZ;
+    if (bestPts)
+        *bestPts = std::uint32_t(points);
+}
+
+// The diagnosis appendix of [RouteFailDetail], after the switch-gated fields: the A* causes, the closest end / start leg, and the
+// bot's travel target behind the move (dest_kind "-" = none, dest_d -1 = other map or none).
+inline std::string FormatDiag(RouteFailDetail const& d, std::string const& destKind, std::int32_t destEntry, float destDist)
+{
+    char buf[320];
+    int const w = std::snprintf(buf, sizeof(buf), " astar_same=%u astar_noroute=%u astar_exhausted=%u endleg_best_gap=%.1f "
+        "endleg_best_dz=%.1f endleg_best_pts=%u startleg_best_gap=%.1f dest_kind=%s dest_entry=%d dest_d=%.0f",
+        d.astarSame, d.astarNoRoute, d.astarExhausted, double(d.endLegBestGap), double(d.endLegBestDz), d.endLegBestPts,
+        double(d.startLegBestGap), destKind.empty() ? "-" : destKind.c_str(), destEntry, double(destDist));
+    if (w <= 0)
+        return std::string();
+    return std::string(buf, std::size_t(w) < sizeof(buf) ? std::size_t(w) : sizeof(buf) - 1);
+}
 
 // Lines per minute for [RouteFailDetail]; every failure is counted, only the first N a minute are logged.
 constexpr std::uint32_t DefaultLinesPerMinute = 30;
