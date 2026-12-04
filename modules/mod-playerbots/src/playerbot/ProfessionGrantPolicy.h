@@ -132,4 +132,69 @@ inline bool ShouldLog(Result result, bool login)
 {
     return login || result != Result::NotGreen;
 }
+
+// twow-repo#333 F1 GrantFollowRanks: the follow ranks (Journeyman, Expert, Artisan) of the two planned primaries a
+// persistent roster bot already has, granted when the core trainer state is GREEN (skill value reached, previous rank
+// held, trainer row reqlevel met), without a trainer visit; the cost follows ProfessionTraining.FreeForPersistentRoster.
+// Key AiPlayerbot.ProfessionTraining.GrantFollowRanks, 0 off (default), 1 all, 2 cohort B (odd low guid), 3 cohort A
+// (even low guid). A new lever: an unknown mode is OFF (unlike GrantOnInit, whose unknown mode is its default 1).
+inline std::uint32_t ClampFollowMode(std::uint32_t mode)
+{
+    return mode > cohort::ModeOnlyA ? cohort::ModeOff : mode;
+}
+
+inline bool FollowRanksApplies(std::uint32_t mode, std::uint32_t guidLow)
+{
+    return cohort::Applies(ClampFollowMode(mode), guidLow);
+}
+
+// One follow-rank row of a tradeskill trainer list: the skill it needs (reqSkill), the skill value it needs
+// (reqSkillValue) and the teaching spell.
+struct FollowRankRow
+{
+    std::uint32_t skill;
+    std::uint32_t reqSkillValue;
+    std::uint32_t spell;
+};
+
+// The (skill, reqSkillValue) -> teaching spell table of the follow ranks, built once from every tradeskill trainer list.
+// Non-primaries, spell 0 and reqSkillValue 0 (the apprentice rank) are ignored. A key whose rows name more than one
+// distinct teaching spell is ambiguous (kAmbiguous): no grant for it and an error line, never a guess. The strictest
+// trainer row (reqlevel) is the caller's business, not part of the key.
+inline std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> ResolveFollowRanks(
+    std::vector<FollowRankRow> const& rows)
+{
+    std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> table;
+    for (FollowRankRow const& row : rows)
+    {
+        if (!IsPrimary(row.skill) || !row.spell || !row.reqSkillValue)
+            continue;
+        auto const key = std::make_pair(row.skill, row.reqSkillValue);
+        auto const it = table.find(key);
+        if (it == table.end())
+            table[key] = row.spell;
+        else if (it->second != row.spell)
+            it->second = kAmbiguous;
+    }
+    return table;
+}
+
+// What the follow-rank grant did for one rank. Text for the [ProfessionGrant] rank result= field.
+enum class FollowResult : std::uint8_t
+{
+    Ok,             // learned; the bot has every spell the teaching spell teaches afterwards
+    LearnFailed,    // learnSpell ran (or there was nothing to learn), a taught spell is still missing; final until the next login
+    TooExpensive,   // not free and the bot's money is below the trainer cost; no grant, retried on every check
+};
+
+inline char const* ToString(FollowResult result)
+{
+    switch (result)
+    {
+    case FollowResult::Ok:           return "ok";
+    case FollowResult::LearnFailed:  return "learn_failed";
+    case FollowResult::TooExpensive: return "too_expensive";
+    }
+    return "unknown";
+}
 }
