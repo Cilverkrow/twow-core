@@ -1076,6 +1076,33 @@ void TestDeadWaitReset()
     Require(PickTier(in).tier == Tier::B, "on: the bot's own running wait still holds tier B");
     in.waitingA = ClosedHoldsTierA(true, true, false) ? 1u : 0u;
     Require(PickTier(in).tier == Tier::C, "on: a close outside the plan zone does not block tier C");
+
+    // The wait cycle in sequence (key on). Objective X (key 7) is the pick; the probe starts the wait at 1000.
+    std::uint32_t waitSince = 1000, waitKey = 7, pickKey = 7;
+    bool pickObjective = true;
+    // (1) X is still an eligible tier-A candidate: tier A, X stays the pick, the wait runs on to its close.
+    in.eligibleA = 1;
+    in.waitingA = DeadWaitCounts(true, waitSince, waitKey, pickKey, pickObjective);
+    Require(PickTier(in).tier == Tier::A && in.waitingA == 1, "on: while X is eligible the wait runs under tier A");
+    Require(DeadProbe(0, waitSince, 1000 + 599999, 600000) == DeadStep::Wait
+            && DeadProbe(0, waitSince, 1000 + 600000, 600000) == DeadStep::Close,
+        "on: the wait closes X after waitMs while X stays the pick");
+    // (2) Nothing in tier A is eligible: the own wait holds tier B (the grind candidate) for this plan.
+    in.eligibleA = 0;
+    in.waitingA = DeadWaitCounts(true, waitSince, waitKey, pickKey, pickObjective);
+    Require(PickTier(in).tier == Tier::B, "on: the own running wait holds tier B");
+    // (3) The tier-B grind pick replaces X: the switch clears the wait (the probe only runs on an objective pick, so it could
+    //     never close it). The next plan no longer counts it: tier C if the zone is done - the ordered behaviour of
+    //     review 282711fa #2 (with the key off the bot stays in tier B for good, the stale wait).
+    pickKey = 99;
+    pickObjective = false;
+    ClearDeadWait(true, waitSince, waitKey);
+    in.waitingA = DeadWaitCounts(true, waitSince, waitKey, pickKey, pickObjective);
+    Require(waitSince == 0 && PickTier(in).tier == Tier::C, "on: after the switch to grind the next plan may go to tier C");
+    std::uint32_t oldSince = 1000, oldKey = 7;
+    ClearDeadWait(false, oldSince, oldKey);
+    in.waitingA = DeadWaitCounts(false, oldSince, oldKey, pickKey, pickObjective);
+    Require(oldSince == 1000 && PickTier(in).tier == Tier::B, "off: the stale wait keeps tier B after the switch (the bug)");
 }
 
 int main()
