@@ -127,7 +127,7 @@ function(run_checks config_h config_cpp conf_dist policy ai_cpp ai_h shadow_cpp 
   # 1. The key: member default off, fail-closed load, echo in byte order, documented default.
   check_text("${config_h}" "    bool activityTraceDeathContext = false;" "member default off" r)
   add_fail("${r}")
-  check_text("${config_cpp}" "        int32 const deathContext = config.GetIntDefault(\"AiPlayerbot.ActivityTrace.DeathContext\", 0);\n        activityTraceDeathContext = ai::death_context::Enabled(deathContext);\n" "fail-closed load" r)
+  check_text("${config_cpp}" "    activityTraceDeathContext = ai::death_context::Enabled(config.GetIntDefault(\"AiPlayerbot.ActivityTrace.DeathContext\", 0));\n" "fail-closed load" r)
   add_fail("${r}")
   check_count("${config_cpp}" "activityTraceDeathContext =" 1 "one load site" r)
   add_fail("${r}")
