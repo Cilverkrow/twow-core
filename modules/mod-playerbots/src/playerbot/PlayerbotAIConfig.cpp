@@ -1657,6 +1657,7 @@ bool PlayerbotAIConfig::Initialize()
     pathRouteFailDetailLinesPerMinute = ai::path_fail::ClampLinesPerMinute(config.GetIntDefault("AiPlayerbot.Path.RouteFailDetail.LinesPerMinute", 10));
     pathHonestRouteFail = config.GetBoolDefault("AiPlayerbot.Path.HonestRouteFail", false);
     pathPartialNoop = config.GetBoolDefault("AiPlayerbot.Path.PartialNoop", false);
+    pathHearthFromBotNode = config.GetBoolDefault("AiPlayerbot.Path.HearthFromBotNode", false);
     pathPartialNoopReach = std::min(10.0f, std::max(0.5f, config.GetFloatDefault("AiPlayerbot.Path.PartialNoop.Reach", ai::path_fail::PartialNoopDefaultReach)));
     pathPartialNoopGap = std::min(100.0f, std::max(1.0f, config.GetFloatDefault("AiPlayerbot.Path.PartialNoop.Gap", ai::path_fail::PartialNoopDefaultGap)));
     pathStartZoneExactBounds = config.GetBoolDefault("AiPlayerbot.Path.StartZoneExactBounds", false);
@@ -2672,6 +2673,7 @@ bool PlayerbotAIConfig::Initialize()
             {"Loot.MoveGiveUp", Value(lootMoveGiveUp)},
             {"Loot.RoleWeights", Value(lootRoleWeights)},
             {"LootChance.GameObjectEntryFix", Value(lootChanceGameObjectEntryFix)},
+            {"Path.HearthFromBotNode", Value(pathHearthFromBotNode)},
             {"Path.IslandGuard", Value(pathIslandGuard)},
             {"Path.IslandMaxPolys", Value(pathIslandMaxPolys)},
             {"Path.IslandSnapDz", Value(pathIslandSnapDz)},
