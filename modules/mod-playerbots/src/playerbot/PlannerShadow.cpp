@@ -1701,6 +1701,7 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
     ai::band_table::Row const* const nextRow = NextRow(table, key, band, cur.level);
     tin.nextZoneKnown = nextRow != nullptr;
     TierPick const tier = PickTier(tin);
+    st.lastTier = static_cast<std::uint8_t>(tier.tier);   // twow-repo#601 (ActivityTrace.TurnIn): plan_tier of [QuestTurnIn]
 
     // Only the tier's candidates are ranked; B and C rank their one grind candidate.
     std::vector<Candidate> pool;

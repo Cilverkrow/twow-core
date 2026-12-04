@@ -686,6 +686,7 @@ public:
     bool activityTraceStuckReason = false;  // A3-HARM-UPSTREAM T40 follow-up (OB-00 (a) 16.11.): AiPlayerbot.ActivityTrace.StuckReason - [StuckReason] after each [StuckDetail] (log only, default 0)
     bool activityTraceIdleDetail = false;  // twow-repo#601: AiPlayerbot.ActivityTrace.IdleDetail - [IdleDetail] per idle episode (start, end)
     bool activityTraceGrindIdleDetail = false;  // twow-repo#601: AiPlayerbot.ActivityTrace.GrindIdleDetail - [GrindIdleDetail] per grind_idle episode (start with cause, end)
+    bool activityTraceTurnIn = false;  // twow-repo#601 (OB-00 04.12.2026): AiPlayerbot.ActivityTrace.TurnIn - [QuestTurnIn] per turn-in (TurnInTracePolicy.h; log only, default 0)
     bool telemetryEnable = false;  // twow-repo#640 TELE-01 Stage B: AiPlayerbot.Telemetry.Enable - [BotHour] per roster bot and hour (TeleHourPolicy.h; log only, default 0)
     bool botUpdateTrace = false;  // twow-repo#541: [BotUpdate] per-minute distribution of PlayerbotAI::UpdateAI wall time
     bool botUpdateTraceTick = false;  // twow-repo#597 (TICK-01): [BotUpdateSlow] ends with " tick=<world loop> region=<map>.<inst>"

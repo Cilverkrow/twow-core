@@ -32,6 +32,7 @@
 #include "playerbot/PlannerShadow.h"      // A3 step 3 planner P-2b: the reward note and the relocation source (plain data)
 #include "playerbot/ManagerInboxPolicy.h"   // A3 step 6 T30-0: the last group edge this bot posted (plain data)
 #include "playerbot/EliteQuestPolicy.h"   // WS30-ELITE-QUEST-01: the scope entry of EliteQuestScope (plain data)
+#include "playerbot/TurnInTracePolicy.h"   // twow-repo#601 (ActivityTrace.TurnIn): the XP mark of [QuestTurnIn] (plain data)
 #include <atomic>
 #include <functional>
 #include <mutex>
@@ -1157,6 +1158,8 @@ protected:
         bool wasDead = false;
     };
     TeleHourState teleHour_;
+    ai::turnin_trace::XpMark turnInMark_;   // twow-repo#601 (ActivityTrace.TurnIn): XP and money before the last RewardQuest
+    void WriteTurnInTrace(uint32 questId, ai::turnin_trace::Source src, std::int64_t xp, std::int64_t money);
     void TeleHourTick(uint32 now);
     void TeleSnapshot(TeleHourSnap& snap, TeleHourSnap const* last);
     // twow-repo#601 (AiPlayerbot.ActivityTrace.StuckDetail): one [StuckDetail] line per stuck episode.
@@ -1509,6 +1512,12 @@ public:
     // twow-repo#640 TELE-01 Stage B (AiPlayerbot.Telemetry.Enable, default 0): one turn-in for the bot's [BotHour] line, called next
     // to both reward sources (the NoteQuestRewarded calls and the reward packet). Off: one config read. Bot thread only.
     void TeleNoteTurnIn(uint32 questId);
+    // twow-repo#601 (AiPlayerbot.ActivityTrace.TurnIn, log only, default 0; TurnInTracePolicy.h): the [QuestTurnIn] line.
+    // TurnInTraceMark before RewardQuest with announce = false (the bot's total XP and money), TurnInTraceDirect after it, and
+    // TurnInTracePacket at the reward packet (announce = true). Off: one config read each. Bot thread only.
+    void TurnInTraceMark(uint32 questId);
+    void TurnInTraceDirect(uint32 questId);
+    void TurnInTracePacket(uint32 questId, uint32 xp, int32 money);
     // A3 step 3 planner P-2b (AiPlayerbot.Planner, default 0; OB-10 B2): the planner's own reward note, filled by the two reward
     // sources with or without a quest book, taken by Supervisor::PlanTick. Bot thread only.
     ai::planner::RewardNotes& PlannerRewardNotes() { return plannerRewardNotes_; }

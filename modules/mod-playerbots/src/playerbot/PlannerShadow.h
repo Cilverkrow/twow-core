@@ -187,6 +187,7 @@ struct PlanState
 {
     Snapshot prev;
     std::uint32_t lastPlanMs = 0;
+    std::uint8_t lastTier = 0xFF;      // twow-repo#601 (ActivityTrace.TurnIn): the tier of the last plan (Tier; 0xFF = none yet)
     CompleteMark complete[kQuestSlots];
     RepeatEntry repeat[kRepeatSlots];
     MemorySlot memory[kMemorySlots];
