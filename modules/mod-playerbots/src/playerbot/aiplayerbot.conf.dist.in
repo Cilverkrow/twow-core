@@ -4845,6 +4845,17 @@ AiPlayerbot.Rotation.ReachDropEngagement = 0
 # Own switch (an A/B tells it apart from ReachDropEngagement). Read when the strategies are built (a reload takes effect with the
 # next strategy reset). 0 = as before (default), 1 = every bot, 2 = only cohort B (odd low guid). Any other value acts like 0.
 AiPlayerbot.Rotation.FollowUnstealth = 0
+# Feral stealth idle drop (CLI-Deep 05911ee7: live ferals sat 12-22 h in Prowl with 0 turn-ins). The feral "stealthed" multiplier
+# allows no travel, rpg, quest, loot or attack-anything action, and out of combat Prowl was dropped only while the bot moved - so a
+# stealthed feral with no target in reach never moved again. With the switch on, the unstealth trigger also drops Prowl out of
+# combat when nobody attacks the bot, no enemy player is near, it is not in a battleground or dungeon, its master (if any) is not
+# stealthed, and no stealth target is in reach (the same reach rule that casts Prowl, so the two never hold together). The old
+# rule (drop while moving, the master distance branch) is unchanged. Lines: "[FeralStealthDrop] guid= level= map= zone= cohort=
+# reason=idle_no_target" (at most one per bot per 300 s) and the minute line "[FeralStealthDrop] summary mode= checks=A/B idle=A/B
+# drops=A/B" (trigger checks of stealthed ferals out of combat, of those with the drop facts in both cohorts, and the drops of the
+# cohort it applies to; increments). Mode: 0 = off (default), 1 = every bot, 2 = only cohort B (odd low guid), 3 = only cohort A
+# (even low guid); above 3 acts like 1, below 0 like 0.
+AiPlayerbot.Rotation.FeralStealthIdleDrop = 0
 # twow-repo#703 item 4 (endless fight on an unreachable target; A3-PLAN-ZIEL, owner standing approval 09.11.2026): hotfix 8.2 ignores
 # a target the bot comes no nearer to for 300 s, then the bot picks the same mob again (ARB N1 bot 798: 12x [Unreachable] on one
 # entry, about 260 min in combat, freed only by the rescue teleport). With the key a roster bot without a real player master, with
