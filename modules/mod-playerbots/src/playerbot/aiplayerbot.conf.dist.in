@@ -1834,6 +1834,16 @@ AiPlayerbot.Planner.BrainBonusMax = 0
 AiPlayerbot.Planner.TurnInWorkSec = 0
 AiPlayerbot.Planner.GrindKillsPerMin = 2
 AiPlayerbot.Planner.MaxHoldSec = 1800
+# twow-repo#776 (OB-10 P2 review Nachtrag 2 938aa77b): which due turn-in max_hold may force, one bit per part, each on its own. A
+# turn-in a bit refuses stays an ordinary candidate; only the force goes.
+# 1 = the ender is on the bot's map and that map is not a dungeon, raid or battleground (another continent or an instance: no force).
+# 2 = not while quest-first has this turn-in parked for this bot (QuestFirstProgression.TurnInParkFailures; at 0 the bit is a no-op,
+#     said once at the first plan).
+# 4 = no forced turn-in at value <= 0.
+# 8 = a due incumbent wins over the first due turn-in in value order (the order only, never whether one is forced).
+# Each refused force writes one "[PlanMaxHold] ... reason=not_reachable|parked|value0" line per change and bot; bit 8 writes
+# "reason=incumbent_kept". 0 = off (the old rule). An unknown bit is 0 (off) with one error line at load.
+AiPlayerbot.Planner.MaxHoldQuality = 0
 AiPlayerbot.Planner.RepeatableRetakeSec = 1800
 AiPlayerbot.Planner.RepeatableMaxPerHour = 1
 AiPlayerbot.Planner.RelocMinYards = 60
