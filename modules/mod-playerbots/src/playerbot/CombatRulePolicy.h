@@ -114,6 +114,31 @@ inline PriestOverlayCounters& PriestOverlayGlobal()
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
+// Part TankOverlay (AiPlayerbot.CombatRule.TankOverlay; twow-repo#602 T3, OB-00 05.12.2026, OB-10 triage c36cd956).
+//
+// The same overlay ("+dps,+dps assist,-threat") also goes onto tank kits: AiFactory's class set-up gives them "tank assist", and
+// "dps assist" is not its sibling, so both run and the tank also picks dps-assist targets. With the part on, a combat engine that
+// has "tank assist" when the overlay goes on gets it without the exact entry "+dps assist" (WithoutEntry, no trim); "+dps" (the
+// priest case, part PriestOverlay) and every other entry stay, in their order.
+constexpr char const* TankOverlayEntry = "+dps assist";
+
+// Per-minute counts for the "[CombatRule] part=TankOverlay" line (part on), increments, index 0 = cohort A, 1 = cohort B: free-bot
+// combat engines set up with the overlay (every class: the free-bot engine set-ups), of those the tank kits, and of those the ones
+// that got it without "+dps assist".
+struct TankOverlayCounters
+{
+    std::atomic<std::uint64_t> overlays[2] {};
+    std::atomic<std::uint64_t> engines[2] {};
+    std::atomic<std::uint64_t> stripped[2] {};
+};
+
+inline TankOverlayCounters& TankOverlayGlobal()
+{
+    static TankOverlayCounters counters;
+    return counters;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
 // Part RestBeforePull (AiPlayerbot.CombatRule.RestBeforePull; A3-AKTIONS-VERDRAHTUNG v1.1 §1.4, F7).
 //
 // Without RestGate a bot eats only with HP in [20, 50) (the "low health" band) and drinks below 65 % mana, and below 20 % HP out of
