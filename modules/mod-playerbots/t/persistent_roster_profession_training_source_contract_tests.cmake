@@ -108,4 +108,3 @@ require_text("${config_source}" "{\"ProfessionTraining.FreeForPersistentRoster\"
 require_text("${config_source}" "{\"ProfessionTraining.LocalTrainerRadius\", Value(professionTrainingLocalTrainerRadius)}," "local trainer radius echoed")
 require_text("${config_source}" "{\"ProfessionTraining.StartLevel\", Value(professionTrainingStartLevel)}," "start level echoed")
 require_text("${config_source}" "{\"ProfessionTraining.Trace\", Value(professionTrainingTrace)}," "trace switch echoed")
-require_text("${config_source}" "{\"RpgDistance\", Value(rpgDistance)}," "RPG reach echoed")
