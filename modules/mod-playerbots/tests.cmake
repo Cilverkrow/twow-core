@@ -3048,6 +3048,17 @@ add_test(NAME combat_rule_policy
   COMMAND combat_rule_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
+# CLI-Deep 05911ee7 (OB-10 go 05.12.2026): feral stealth idle drop, pure parts (FeralStealthIdlePolicy.h); contract in t/contracts.d.
+add_executable(feral_stealth_idle_policy_tests
+  "${PB_MODULE_DIR}/t/feral_stealth_idle_policy_tests.cpp")
+target_include_directories(feral_stealth_idle_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+set_target_properties(feral_stealth_idle_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+add_test(NAME feral_stealth_idle_policy
+  COMMAND feral_stealth_idle_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
 # twow-repo#601 R01 L1 (AiPlayerbot.ActivityTrace, owner decision D1 19.10.2026): [BotActivity] / [BotActivityMin].
 add_executable(bot_activity_policy_tests
   "${PB_MODULE_DIR}/t/bot_activity_policy_tests.cpp")
