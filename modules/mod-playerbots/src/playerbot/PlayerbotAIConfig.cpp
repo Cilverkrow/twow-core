@@ -2891,7 +2891,6 @@ bool PlayerbotAIConfig::Initialize()
             {"Rotation.UnreachableGiveUp", Value(rotationUnreachableGiveUp)},
             {"Rotation.UnreachableLock", Value(rotationUnreachableLock)},
             {"Rpg.TurnInFirst", Value(rpgTurnInFirst)},
-            {"RpgDistance", Value(rpgDistance)},
             {"Supervisor", Value(supervisor)},
             {"Supervisor.Arbiter", Value(supervisorArbiter)},
             {"Supervisor.ArbiterProbe", Value(supervisorArbiterProbe)},
