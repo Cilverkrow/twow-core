@@ -129,6 +129,38 @@ int main()
         Require(book.FirstTime(2590700), "the oldest key left the book: reported again");
     }
 
+    // twow-repo#575 (live pin 3s, 04.12.2026): the closest failed leg is kept; an empty leg is no leg.
+    {
+        float gap = -1.0f, dz = 0.0f;
+        std::uint32_t pts = 0;
+        NoteLegGap(0.0f, 0.0f, 0.0f, 0, 3.0f, 4.0f, 0.0f, gap, &dz, &pts);
+        Require(gap == -1.0f && pts == 0, "an empty leg is not noted");
+        NoteLegGap(0.0f, 0.0f, 10.0f, 7, 3.0f, 4.0f, 2.0f, gap, &dz, &pts);
+        Require(gap == 5.0f && dz == 8.0f && pts == 7, "first leg noted: 2D gap 5, dz end - goal");
+        NoteLegGap(30.0f, 40.0f, 0.0f, 3, 0.0f, 0.0f, 0.0f, gap, &dz, &pts);
+        Require(gap == 5.0f && dz == 8.0f && pts == 7, "a farther leg does not replace the closest");
+        NoteLegGap(1.0f, 0.0f, -1.0f, 4, 0.0f, 0.0f, 0.0f, gap, nullptr, nullptr);
+        Require(gap == 1.0f && dz == 8.0f && pts == 7, "a closer leg replaces the gap; dz / pts only when asked");
+    }
+
+    // The appendix: every field, the defaults for no leg and no travel target.
+    {
+        RouteFailDetail d;
+        Require(FormatDiag(d, "-", 0, -1.0f) == " astar_same=0 astar_noroute=0 astar_exhausted=0 endleg_best_gap=-1.0 endleg_best_dz=0.0 "
+            "endleg_best_pts=0 startleg_best_gap=-1.0 dest_kind=- dest_entry=0 dest_d=-1", "defaults");
+        d.astarSame = 1;
+        d.astarNoRoute = 2;
+        d.astarExhausted = 3;
+        d.endLegBestGap = 4.3f;
+        d.endLegBestDz = -1.5f;
+        d.endLegBestPts = 12;
+        d.startLegBestGap = 0.5f;
+        Require(FormatDiag(d, "QuestObjective1", -11713, 2.4f) == " astar_same=1 astar_noroute=2 astar_exhausted=3 endleg_best_gap=4.3 "
+            "endleg_best_dz=-1.5 endleg_best_pts=12 startleg_best_gap=0.5 dest_kind=QuestObjective1 dest_entry=-11713 dest_d=2",
+            "filled fields");
+        Require(FormatDiag(d, "", 0, -1.0f).find(" dest_kind=- ") != std::string::npos, "an empty kind prints -");
+    }
+
     std::cout << "path_fail_policy_tests passed\n";
     return 0;
 }

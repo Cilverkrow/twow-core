@@ -253,8 +253,30 @@ void LogRouteFail(Player* bot, std::string const& action, WorldPosition const& f
         return;
 
     float const dist = from.getMapId() == to.getMapId() ? from.distance(to) : -1.0f;
+    // twow-repo#575 (live pin 3s, 04.12.2026): the bot's travel target behind this move (purpose, entry, its distance to the route
+    // target), so a failing place can be tied to a quest, NPC or node. Read only for a logged line (the minute's budget).
+    std::string destKind = "-";
+    int32 destEntry = 0;
+    float destDist = -1.0f;
+    if (PlayerbotAI* botAi = GetBotAI(bot))
+    {
+        AiObjectContext* context = botAi->GetAiObjectContext();
+        TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
+        TravelDestination const* dest = travelTarget ? travelTarget->GetDestination() : nullptr;
+        if (dest && !dynamic_cast<NullTravelDestination const*>(dest))
+        {
+            auto const it = TravelDestinationPurposeName.find(dest->GetPurpose());
+            destKind = it != TravelDestinationPurposeName.end() ? it->second : "unknown";
+            destEntry = dest->GetEntry();
+            WorldPosition const* destPos = travelTarget->GetPosition();
+            if (destPos && destPos->getMapId() == to.getMapId())
+                destDist = destPos->distance(to);
+        }
+    }
     // twow-repo#592 (PATH-02): switch-gated fields at the end of the line; all switches off = empty, the same line as before.
-    std::string const suffix = route_time::FormatDetail(d.times) + route_precheck::FormatDetail(d.precheck) + (d.earlySkip ? " early_skip=1" : "");
+    // twow-repo#575: the diagnosis appendix (path_fail::FormatDiag) comes last.
+    std::string const suffix = route_time::FormatDetail(d.times) + route_precheck::FormatDetail(d.precheck) + (d.earlySkip ? " early_skip=1" : "") +
+        path_fail::FormatDiag(d, destKind, destEntry, destDist);
     sLog.outBasic("[RouteFailDetail] bot=%u level=%u alive=%u action=%s map=%u x=%.1f y=%.1f z=%.1f to_map=%u to_x=%.1f to_y=%.1f to_z=%.1f "
         "dist=%.0f pairs=%u bad_start=%u bad_end=%u start_nodes=%u end_nodes=%u start_node=\"%s\" start_dist=%.0f end_node=\"%s\" "
         "end_dist=%.0f direct_gap=%.1f no_nodes=%u cooldown=%u budget=%u transport=%u%s",

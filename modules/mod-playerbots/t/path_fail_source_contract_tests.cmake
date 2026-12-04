@@ -117,7 +117,8 @@ string(REGEX MATCHALL "outDetail->" writes "${route}")
 string(REGEX MATCHALL "if \\(outDetail" guards "${route}")
 list(LENGTH writes n_writes)
 list(LENGTH guards n_guards)
-if(NOT n_guards EQUAL 7 OR NOT n_writes EQUAL 16)
+# 16 writes + 7 for the live-3s diagnosis (04.12.2026), all in the loop-result block after the loop.
+if(NOT n_guards EQUAL 7 OR NOT n_writes EQUAL 23)
   message(FATAL_ERROR "#575: getRoute must fill the detail only inside its 7 'if (outDetail' blocks (guards ${n_guards}, writes ${n_writes})")
 endif()
 # pairs on every path (successes too; the #430 L0 trace reads it from the detail).
@@ -149,6 +150,29 @@ region("${move_cpp}" "void LogRouteFail(Player* bot" "\n}\n" log)
 require_order("${log}" "counters.Roll(" "counters.Take(sPlayerbotAIConfig.pathRouteFailDetailLinesPerMinute)" "summary before the budget")
 require_text("${log}" "[RouteFailDetail] summary failed=%u logged=%u honest=%u" "summary line")
 require_text("${log}" "[RouteFailDetail] bot=%u level=%u alive=%u action=%s map=%u" "detail line")
+
+# 2b. twow-repo#575 (live pin 3s analysis 04.12.2026, 91afd1fd): the diagnosis appendix. Counted in getRoute only with a detail
+# (failDiag = outDetail != nullptr), written in the loop-result block, appended last to the line; the search is unchanged.
+require_text("${route}" "    bool const failDiag = outDetail != nullptr;" "diagnosis only with a detail")
+region("${route}" "            if (route.isEmpty())\n            {" "                continue;\n            }" empty_branch)
+require_text("${empty_branch}" "                if (failDiag)\n                {\n                    if (startNode == endNode)\n                        ++astarSame;\n                    else if (!startNode->hasRouteTo(endNode))\n                        ++astarNoRoute;\n                    else\n                        ++astarExhausted;\n                }" "A* causes counted in the empty-route branch")
+count_text("${route}" "hasRouteTo(" 1 "hasRouteTo call in getRoute(position) (only the empty-route diagnosis)")
+require_order("${route}" "if (failDiag && !endPath.empty())" "                        endPath.clear();\n                        badEndNodes.push_back(endNode);" "end-leg gap before the end path is cleared")
+require_order("${route}" "if (failDiag && !newStartPath.empty())" "            badStartNodes.push_back(startNode);" "start-leg gap at the bad start node")
+region("${route}" "    // twow-repo#575 (PATH-01 #1): what the pair loop saw;" "\n    }\n" loop_result)
+foreach(field astarSame astarNoRoute astarExhausted endLegBestGap endLegBestDz endLegBestPts startLegBestGap)
+  require_text("${loop_result}" "outDetail->${field} = ${field};" "${field} written with the loop results")
+  require_text("${policy}" " ${field} = " "${field} member")
+endforeach()
+require_text("${policy}" "inline std::string FormatDiag(RouteFailDetail const& d, std::string const& destKind, std::int32_t destEntry, float destDist)" "appendix formatter")
+require_text("${policy}" "\" astar_same=%u astar_noroute=%u astar_exhausted=%u endleg_best_gap=%.1f \"\n        \"endleg_best_dz=%.1f endleg_best_pts=%u startleg_best_gap=%.1f dest_kind=%s dest_entry=%d dest_d=%.0f\"" "appendix fields")
+require_text("${log}" "(d.earlySkip ? \" early_skip=1\" : \"\") +\n        path_fail::FormatDiag(d, destKind, destEntry, destDist);" "appendix last in the suffix")
+require_order("${log}" "counters.Take(sPlayerbotAIConfig.pathRouteFailDetailLinesPerMinute)" "AI_VALUE(TravelTarget*, \"travel target\")" "travel target read only for a logged line")
+# [Unreachable] guid / dz only with the switch; the line is the old one with it off.
+read_source("PlayerbotAI.cpp" ai_cpp)
+region("${ai_cpp}" "bool PlayerbotAI::CheckReachProgress(Unit* target, float distance)" "\n}\n" reach)
+require_text("${reach}" "        char reachDiag[48] = \"\";\n        if (sPlayerbotAIConfig.pathRouteFailDetail)\n            snprintf(reachDiag, sizeof(reachDiag), \" guid=%u dz=%.1f\"" "[Unreachable] diagnosis behind the switch")
+require_text("${reach}" "\" cohort=%c%s\"," "[Unreachable] diagnosis at the end")
 
 # 3. #3 honest fail: only for an empty node route, only with the switch, inside the collapsed-path branch.
 region("${move_cpp}" "bool MovementAction::MoveTo2(" "\nbool MovementAction::" moveto2)
