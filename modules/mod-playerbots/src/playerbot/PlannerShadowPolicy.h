@@ -557,6 +557,39 @@ inline DeadStep DeadProbe(std::uint32_t living, std::uint32_t waitSinceMs, std::
     return DeadStep::Wait;
 }
 
+// twow-repo#776 (CLI-ROT planner review 282711fa #2, F1-1/F2-04; AiPlayerbot.Planner.DeadWaitReset, default 0): the W8 wait belongs
+// to one objective pick. On, (1) the wait start holds tier A back only while the current pick is that objective (DeadWaitCounts),
+// (2) a pick switch and back_to_band clear it (PlannerShadow.cpp ClearDeadWait), (3) a closed objective holds tier A back only
+// when it lies in the plan zone (ClosedHoldsTierA). Off (0) = the old rules: every wait start and every close count. Leaving the
+// probe radius clears nothing.
+inline bool ValidDeadWaitReset(std::uint32_t value)
+{
+    return value <= 1;
+}
+
+inline std::uint32_t DeadWaitCounts(bool reset, std::uint32_t waitSinceMs, std::uint32_t deadKey, std::uint32_t pickKey,
+    bool pickIsObjective)
+{
+    if (!waitSinceMs)
+        return 0;
+    if (!reset)
+        return 1;
+    return deadKey == pickKey && pickIsObjective ? 1u : 0u;
+}
+
+inline bool ClosedHoldsTierA(bool reset, bool closed, bool inPlanZone)
+{
+    return closed && (!reset || inPlanZone);
+}
+
+inline void ClearDeadWait(bool reset, std::uint32_t& waitSinceMs, std::uint32_t& deadKey)
+{
+    if (!reset)
+        return;
+    waitSinceMs = 0;
+    deadKey = 0;
+}
+
 // ---- target memory (section 5, 4.5 (8)) ------------------------------------------------------------------------------------
 enum class CloseReason : std::uint8_t
 {
