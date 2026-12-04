@@ -119,6 +119,7 @@ void TalkToQuestGiverAction::RewardNoItem(Quest const* quest, WorldObject* quest
     std::map<std::string, std::string> args;
     args["%quest"] = chat->formatQuest(quest);
 
+    ai->TurnInTraceMark(quest->GetQuestId());   // twow-repo#601 (ActivityTrace.TurnIn, default 0): XP and money before the reward
     // twow-repo#786 (QuestTurnIn.BagSpaceGuard): the 2-argument check has no bag space test.
     if (bot->CanRewardQuest(quest, false) &&
         !AI_VALUE(TravelTarget*, "travel target")->HoldRewardForBags(quest, 0, "no_choice"))
@@ -127,6 +128,7 @@ void TalkToQuestGiverAction::RewardNoItem(Quest const* quest, WorldObject* quest
         ai->NoteQuestRewarded(quest->GetQuestId());   // twow-repo#724: announce = false sends no reward packet
         ai->NoteEliteQuestReward(quest->GetQuestId());   // WS30-ELITE-QUEST-01: [QuestElite] reward line (key 0: one config read)
         ai->TeleNoteTurnIn(quest->GetQuestId());   // twow-repo#640 TELE-01 Stage B (Telemetry.Enable, default 0): the [BotHour] turn-in
+        ai->TurnInTraceDirect(quest->GetQuestId());   // twow-repo#601 (ActivityTrace.TurnIn, default 0): the [QuestTurnIn] line
         out = BOT_TEXT2("quest_status_completed", args);
 
         BroadcastHelper::BroadcastQuestTurnedIn(ai, bot, quest);

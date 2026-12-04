@@ -726,6 +726,75 @@ void PlayerbotAI::TeleNoteTurnIn(uint32 questId)
         ++teleHour_.turninsRep;
 }
 
+// twow-repo#601 (AiPlayerbot.ActivityTrace.TurnIn, log only, default 0; TurnInTracePolicy.h). Bot thread only: the bot's own
+// Player, its own supervisor and plan state.
+namespace
+{
+uint64 TurnInXpTotal(Player* bot)
+{
+    uint64 total = 0;
+    for (uint32 l = 1; l < bot->GetLevel(); ++l)
+        total += sObjectMgr.GetXPForLevel(l);
+    return total + bot->GetUInt32Value(PLAYER_XP);
+}
+}
+
+void PlayerbotAI::TurnInTraceMark(uint32 questId)
+{
+    if (!sPlayerbotAIConfig.activityTraceTurnIn || !bot)
+        return;
+    turnInMark_.questId = questId;
+    turnInMark_.xpTotal = TurnInXpTotal(bot);
+    turnInMark_.money = bot->GetMoney();
+}
+
+void PlayerbotAI::TurnInTraceDirect(uint32 questId)
+{
+    if (!sPlayerbotAIConfig.activityTraceTurnIn || !bot)
+        return;
+    namespace tt = ai::turnin_trace;
+    std::int64_t const xp = tt::XpGained(turnInMark_, questId, TurnInXpTotal(bot));
+    std::int64_t const money = tt::MoneyChange(turnInMark_, questId, bot->GetMoney());
+    tt::Source const src = turnInMark_.questId == questId ? tt::Source::Direct : tt::Source::Unmarked;
+    turnInMark_ = tt::XpMark();
+    WriteTurnInTrace(questId, src, xp, money);
+}
+
+void PlayerbotAI::TurnInTracePacket(uint32 questId, uint32 xp, int32 money)
+{
+    if (!sPlayerbotAIConfig.activityTraceTurnIn || !bot)
+        return;
+    WriteTurnInTrace(questId, ai::turnin_trace::Source::Packet, xp, money);
+}
+
+void PlayerbotAI::WriteTurnInTrace(uint32 questId, ai::turnin_trace::Source src, std::int64_t xp, std::int64_t money)
+{
+    ai::turnin_trace::Facts f;
+    f.guid = bot->GetGUIDLow();
+    f.level = bot->GetLevel();
+    f.questId = questId;
+    if (Quest const* quest = sObjectMgr.GetQuestTemplate(questId))
+    {
+        f.questLevel = int32(quest->GetQuestLevel()) > 0 ? quest->GetQuestLevel() : 0;   // -1 (the player's level) shows 0
+        f.choices = quest->GetRewChoiceItemsCount();
+        f.repeatable = quest->IsRepeatable();
+    }
+    f.xp = xp;
+    f.money = money;
+    f.source = src;
+    if (sPlayerbotAIConfig.planner && supervisor_)
+    {
+        ai::planner::PlanState& plan = supervisor_->Plan();
+        f.planTier = plan.lastTier;
+        if (plan.pick.has)
+        {
+            f.planKind = ai::planner::KindName(plan.pick.kind);
+            f.planQuest = plan.pick.questId;
+        }
+    }
+    sLog.outBasic("%s", ai::turnin_trace::FormatLine(f).c_str());
+}
+
 // twow-repo#640 TELE-01 Stage B: the bot's own Player only, on its own thread. Gear: slots 0-18 with the item template and the
 // bot's stat weight (the rule EquipUpgradesAction equips by); a fishing pole in a slot keeps the slot's last item (fishing is not
 // a gear change) and the last gear score. Skills: pure values (no lure bonus). XP: the level's cumulative XP plus PLAYER_XP.
@@ -5238,6 +5307,18 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
 			uint32 teleQuestId;
 			p >> teleQuestId;
 			TeleNoteTurnIn(teleQuestId);
+		}
+		// twow-repo#601 (AiPlayerbot.ActivityTrace.TurnIn, log only, default 0): the [QuestTurnIn] line of the packet reward source.
+		// Player::SendQuestReward writes quest id, 0x03, xp, money (below max level; at max level 0 and the max-level money).
+		// It checks the level after GiveXP: a turn-in that dings the cap sends xp 0 and the max-level money (core packet as is).
+		// Off: one config read.
+		if (sPlayerbotAIConfig.activityTraceTurnIn && packet.size() >= 16)
+		{
+			WorldPacket p(packet);
+			p.rpos(0);
+			uint32 traceQuestId, traceFlags, traceXp, traceMoney;
+			p >> traceQuestId >> traceFlags >> traceXp >> traceMoney;
+			TurnInTracePacket(traceQuestId, traceXp, static_cast<int32>(traceMoney));
 		}
 		// A3 step 3 planner P-2b (AiPlayerbot.Planner, default 0; OB-10 B2): the planner's own reward note, with or without a quest
 		// book (the planner labels a repeatable quest that left the log quest_reward by it). Off: one config read.

@@ -369,6 +369,21 @@ add_test(NAME elite_quest_policy
   COMMAND elite_quest_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
+# twow-repo#601 (AiPlayerbot.ActivityTrace.TurnIn, log only, default 0): the [QuestTurnIn] line, labels and the XP / money change
+# around a mark (TurnInTracePolicy.h).
+add_executable(turnin_trace_policy_tests
+  "${PB_MODULE_DIR}/t/turnin_trace_policy_tests.cpp")
+
+target_include_directories(turnin_trace_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(turnin_trace_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME turnin_trace_policy
+  COMMAND turnin_trace_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
 # twow-repo#601 R01 v4: S1Cohort / S3Cohort - for which bots the S1 / S3 key groups act (cohort mode in one realm).
 add_executable(r01_cohort_policy_tests
   "${PB_MODULE_DIR}/t/r01_cohort_policy_tests.cpp")
