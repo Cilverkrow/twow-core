@@ -196,6 +196,8 @@ struct PlanState
     std::uint32_t deadWaitSinceMs = 0; // W8: the wait at the pick began (0 = no wait)
     std::uint32_t deadKey = 0;         // W8: the pick the wait belongs to
     std::uint32_t lastProbeMs = 0;     // W8: the last probe at the pick (at most one per kProbeEveryMs)
+    MaxHoldMark maxHoldMarks[kMaxHoldMarks];   // Planner.MaxHoldQuality: the last logged bits per quest ([PlanMaxHold] per change)
+    std::uint32_t maxHoldMarkNext = 0;         // the next mark slot to reuse
     std::uint32_t passiveTicks = 0;    // ticks in PASSIVE since the last flush (PlanMin passive_ticks)
     std::uint32_t passiveMinute = 0;   // the minute of passiveTicks
     // ---- P-3a (P3-ENTWURF-v0.2; AiPlayerbot.Planner = 2 with Planner.WriteCohort, default 0): the write path ----------------

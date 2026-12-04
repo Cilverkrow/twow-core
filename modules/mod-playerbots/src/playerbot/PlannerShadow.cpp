@@ -1788,22 +1788,71 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
     Reason reason = top ? (top->c->kind == Kind::QuestTurnIn ? Reason::TurnInFirst : (nRanked == 1 ? Reason::OnlyCandidate : Reason::BestValue)) : Reason::Alternative;
     bool forced = false;
     if (tier.tier == Tier::A)
+    {
+        // twow-repo#776 max-hold quality (Planner.MaxHoldQuality, default 0 = the first due turn-in, as before).
+        std::uint32_t const mhq = sPlayerbotAIConfig.plannerMaxHoldQuality;
+        if ((mhq & kMaxHoldNotParked) != 0
+            && (!sPlayerbotAIConfig.questFirstProgressionEnabled || !sPlayerbotAIConfig.questFirstProgressionTurnInParkFailures))
+        {
+            // OB-10 04.12. (1): without quest-first or its turn-in parking bit 2 is a no-op - said once.
+            static std::once_flag noParkOnce;
+            std::call_once(noParkOnce, []()
+            {
+                sLog.outError("[Planner] config key=Planner.MaxHoldQuality bit 2 is a no-op: QuestFirstProgression.Enabled = %u, "
+                    "TurnInParkFailures = %u (both needed to park a turn-in)", sPlayerbotAIConfig.questFirstProgressionEnabled ? 1u : 0u,
+                    sPlayerbotAIConfig.questFirstProgressionTurnInParkFailures);
+            });
+        }
+        int firstDue = -1, incumbentDue = -1;
         for (std::size_t i = 0; i < nRanked; ++i)
         {
             Candidate const* const cand = ranked[i].c;
             if (cand->kind != Kind::QuestTurnIn)
                 continue;
             Slot const& s = slots[poolSlot[std::size_t(cand - pool.data())]];
-            if (MaxHoldDue(CompleteSince(st.complete, cand->questId), nowMs, sPlayerbotAIConfig.plannerMaxHoldSec * 1000u,
+            if (!MaxHoldDue(CompleteSince(st.complete, cand->questId), nowMs, sPlayerbotAIConfig.plannerMaxHoldSec * 1000u,
                     s.canRewardTurnIn))
+                continue;
+            if (mhq)
             {
-                top = &ranked[i];
-                reason = Reason::MaxHold;
-                forced = true;
-                ++c.maxHold;
-                break;
+                MaxHoldFacts mf;
+                mf.sameMap = cand->mapId == cur.map;
+                MapEntry const* const mapEntry = sMapStore.LookupEntry(cand->mapId);
+                mf.instanceMap = mapEntry && mapEntry->Instanceable();
+                mf.parked = (mhq & kMaxHoldNotParked) != 0 && target && target->IsTurnInParked(cand->questId);
+                mf.value = ranked[i].value;
+                std::uint32_t const refused = MaxHoldRefused(mhq, mf);
+                if (refused)
+                {
+                    // one line per refused quest and change (OB-10 04.12. (2)): the acceptance counts these per quest
+                    if (MaxHoldLineNew(st.maxHoldMarks, kMaxHoldMarks, st.maxHoldMarkNext, cand->questId, refused))
+                        sLog.outBasic("[PlanMaxHold] bot=%u level=%u quest=%u bits=%u reason=%s map=%u bot_map=%u instance=%u "
+                            "parked=%u value=%.2f", guid, cur.level, cand->questId, refused, MaxHoldRefusedName(refused),
+                            cand->mapId, cur.map, mf.instanceMap ? 1u : 0u, mf.parked ? 1u : 0u, ranked[i].value);
+                    continue;
+                }
             }
+            if (firstDue < 0)
+                firstDue = int(i);
+            if (inc.has && TargetKey(std::uint8_t(cand->kind), cand->questId, cand->destId) == inc.key)
+                incumbentDue = int(i);
+            if ((mhq & kMaxHoldIncumbent) == 0 || incumbentDue >= 0)
+                break;
         }
+        int const choice = MaxHoldChoice(mhq, firstDue, incumbentDue);
+        if (choice >= 0)
+        {
+            top = &ranked[std::size_t(choice)];
+            reason = Reason::MaxHold;
+            forced = true;
+            ++c.maxHold;
+            // bit 8 kept the due incumbent over the first due turn-in (order only); one line per quest and change, as the refusals
+            if (choice != firstDue && MaxHoldLineNew(st.maxHoldMarks, kMaxHoldMarks, st.maxHoldMarkNext,
+                    ranked[std::size_t(choice)].c->questId, kMaxHoldIncumbent))
+                sLog.outBasic("[PlanMaxHold] bot=%u level=%u quest=%u bits=%u reason=incumbent_kept first_quest=%u", guid,
+                    cur.level, ranked[std::size_t(choice)].c->questId, kMaxHoldIncumbent, ranked[std::size_t(firstDue)].c->questId);
+        }
+    }
     if (tier.fb == Fallback::R1Hold)
         reason = Reason::R1Hold;
     else if (tier.fb == Fallback::BandTableOff && !top)
