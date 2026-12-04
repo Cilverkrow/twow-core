@@ -24,6 +24,11 @@ bool HealerMayAttack(PlayerbotAI* ai);
 // which would replace its tree with the shadow placeholder; everything else returns the overlay unchanged.
 std::string CombatOverlay(Player* player, int tab, std::string const& overlay);
 
+// Part TankOverlay (twow-repo#602 T3): applied to CombatOverlay's result. With AiPlayerbot.CombatRule.TankOverlay on for the bot's
+// cohort, a combat engine that has "tank assist" (tankAssist, read by AiFactory just before) gets the overlay without "+dps assist";
+// with the part off, or for any other engine, the overlay is returned unchanged.
+std::string TankOverlay(Player* player, bool tankAssist, std::string const& overlay);
+
 // Part RestBeforePull: what the bot has to rest for before its next pull (RestNeed::None with the part off, for a cohort it does not
 // apply to, and for a bot RestGate applies to). Read by the rest node (strategy "combat rule"), "should eat" and the pull.
 RestNeed RestBeforePullNeed(PlayerbotAI* ai);

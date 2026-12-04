@@ -1930,6 +1930,14 @@ AiPlayerbot.CombatRule.HealerStart = 0
 # the overlay, per cohort, and how many got it without "+dps"; increments). Mode: 0 = off (default, rollback: the overlay as it
 # is), 1 = every bot, 2 = only cohort B (odd low guid), 3 = only cohort A (even low guid). Any other value acts like 0.
 AiPlayerbot.CombatRule.PriestOverlay = 0
+# Part TankOverlay (twow-repo#602 T3): the same overlay also goes onto tank kits. Their class set-up gives them "tank assist", and
+# "dps assist" is not its sibling, so with "+dps assist" both run and the tank also follows dps-assist targets. With the part on, a
+# combat engine that has "tank assist" when the overlay goes on gets it without the exact entry "+dps assist"; "+dps" and all other
+# entries stay. Minute line "[CombatRule] part=TankOverlay mode= overlays=A/B engines=A/B stripped=A/B" (free-bot combat engines
+# set up with the overlay, of those the tank kits, and how many got it without "+dps assist", per cohort; increments, engine
+# set-ups, not distinct bots). Mode: 0 = off (default, rollback: the overlay as it is), 1 = every bot, 2 = only cohort B (odd low
+# guid), 3 = only cohort A (even low guid). Any other value acts like 0.
+AiPlayerbot.CombatRule.TankOverlay = 0
 # Part RestBeforePull (A3-AKTIONS-VERDRAHTUNG §1.4, F7): without RestGate a bot eats only with HP in [20, 50) and drinks below 65 %
 # mana; below 20 % HP out of combat nothing runs, and it pulls the next mob at any HP. With the part on, a solo free bot (no group,
 # no real player, not in a battleground) out of combat and not attacked does not start a pull (attack anything) below RestStartHp,

@@ -61,6 +61,26 @@ std::string CombatOverlay(Player* player, int tab, std::string const& overlay)
     return WithoutEntry(overlay, "+dps");
 }
 
+std::string TankOverlay(Player* player, bool tankAssist, std::string const& overlay)
+{
+    uint32 const mode = sPlayerbotAIConfig.combatRuleTankOverlay;
+    // Part off: the overlay unchanged, nothing else is read.
+    if (!mode)
+        return overlay;
+
+    uint32 const guidLow = player->GetGUIDLow();
+    unsigned const cohort = ai::cohort::InB(guidLow) ? 1u : 0u;
+    TankOverlayCounters& c = TankOverlayGlobal();
+    c.overlays[cohort].fetch_add(1, std::memory_order_relaxed);
+    if (!tankAssist)
+        return overlay;
+    c.engines[cohort].fetch_add(1, std::memory_order_relaxed);
+    if (!ai::cohort::Applies(mode, guidLow))
+        return overlay;
+    c.stripped[cohort].fetch_add(1, std::memory_order_relaxed);
+    return WithoutEntry(overlay, TankOverlayEntry);
+}
+
 namespace
 {
 // The solo free bots of the part (as RestGate's RestBot): no group, no real player or real master, free bot, not in a battleground.
@@ -394,6 +414,26 @@ void ReportPriestOverlay()
         sPlayerbotAIConfig.combatRulePriestOverlay, enginesA, enginesB, strippedA, strippedB);
 }
 
+// "[CombatRule] part=TankOverlay mode= overlays=A/B engines=A/B stripped=A/B" - free-bot combat engines set up with the overlay,
+// of those the tank kits ("tank assist"), and how many got it without "+dps assist", per cohort.
+void ReportTankOverlay()
+{
+    static uint32 lastReport = 0;
+    uint32 const now = uint32(time(nullptr));
+    if (!sPlayerbotAIConfig.combatRuleTankOverlay || now < lastReport + 60)
+        return;
+    lastReport = now;
+    TankOverlayCounters& c = TankOverlayGlobal();
+    unsigned long long const overlaysA = Take(c.overlays[0]);
+    unsigned long long const overlaysB = Take(c.overlays[1]);
+    unsigned long long const enginesA = Take(c.engines[0]);
+    unsigned long long const enginesB = Take(c.engines[1]);
+    unsigned long long const strippedA = Take(c.stripped[0]);
+    unsigned long long const strippedB = Take(c.stripped[1]);
+    sLog.outBasic("[CombatRule] part=TankOverlay mode=%u overlays=%llu/%llu engines=%llu/%llu stripped=%llu/%llu",
+        sPlayerbotAIConfig.combatRuleTankOverlay, overlaysA, overlaysB, enginesA, enginesB, strippedA, strippedB);
+}
+
 // "[CombatRule] part=RestBeforePull mode= start_hp= start_mana= pulls=A/B pulls_low_hp=A/B pulls_low_mana=A/B refused=A/B
 // rest_ticks_hp=A/B rest_ticks_mana=A/B" - pulls of solo free bots (both cohorts) and of those below the start values, pull checks
 // the part refused, ticks the rest node fired.
@@ -517,6 +557,7 @@ void ReportCombatRule()
 {
     ReportHealerStart();
     ReportPriestOverlay();
+    ReportTankOverlay();
     ReportRestBeforePull();
     ReportProgressGuard();
     ReportTargetRule();

@@ -1284,6 +1284,9 @@ bool PlayerbotAIConfig::Initialize()
     combatRulePriestOverlay = uint32(config.GetIntDefault("AiPlayerbot.CombatRule.PriestOverlay", 0));
     if (combatRulePriestOverlay > 3)
         combatRulePriestOverlay = 0;
+    combatRuleTankOverlay = uint32(config.GetIntDefault("AiPlayerbot.CombatRule.TankOverlay", 0));
+    if (combatRuleTankOverlay > 3)
+        combatRuleTankOverlay = 0;
     combatRuleRestBeforePull = uint32(config.GetIntDefault("AiPlayerbot.CombatRule.RestBeforePull", 0));
     if (combatRuleRestBeforePull > 3)
         combatRuleRestBeforePull = 0;
@@ -2622,6 +2625,7 @@ bool PlayerbotAIConfig::Initialize()
             {"CombatRule.RestBeforePull", Value(combatRuleRestBeforePull)},
             {"CombatRule.RestStartHp", Value(combatRuleRestStartHp)},
             {"CombatRule.RestStartMana", Value(combatRuleRestStartMana)},
+            {"CombatRule.TankOverlay", Value(combatRuleTankOverlay)},
             {"CombatRule.TargetBackoffMs", Value(combatRuleTargetBackoffMs)},
             {"CombatRule.TargetRule", Value(combatRuleTargetRule)},
             {"Consumables.KindFromSpell", Value(consumablesKindFromSpell)},
