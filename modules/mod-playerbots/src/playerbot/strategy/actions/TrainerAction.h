@@ -19,6 +19,9 @@ namespace ai
         virtual bool AllowsTradeSkillTrainer(Creature const* /*creature*/) const { return false; }
         virtual bool AllowsTrainerSpell(Creature const* /*creature*/, TrainerSpell const* /*spell*/) const { return true; }
         virtual bool UsesFreeTraining() const { return false; }
+        // Diagnostics only: called by Learn with "learned", "too_expensive" or
+        // "no_spell_info" for each spell it handles. No effect on the purchase.
+        virtual void OnTrainerSpellOutcome(ObjectGuid /*trainerGuid*/, TrainerSpell const* /*spell*/, uint32 /*cost*/, char const* /*outcome*/) {}
 
     private:
         void TellHeader(Player* requester, Creature* creature);

@@ -493,8 +493,11 @@ bool RpgTrainTrigger::IsActive()
             continue;
         }
 
-        if (rosterTradeTrainer)
-            rosterTraceGate.Emit(bot, rosterPair, "trigger", "candidate", "planned_spell_available", guidP.GetEntry(), rosterTrainerDistance);
+        // F0 trainer path: the candidate line names the spell that matched (rank or
+        // recipe/secondary) and the bot's skill value/max; built only with the trace on.
+        if (rosterTradeTrainer && sPlayerbotAIConfig.professionTrainingTrace)
+            rosterTraceGate.Emit(bot, rosterPair, "trigger", "candidate", "planned_spell_available", guidP.GetEntry(), rosterTrainerDistance,
+                RosterProfessionTrainerAction::SpellTraceFields(bot, tSpell).c_str());
         return true;
     }
 
