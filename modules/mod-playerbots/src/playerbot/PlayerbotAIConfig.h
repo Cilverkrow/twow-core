@@ -1032,6 +1032,9 @@ public:
     uint32 plannerMaxCandidates = 32;
     uint32 plannerBudgetMs = 2;
     uint32 plannerDeadWaitMaxSec = 600;
+    // twow-repo#776 (CLI-ROT review 282711fa #2; AiPlayerbot.Planner.DeadWaitReset, default 0): 1 = the W8 wait counts only for its
+    // own objective pick, a pick switch / back_to_band clears it, a close outside the plan zone does not hold tier A back.
+    uint32 plannerDeadWaitReset = 0;
     float plannerDeadProbeYards = 40.0f;
     float plannerRouteFactor = 1.3f;
     uint32 plannerDangerCells = 8;
