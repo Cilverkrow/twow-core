@@ -378,6 +378,15 @@ MapUpdate.UpdatePacketsDiff = 40
 MapUpdate.UpdatePlayersDiff = 30
 MapUpdate.UpdateCellsDiff = 40
 
+# MapUpdate.UpdateCellsMaxDiff (twow-repo#807)
+#     Upper limit (ms) for the time step the cells phase hands to creatures in active cells (AI, spline and
+#     waypoint movement, dynamic objects). A region skipped while empty (MapUpdate.Empty.UpdateTime) otherwise
+#     resumes with its whole idle time as one step. Respawns, corpse decay, summon/totem timers and game objects
+#     run on absolute time or their own clock and are not affected.
+#     Values from 1 to 999 count as 1000.
+#     Default: 0 (off, the step is unchanged)
+MapUpdate.UpdateCellsMaxDiff = 0
+
 # MapUpdate.Continents.MTCells.Threads. Number of different cells to update at the sametime.
 
 MapUpdate.Continents.MTCells.Threads = 1

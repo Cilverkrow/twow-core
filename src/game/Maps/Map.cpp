@@ -64,6 +64,7 @@
 #include "Autoscaling/AutoScaler.hpp"
 #include "Logging/DatabaseLogger.hpp"
 #include "PerfStats.h"
+#include "CellsDiffClampPolicy.h"
 
 #ifdef ENABLE_ELUNA
 #include "LuaEngine.h"
@@ -1184,6 +1185,9 @@ inline void Map::UpdateCells(uint32 map_diff)
     if (diff < sWorld.getConfig(CONFIG_UINT32_MAPUPDATE_UPDATE_CELLS_DIFF))
         return;
     _lastCellsUpdate = now;
+    // twow-repo#807 (MapUpdate.UpdateCellsMaxDiff, default 0 = unchanged): a region skipped while empty resumes
+    // with its whole idle time as diff; cut it so AI and movement resume instead of replaying it in one pass.
+    diff = cells_diff::Clamp(diff, sWorld.getConfig(CONFIG_UINT32_MAPUPDATE_UPDATE_CELLS_MAX_DIFF));
 
     /// update active cells around players and active objects
     if (IsContinent() && m_cellThreads->status() == ThreadPool::Status::READY)
