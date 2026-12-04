@@ -1029,6 +1029,55 @@ void TestModeGuard()
     Require(nb == std::strlen(buf) && nb + 1 < sizeof(buf), "the longest [PlanModeHour] line fits its buffer, not cut");
 }
 
+// twow-repo#776 (CLI-ROT planner review 282711fa #2, F1-1/F2-04; AiPlayerbot.Planner.DeadWaitReset): the W8 wait belongs to one
+// objective pick. Off keeps the old rules bit for bit; on, a stale wait start and a close outside the plan zone no longer hold
+// tier A back, so tier C is reachable again.
+void TestDeadWaitReset()
+{
+    Require(ValidDeadWaitReset(0) && ValidDeadWaitReset(1) && !ValidDeadWaitReset(2) && !ValidDeadWaitReset(4294967295u),
+        "DeadWaitReset is 0 or 1");
+
+    // off: every wait start counts, whatever the pick (the old line 1698)
+    Require(DeadWaitCounts(false, 0, 7, 7, true) == 0, "off: no wait, nothing counts");
+    Require(DeadWaitCounts(false, 1000, 7, 7, true) == 1, "off: the own wait counts");
+    Require(DeadWaitCounts(false, 1000, 7, 9, true) == 1 && DeadWaitCounts(false, 1000, 7, 9, false) == 1,
+        "off: a stale wait of another pick still counts (the bug, unchanged at 0)");
+    // on: only the wait of the current objective pick counts
+    Require(DeadWaitCounts(true, 0, 7, 7, true) == 0, "on: no wait, nothing counts");
+    Require(DeadWaitCounts(true, 1000, 7, 7, true) == 1, "on: the own objective wait counts");
+    Require(DeadWaitCounts(true, 1000, 7, 9, true) == 0, "on: a wait of an earlier objective pick does not count");
+    Require(DeadWaitCounts(true, 1000, 7, 7, false) == 0, "on: a wait under a non-objective pick does not count");
+
+    // the close rule (sibling at the objective loop)
+    Require(!ClosedHoldsTierA(false, false, true) && !ClosedHoldsTierA(true, false, true), "no close, no hold");
+    Require(ClosedHoldsTierA(false, true, true) && ClosedHoldsTierA(false, true, false), "off: every close holds tier A back");
+    Require(ClosedHoldsTierA(true, true, true) && !ClosedHoldsTierA(true, true, false),
+        "on: only a close in the plan zone holds tier A back");
+
+    // the clear on a pick switch / back_to_band
+    std::uint32_t since = 5000, key = 7;
+    ClearDeadWait(false, since, key);
+    Require(since == 5000 && key == 7, "off: a pick switch clears nothing");
+    ClearDeadWait(true, since, key);
+    Require(since == 0 && key == 0, "on: a pick switch clears the wait and its pick");
+    Require(DeadWaitCounts(true, since, key, 9, true) == 0, "on: after the clear the new pick starts without a wait");
+
+    // the tier effect: zone done, band table, R1 lets go, next zone known
+    TierInput in;
+    in.eligibleA = 0;
+    in.bandTable = true;
+    in.r1Allows = true;
+    in.nextZoneKnown = true;
+    in.waitingA = 0 + DeadWaitCounts(false, 1000, 7, 9, true);
+    Require(PickTier(in).tier == Tier::B, "off: the stale wait keeps the bot in tier B (tier C blocked)");
+    in.waitingA = 0 + DeadWaitCounts(true, 1000, 7, 9, true);
+    Require(PickTier(in).tier == Tier::C, "on: the stale wait no longer blocks tier C");
+    in.waitingA = 0 + DeadWaitCounts(true, 1000, 9, 9, true);
+    Require(PickTier(in).tier == Tier::B, "on: the bot's own running wait still holds tier B");
+    in.waitingA = ClosedHoldsTierA(true, true, false) ? 1u : 0u;
+    Require(PickTier(in).tier == Tier::C, "on: a close outside the plan zone does not block tier C");
+}
+
 int main()
 {
     TestDiff();
@@ -1054,6 +1103,7 @@ int main()
     TestRule5V3();
     TestFeedFixes726();
     TestModeGuard();
+    TestDeadWaitReset();
     std::cout << "planner_shadow_policy_tests: OK\n";
     return 0;
 }

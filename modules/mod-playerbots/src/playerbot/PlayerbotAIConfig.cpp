@@ -1198,6 +1198,14 @@ bool PlayerbotAIConfig::Initialize()
     plannerMaxCandidates = uint32(config.GetIntDefault("AiPlayerbot.Planner.MaxCandidates", 32));
     plannerBudgetMs = uint32(config.GetIntDefault("AiPlayerbot.Planner.BudgetMs", 2));
     plannerDeadWaitMaxSec = plannerSec("AiPlayerbot.Planner.DeadWaitMaxSec", 600, 0, 3600);
+    // twow-repo#776 (review 282711fa #2): the W8 wait belongs to one objective pick (PlannerShadowPolicy.h DeadWaitCounts); 0 or 1,
+    // anything else is 0 (off) with one error line.
+    plannerDeadWaitReset = uint32(config.GetIntDefault("AiPlayerbot.Planner.DeadWaitReset", 0));
+    if (!ai::planner::ValidDeadWaitReset(plannerDeadWaitReset))
+    {
+        sLog.outError("[Planner] config key=Planner.DeadWaitReset value=%u result=0 (0 off, 1 on)", plannerDeadWaitReset);
+        plannerDeadWaitReset = 0;
+    }
     plannerDeadProbeYards = config.GetFloatDefault("AiPlayerbot.Planner.DeadProbeYards", 40.0f);
     plannerRouteFactor = config.GetFloatDefault("AiPlayerbot.Planner.RouteFactor", 1.3f);
     plannerDangerCells = uint32(config.GetIntDefault("AiPlayerbot.Planner.DangerCells", 8));
@@ -2697,6 +2705,7 @@ bool PlayerbotAIConfig::Initialize()
             {"Planner.DangerTopN", Value(plannerDangerTopN)},
             {"Planner.DeadProbeYards", Value(plannerDeadProbeYards)},
             {"Planner.DeadWaitMaxSec", Value(plannerDeadWaitMaxSec)},
+            {"Planner.DeadWaitReset", Value(plannerDeadWaitReset)},
             {"Planner.GiverIndex", Value(plannerGiverIndex)},
             {"Planner.GiverIndexVerify", Value(plannerGiverIndexVerify)},
             {"Planner.GiverPrefilter", Value(plannerGiverPrefilter)},
