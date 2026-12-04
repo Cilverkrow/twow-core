@@ -20,6 +20,7 @@
 #include <list>
 #include <memory>
 #include <chrono>
+#include <tuple>
 
 class WorldPacket;
 class Player;
@@ -256,6 +257,11 @@ public:
         // login and on the periodic roster check; login = true writes not_green lines too.
         void GrantPersistentRosterProfessions(Player* bot, bool login);
         std::set<std::pair<uint32, uint32>> professionGrantFinal;   // (guid, skill) not retried until the next login
+        // twow-repo#333 F1 GrantFollowRanks (ProfessionGrantPolicy.h): the follow ranks of the planned primaries the bot has, at
+        // login and on the periodic roster check, called right after GrantPersistentRosterProfessions with the same arguments.
+        void GrantPersistentRosterFollowRanks(Player* bot, bool login);
+        std::set<std::tuple<uint32, uint32, uint32>> followRankFinal;            // (guid, skill, spell) learn_failed, not retried until the next login
+        std::set<std::tuple<uint32, uint32, uint32>> followRankExpensiveLogged;  // (guid, skill, spell) too_expensive logged since the login
         bool PersistentRosterRetryReady(uint32 bot) const;
         void SchedulePersistentRosterRetry(uint32 bot, std::string const& diagnostic);
         void ClearPersistentRosterRetry(uint32 bot);

@@ -66,7 +66,7 @@ require_text("${dist}" "Any other value acts like 1 (with an error line).\nAiPla
 forbid_text("${dist}" "\nAiPlayerbot.ProfessionTraining.GrantOnInit = 0\n" "dist key still default 0")
 require_text("${config_h}" "uint32 professionTrainingGrantOnInit = 1;" "config member, default 1")
 require_text("${config_cpp}" "professionTrainingGrantOnInit = config.GetIntDefault(\"AiPlayerbot.ProfessionTraining.GrantOnInit\", 1);\n    if (professionTrainingGrantOnInit > 3)\n    {\n        sLog.outError(\"[ProfessionGrant] config key=GrantOnInit value=%u result=all (0 off = rollback, 1 all, 2 cohort B, 3 cohort A)\", professionTrainingGrantOnInit);\n        professionTrainingGrantOnInit = 1;\n    }" "config read, > 3 = the default 1")
-require_text("${config_cpp}" "            {\"PotionFind.BySpell\", Value(potionFindBySpell)},\n            {\"ProfessionTraining.GrantOnInit\", Value(professionTrainingGrantOnInit)},\n            {\"ProfessionTraining.NearRadius\"" "parsed mode in [ConfigEcho], sorted")
+require_text("${config_cpp}" "            {\"ProfessionTraining.GrantFollowRanks\", Value(professionTrainingGrantFollowRanks)},\n            {\"ProfessionTraining.GrantOnInit\", Value(professionTrainingGrantOnInit)},\n            {\"ProfessionTraining.LocalTrainerRadius\"" "parsed mode in [ConfigEcho], sorted")
 
 # 1. Login: after the plan backfill and the bags (room for the tools), inside the roster branch.
 between("${mgr}" "void RandomPlayerbotMgr::OnBotLoginInternal(Player * const bot)" "void RandomPlayerbotMgr::ProvisionPersistentRosterStarterOutfit(" login)
