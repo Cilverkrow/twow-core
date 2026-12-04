@@ -2421,6 +2421,17 @@ AiPlayerbot.QuestFirstProgression.StartZoneMinLevel.Complete = 1
 #   .AboveLevels 1..3 (default 2; other values are clamped). Without StartZoneMinLevel it does nothing.
 AiPlayerbot.QuestFirstProgression.StartZoneMinLevel.ObjectiveWindow = 0
 AiPlayerbot.QuestFirstProgression.StartZoneMinLevel.ObjectiveWindow.AboveLevels = 2
+# twow-repo#601 Q233 (OB-10 05.12.2026, bug fix behind a switch): below StartZoneMinLevel the main loop defers every point outside the
+# start zone, quest takers too (owner rule R1, unchanged). The taker pre-check ([QuestTakerCheck]) did not know that rule and counted
+# such a taker as routable, so every request of the bot became turn-in-only (no giver, no objective, no grind) and the quest was never
+# parked (live pin 3s: humans holding 233 Coldridge Valley Mail Delivery stayed at L1-2 for 24 h). With the switch the pre-check
+# answers "not now" for that taker, as the main loop does: the bot keeps questing and grinding in its start zone and hands the quest
+# in after the release. Never a park or abandon.
+#   A cohort key with its own meaning: 0 = off (default), 1 = every held bot, 2 = only cohort B (odd low guid), 3 = only cohort A
+#   (even low guid) (CohortPolicy.h); other values act like 0. Without StartZoneMinLevel it does nothing. The request keeps its
+#   giver / objective fetches only where the turn-in-only rule runs (FailureClasses with the bot in S1Cohort); a quest-book bot
+#   outside S1 only gets its grind back.
+AiPlayerbot.QuestFirstProgression.StartZoneMinLevel.TakerCheck = 0
 # twow-repo#601 quest acceptance lever (iv) (OB-00 28.10.2026, BUG FIX behind a switch, cli-quest-organic/quest-acceptance/STEP2.md):
 # the radius quest giver fetch of a quest route request (GiverRadius, the #421 B stages) asked TravelMgr for entry 0, but every
 # quest giver is filed under its quest id - so it never returned a giver. Givers reached the route choice only through the

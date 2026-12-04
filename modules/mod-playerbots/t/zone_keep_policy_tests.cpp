@@ -4,6 +4,7 @@
 #include <windows.h>
 #endif
 #include "ZoneKeepPolicy.h"
+#include "QuestFailureClassPolicy.h"   // Q233: the taker pre-check's fold and the turn-in-only rule
 
 #include <cstdint>
 #include <cstdlib>
@@ -144,6 +145,27 @@ int main()
         Require(!ObjectiveWindowOnly(6, 3, base, true, true, 2), "SZF-Q: refused: no line");
         Require(!ObjectiveWindowOnly(5, 3, base, false, true, 2) && !ObjectiveWindowOnly(5, 3, base, true, false, 2),
             "SZF-Q: OFF (unheld or not in the log): never a line");
+    }
+
+    // Q233 (StartZoneMinLevel.TakerCheck, OB-10 05.12.2026): a human at L2 (start zone 12 Elwynn) holds 233, whose only taker
+    // (714) stands in zone 1 Dun Morogh. The main loop defers that point (StartZoneDefers); with the switch the pre-check answers
+    // "not now" for it: no routable taker -> NotNow (not structural, never parked) -> not validated -> the request is not
+    // turn-in-only (TakerOnlyOffer false), so the giver / objective fetches and the grind stay.
+    {
+        namespace qfc = ai::quest_failure_class;
+        bool const gated = StartZoneGated(5, 2);
+        bool const heldByStartZone = StartZoneDefers(gated, true, false, 1);
+        Require(gated && heldByStartZone, "Q233: the main loop defers taker 714 (zone 1) for a gated L2 human (start zone 12)");
+        qfc::TakerCheck const on = qfc::FoldTakerCheck(false, heldByStartZone, false, false);
+        Require(on == qfc::TakerCheck::NotNow && !qfc::IsStructural(on), "Q233 on: the only taker is not now, never parked");
+        Require(!qfc::TakerOnlyOffer(true, on == qfc::TakerCheck::Routable), "Q233 on: not validated, so not turn-in-only");
+        qfc::TakerCheck const off = qfc::FoldTakerCheck(true, false, false, false);
+        Require(off == qfc::TakerCheck::Routable && qfc::TakerOnlyOffer(true, true), "Q233 off (old): routable, turn-in-only");
+        Require(!StartZoneDefers(StartZoneGated(5, 5), true, false, 1), "Q233: released at L5, the taker is routable again");
+        Require(!StartZoneDefers(gated, true, true, 12), "Q233: a taker inside the start zone is never held");
+        Require(ClampTakerCheckMode(0) == 0 && ClampTakerCheckMode(1) == 1 && ClampTakerCheckMode(2) == 2 &&
+            ClampTakerCheckMode(3) == 3, "Q233: modes 0..3 kept");
+        Require(ClampTakerCheckMode(4) == 0 && ClampTakerCheckMode(-1) == 0, "Q233: other modes act like 0");
     }
 
     std::cout << "zone_keep_policy_tests: all passed\n";
