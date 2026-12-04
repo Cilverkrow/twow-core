@@ -216,6 +216,7 @@ enum eConfigUInt32Values
     CONFIG_UINT32_PERFLOG_WORLD_TICK_SLOW_MS,        // twow-repo#597 (TICK-01): [WorldTickSlow] threshold, 0 = off
     CONFIG_UINT32_PERFLOG_STALL_WATCH_MS,            // twow-repo#597 (TICK-01): [StallWatch] threshold, 0 = off
     CONFIG_UINT32_PERFLOG_SLOW_RESULT_CALLBACK_MS,   // twow-repo#597 (TICK-01): [ResultsSlow] threshold, 0 = off
+    CONFIG_UINT32_PERFLOG_CELLS_SLOW_MS,             // twow-repo#807 (OB30-CELLS-SPIKE-01): [CellsSlow] threshold, 0 = off
     CONFIG_UINT32_ASYNC_QUERIES_TICK_TIMEOUT,
     CONFIG_UINT32_ASYNC_QUERIES_UNSAFE_BUDGET_MS,    // twow-repo#597 (TICK-01): unsafe callback budget per pass, 0 = none
     CONFIG_UINT32_LOGIN_PER_TICK,

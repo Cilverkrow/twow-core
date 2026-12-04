@@ -850,6 +850,17 @@ PerformanceLog.SlowResultCallbackMs = 0
 #   Default: 0 (off)
 PerformanceLog.MapTickRegion = 0
 
+# PerformanceLog.CellsSlowMs
+#   twow-repo#807 (OB30-CELLS-SPIKE-01): 0 = off; N = one line when the "cells" phase of a map update (the cells
+#   value of the "Update single map" line: cell object updates plus the motion queue) took at least N ms:
+#   "[CellsSlow] map=<id> inst=<instance/region> ms=<cells phase> creatures_updated=<n> gos=<n>
+#   grids_loaded_this_tick=<grids loaded during the phase> diff=<ms since the last cells update>
+#   objects_ms=<marking + cell objects> motion_ms=<motion queue> mvt_units=<units in it> marked_cells=<n>
+#   active_nonplayers=<n> players=<n> path=async|sync dropped=<n>". At most 20 lines a minute per map;
+#   the ones held back are counted in dropped= of the next line. Measurement only. Live suggestion: 500.
+#   Default: 0 (off)
+PerformanceLog.CellsSlowMs = 0
+
 # World.ForcedLogoutOnWorldThread
 #        twow-repo#600 (bug fix): a ban or a failed race change logged the player out on the calling thread (a map thread or the
 #        antispam worker) while map threads read the playerbots' real-player list. 1 = the session is marked and logged out by
