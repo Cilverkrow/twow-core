@@ -1,4 +1,5 @@
 #pragma once
+#include "playerbot/EatCriticalPolicy.h"
 #include "PlayerbotMgr.h"
 #include "playerbot/ValueEvictPolicy.h"
 #include "playerbot/BotPacketInbox.h"
@@ -1206,6 +1207,9 @@ protected:
     uint32 machineWalkFallbackLog = 0;
     // U1 (AiPlayerbot.Death.AcceptResurrectFirst): when the last resurrection offer arrived (0 = none); only with the key set.
     std::atomic<uint32> resurrectOfferMs{ 0 };
+    // U1 (AiPlayerbot.Food.EatAtCritical, mode != 0): the open [EatCritical] counting episode (bot thread only).
+    ai::eat_critical::Episode eatCritical;
+    void UpdateEatCriticalTrace();
     // twow-repo#575 (PATH-01 F2): set by an island hub rescue, cleared by the bot's next progress.
     std::atomic<bool> islandHubRescuePending{ false };
     // twow-repo#575 R2 (b) (QuestRescue.StartValleyFix): the last rescue target (written and read on the world thread only) and two
