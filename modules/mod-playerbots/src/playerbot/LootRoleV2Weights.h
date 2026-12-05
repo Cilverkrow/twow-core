@@ -43,7 +43,7 @@ namespace ai::loot_v2
         { 4, "subtlety", { "agi", "crit_pct", "ap", "hit_pct", "str" }, "-", "subtle" },
         { 5, "holy", { "int", "spi", "healing", "mp5", "spell_crit_pct" }, "holy", "holy" },
         { 5, "shadow", { "spell_power", "int", "spi", "spell_hit_pct", "sta" }, "shadow", "shadow" },
-        { 5, "discipline", { "int", "spi", "healing+spell_power", "mp5", "-" }, "holy", "disc" },
+        { 5, "discipline", { "int", "spi", "healing+spell_power", "mp5", "spell_hit_pct+spell_crit_pct" }, "holy", "disc" },
         { 7, "restoration", { "int", "healing", "mp5", "spell_crit_pct", "spi" }, "nature", "resto" },
         { 7, "enhancement", { "str", "agi", "crit_pct", "hit_pct", "int" }, "-", "enhance" },
         { 7, "elemental", { "spell_power", "int", "spell_crit_pct", "spell_hit_pct", "mp5" }, "nature", "elem" },
