@@ -947,6 +947,14 @@ AiPlayerbot.BotLogFile =
 # into a dungeon or battleground, on a flight path or boat, or while dead.
 # AiPlayerbot.RosterControl.SummonCooldownSeconds = 300
 
+# #778: a persistent roster bot that ignores a whispered command because the player is
+# not its master answers once ("I'm not in your group." / "I only take orders from my
+# master.") instead of staying silent, at most once per player within Seconds (10..3600).
+# Chat that is not a bot command gets no reply; who may command a bot does not change.
+# Logged as [BotCtl] cmd=<key> ... result=deny reason=not_master. 0 = silent (old).
+AiPlayerbot.StrangerReply.Enable = 0
+AiPlayerbot.StrangerReply.Seconds = 60
+
 # `.bot roster [page=N] [faction=own|alliance|horde|all] [class=<name>] [role=tank|heal|dps]
 # [level=N|A-B] [zone=<text>] [status=online|all]` lists the persistent roster bots for
 # every account rank, past the 49 entries of /who (twow-repo#419). Players see only roster
@@ -1989,6 +1997,16 @@ AiPlayerbot.CombatRule.PriestOverlay = 0
 # set-ups, not distinct bots). Mode: 0 = off (default, rollback: the overlay as it is), 1 = every bot, 2 = only cohort B (odd low
 # guid), 3 = only cohort A (even low guid). Any other value acts like 0.
 AiPlayerbot.CombatRule.TankOverlay = 0
+# Part TankTargetTrace (twow-repo#602 T3, PREREG-T3-OVERLAY §3, log only - no behaviour change): the measure of the TankOverlay /
+# PriestOverlay A/B. Per group fight of free bots in a bot-only group with a tank kit ("tank assist") or a healer priest (tab 0/1),
+# the last member out of combat writes one line "[CombatRule] part=TankTarget group= size= same_map= off_map= fighters= dur_s=
+# tanks=A/B priests=A/B switch=A/B switch_off=A/B lost=A/B tank_s=A/B heal=A/B dmg=A/B mf_imp=A/B grp_deaths= mixed= map=". Tank
+# fields by the tank's cohort: target changes, changes to a mob on nobody of the group, mobs lost from the tank to a member, sampled
+# combat seconds; priest fields by the priest's cohort: heal casts, damage casts, mind flay IMPOSSIBLE. mixed=1 = tanks or priests of
+# both cohorts. Minute line "[CombatRule] part=TankTargetSum exits= ends= emitted= dropped_disband= dropped_realplayer= dropped_nokit=
+# dedup= mixed= off_map_fights= claims=" (increments; ends = emitted + dropped_* + dedup). A 1 s sample per bot in a group fight;
+# off = one check. Mode: 1 = on; 0 (default) and every other value = off.
+AiPlayerbot.CombatRule.TankTargetTrace = 0
 # Part RestBeforePull (A3-AKTIONS-VERDRAHTUNG §1.4, F7): without RestGate a bot eats only with HP in [20, 50) and drinks below 65 %
 # mana; below 20 % HP out of combat nothing runs, and it pulls the next mob at any HP. With the part on, a solo free bot (no group,
 # no real player, not in a battleground) out of combat and not attacked does not start a pull (attack anything) below RestStartHp,
@@ -2244,6 +2262,12 @@ AiPlayerbot.QuestElite.SoloLevelsAbove = 5
 # master; beyond it the bot keeps its own activity and asks to be summoned
 # ("far_follow_hold"). 0 = no limit (old behaviour: walk any distance).
 AiPlayerbot.FarFollowMaxWalkDistance = 400
+# #779: when the real master takes a flight, a following bot within 31.6 yd of
+# the start node (the core's own reach) takes the same route (normal taxi gold;
+# the bot need not know the nodes). 0 (default until the GM acceptance) = old
+# behaviour (only within 5 yd of the
+# flight master and only on nodes the bot knows).
+AiPlayerbot.FollowTaxi.Enable = 0
 # #389 formations v2 (ring, vanguard/vorhut, rearguard/nachhut, spear/wedge,
 # triangle/dreieck, block, column/kolonne): distance between two slots in yards,
 # the cap around the leader for "ring", and the total extent of the other
@@ -4321,6 +4345,16 @@ AiPlayerbot.ActivityTrace.GrindIdleDetail = 0
 # level - bot level (0 without an own quest level), and the bot's band table row (Planner.BandTable; 0 without a table). Log only,
 # no behaviour change. 0 = off (default); any value other than 0 and 1 is off and logged at load.
 AiPlayerbot.ActivityTrace.DeathContext = 0
+# twow-repo#601 (OB-00 04.12.2026): 1 = one line per quest a bot hands in, written on the bot's own thread at its reward notes:
+# "[QuestTurnIn] bot= level= quest= ql= choices= rep= xp= money= src=packet|direct|unmarked plan_tier=A|B|C|- plan_pick=<kind>:<quest>|-
+# plan_match=0|1". [QuestReward] exists only for 2-5 reward choices; this line covers every count (choices=0..6). level = after
+# the reward; src=packet: xp and money as the reward packet sent them (money negative = required money); src=direct: the change of
+# the bot's total XP and money around RewardQuest (announce = false); src=unmarked: xp=-1 money=-1. plan_tier / plan_pick = the
+# planner's last tier and current pick (AiPlayerbot.Planner on; else "-"), plan_match=1 = the pick is this quest. The core's own
+# auto-rewards are not seen (as for [BotHour]). xp is the core's quest XP, before the AiPlayerbot.XPRate correction of free bots.
+# src=packet at the level-cap ding: xp=0 and the max-level money (the core's packet; src=direct counts it right).
+# Independent of ActivityTrace. Log only, no behaviour change. 0 = off (default).
+AiPlayerbot.ActivityTrace.TurnIn = 0
 # twow-repo#640 TELE-01 Stage B: 1 = one [BotHour] line per roster bot (no real player master) and clock hour, written on the
 # bot's own thread at its first pass in the next hour:
 # "[BotHour] bot= level= hour= online_s= xp= turnins_ok= deaths= slots_changed= upgrades= equip_loops= skill_ups= gs_delta=
@@ -5008,6 +5042,15 @@ AiPlayerbot.Rotation.FeralStealthIdleDrop = 0
 AiPlayerbot.Rotation.ArcanePowerManaGuard = 0
 # The reserve at the start in % of max mana (a value choice for a useful window; the in-aura gate is the safety). 0..60, default 20.
 AiPlayerbot.Rotation.ArcanePowerReservePct = 20
+# twow-repo#602 ROT-01 (HARM-UPSTREAM bug fix, design DESIGN-SPECROT-MAGE-WARLOCK-v0.1 §4): two mage/warlock triggers that never
+# worked. B1: the frost "cold snap" trigger used TBC ids (in vanilla 12472 is Cold Snap itself, 11958 Ice Block), so the bot tried
+# Cold Snap only while it was on cooldown. Fixed: Cold Snap known and ready, and Ice Block on cooldown at low health, or Frost Nova
+# on cooldown with an enemy within 10 yards below medium health. B2: the demonology "soul link" trigger was never registered,
+# so Soul Link was never cast by its rule; it is registered and fires only with the switch on. One line a minute when a count
+# moved:
+# "[MageWarlockTriggerFix] summary mode= cold_snap_ice_block= cold_snap_frost_nova= soul_link=" (trigger checks that fired).
+# 0 = off (default until the acceptance unit), 1 = on; any other value is 0 with an error line.
+AiPlayerbot.Rotation.MageWarlockTriggerFix = 0
 # twow-repo#703 item 4 (endless fight on an unreachable target; A3-PLAN-ZIEL, owner standing approval 09.11.2026): hotfix 8.2 ignores
 # a target the bot comes no nearer to for 300 s, then the bot picks the same mob again (ARB N1 bot 798: 12x [Unreachable] on one
 # entry, about 260 min in combat, freed only by the rescue teleport). With the key a roster bot without a real player master, with

@@ -728,6 +728,75 @@ void PlayerbotAI::TeleNoteTurnIn(uint32 questId)
         ++teleHour_.turninsRep;
 }
 
+// twow-repo#601 (AiPlayerbot.ActivityTrace.TurnIn, log only, default 0; TurnInTracePolicy.h). Bot thread only: the bot's own
+// Player, its own supervisor and plan state.
+namespace
+{
+uint64 TurnInXpTotal(Player* bot)
+{
+    uint64 total = 0;
+    for (uint32 l = 1; l < bot->GetLevel(); ++l)
+        total += sObjectMgr.GetXPForLevel(l);
+    return total + bot->GetUInt32Value(PLAYER_XP);
+}
+}
+
+void PlayerbotAI::TurnInTraceMark(uint32 questId)
+{
+    if (!sPlayerbotAIConfig.activityTraceTurnIn || !bot)
+        return;
+    turnInMark_.questId = questId;
+    turnInMark_.xpTotal = TurnInXpTotal(bot);
+    turnInMark_.money = bot->GetMoney();
+}
+
+void PlayerbotAI::TurnInTraceDirect(uint32 questId)
+{
+    if (!sPlayerbotAIConfig.activityTraceTurnIn || !bot)
+        return;
+    namespace tt = ai::turnin_trace;
+    std::int64_t const xp = tt::XpGained(turnInMark_, questId, TurnInXpTotal(bot));
+    std::int64_t const money = tt::MoneyChange(turnInMark_, questId, bot->GetMoney());
+    tt::Source const src = turnInMark_.questId == questId ? tt::Source::Direct : tt::Source::Unmarked;
+    turnInMark_ = tt::XpMark();
+    WriteTurnInTrace(questId, src, xp, money);
+}
+
+void PlayerbotAI::TurnInTracePacket(uint32 questId, uint32 xp, int32 money)
+{
+    if (!sPlayerbotAIConfig.activityTraceTurnIn || !bot)
+        return;
+    WriteTurnInTrace(questId, ai::turnin_trace::Source::Packet, xp, money);
+}
+
+void PlayerbotAI::WriteTurnInTrace(uint32 questId, ai::turnin_trace::Source src, std::int64_t xp, std::int64_t money)
+{
+    ai::turnin_trace::Facts f;
+    f.guid = bot->GetGUIDLow();
+    f.level = bot->GetLevel();
+    f.questId = questId;
+    if (Quest const* quest = sObjectMgr.GetQuestTemplate(questId))
+    {
+        f.questLevel = int32(quest->GetQuestLevel()) > 0 ? quest->GetQuestLevel() : 0;   // -1 (the player's level) shows 0
+        f.choices = quest->GetRewChoiceItemsCount();
+        f.repeatable = quest->IsRepeatable();
+    }
+    f.xp = xp;
+    f.money = money;
+    f.source = src;
+    if (sPlayerbotAIConfig.planner && supervisor_)
+    {
+        ai::planner::PlanState& plan = supervisor_->Plan();
+        f.planTier = plan.lastTier;
+        if (plan.pick.has)
+        {
+            f.planKind = ai::planner::KindName(plan.pick.kind);
+            f.planQuest = plan.pick.questId;
+        }
+    }
+    sLog.outBasic("%s", ai::turnin_trace::FormatLine(f).c_str());
+}
+
 // twow-repo#640 TELE-01 Stage B: the bot's own Player only, on its own thread. Gear: slots 0-18 with the item template and the
 // bot's stat weight (the rule EquipUpgradesAction equips by); a fishing pole in a slot keeps the slot's last item (fishing is not
 // a gear change) and the last gear score. Skills: pure values (no lure bonus). XP: the level's cumulative XP plus PLAYER_XP.
@@ -2752,6 +2821,8 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
 
     // Hotfix 8.1: [TankPath] diagnostic (tank rogue / tank shaman only).
     UpdateTankPathDiag(uint32(time(nullptr)));
+    // twow-repo#602 T3 (CombatRule.TankTargetTrace, log only): the group-fight episode; off = one bool check.
+    UpdateTankTargetTrace(uint32(time(nullptr)));
 
     // twow-repo#601 R01 L1 (AiPlayerbot.ActivityTrace, owner decision D1 19.10.2026): what a roster bot does with its
     // time, one sample a minute. Off: nothing is read or written.
@@ -4427,6 +4498,9 @@ void PlayerbotAI::OnDeath()
             // Hotfix 8.1: deaths of a bot on a tank path.
             if (tankPathOn)
                 ++tankPathWindow.deaths;
+            // twow-repo#602 T3 (CombatRule.TankTargetTrace): a death in the open group-fight episode (grp_deaths).
+            if (tankTargetFight.sampledIn)
+                tankTargetFight.cur.died = true;
 
             // #307: a death on a completed-quest turn-in route counts against
             // that route, so a revived bot does not walk back into the same mobs.
@@ -5307,6 +5381,18 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
 			uint32 teleQuestId;
 			p >> teleQuestId;
 			TeleNoteTurnIn(teleQuestId);
+		}
+		// twow-repo#601 (AiPlayerbot.ActivityTrace.TurnIn, log only, default 0): the [QuestTurnIn] line of the packet reward source.
+		// Player::SendQuestReward writes quest id, 0x03, xp, money (below max level; at max level 0 and the max-level money).
+		// It checks the level after GiveXP: a turn-in that dings the cap sends xp 0 and the max-level money (core packet as is).
+		// Off: one config read.
+		if (sPlayerbotAIConfig.activityTraceTurnIn && packet.size() >= 16)
+		{
+			WorldPacket p(packet);
+			p.rpos(0);
+			uint32 traceQuestId, traceFlags, traceXp, traceMoney;
+			p >> traceQuestId >> traceFlags >> traceXp >> traceMoney;
+			TurnInTracePacket(traceQuestId, traceXp, static_cast<int32>(traceMoney));
 		}
 		// A3 step 3 planner P-2b (AiPlayerbot.Planner, default 0; OB-10 B2): the planner's own reward note, with or without a quest
 		// book (the planner labels a repeatable quest that left the log quest_reward by it). Off: one config read.
@@ -6833,6 +6919,174 @@ void PlayerbotAI::UpdateTankPathDiag(uint32 now)
             bot->GetMapId(), bot->GetInstanceId(), tankPathWindow.pulls, tankPathWindow.combatSamples * ai::tank_path_diag::SampleSeconds,
             tankPathWindow.AggroPercent(), tankPathWindow.taunts, tankPathWindow.deaths);
     tankPathWindow.Restart(now);
+}
+
+// twow-repo#602 T3 (AiPlayerbot.CombatRule.TankTargetTrace; design DESIGN-TANKTARGETTRACE-v0.2, OB-10 05.12.2026). Log only: the
+// bot's own group-fight episode. Edges from the active engine (every way out of a fight: OnCombatEnded, death, the Reset path).
+// Reads only this bot, its own hostile references and the mobs on them (same Map), and its group's member list.
+void PlayerbotAI::UpdateTankTargetTrace(uint32 now)
+{
+    ai::tank_target::BotFight& tt = tankTargetFight;
+    if (!sPlayerbotAIConfig.combatRuleTankTargetTrace)
+    {
+        if (tt.sampledIn)
+        {
+            tt.sampledIn = false;
+            tt.inFight.store(false, std::memory_order_release);
+        }
+        return;
+    }
+    if (now == tt.lastSample)
+        return;
+    tt.lastSample = now;
+
+    bool const inCombat = currentEngine == engines[(uint8)BotState::BOT_STATE_COMBAT];
+    Group* const group = bot->GetGroup();
+    if (!tt.sampledIn)
+    {
+        if (!inCombat || !group)
+            return;
+        // Enter edge: a new episode.
+        tt.cur = ai::tank_target::FightAcc();
+        tt.cur.start = now;
+        tt.cur.end = now;
+        tt.cur.tank = HasStrategy("tank assist", BotState::BOT_STATE_COMBAT);
+        tt.cur.priest = ai::combat_rule::HealerPriest(uint32(bot->getClass()), AiFactory::GetPlayerKitTab(bot));
+        tt.cur.cohortB = ai::cohort::InB(bot->GetGUIDLow());
+        tt.prevVictim = 0;
+        tt.mobs.Clear();
+        tt.sampledIn = true;
+        tt.inFight.store(true, std::memory_order_release);
+    }
+
+    if (inCombat)
+    {
+        tt.cur.end = now;
+        if (!tt.cur.tank || !group)
+            return;
+        ++tt.cur.tankS;
+        // switch / switch_off: the tank's own victim changed after its first target of the fight.
+        if (Unit* const victim = bot->GetVictim())
+        {
+            uint64 const victimGuid = victim->GetObjectGuid().GetRawValue();
+            if (victimGuid != tt.prevVictim)
+            {
+                if (tt.prevVictim)
+                {
+                    ++tt.cur.switches;
+                    Unit* const victimOfVictim = victim->GetVictim();
+                    bool const onTank = victimOfVictim == bot;
+                    bool const onMember = victimOfVictim && victimOfVictim->IsPlayer() && group->IsMember(victimOfVictim->GetObjectGuid());
+                    if (!onTank && !onMember)
+                        ++tt.cur.switchOff;
+                }
+                tt.prevVictim = victimGuid;
+            }
+        }
+        // lost: a mob with the tank on its threat list that had the tank as victim and now has a group member, the tank alive and
+        // within 30 yd of it.
+        for (HostileReference* ref = sServerFacade.GetHostileRefManager(bot).getFirst(); ref; ref = ref->next())
+        {
+            Unit* const mob = ref->getSource()->getOwner();
+            if (!mob)
+                continue;
+            Unit* const mobVictim = mob->GetVictim();
+            uint64 const mobGuid = mob->GetObjectGuid().GetRawValue();
+            if (mobVictim == bot)
+                tt.mobs.NoteOnTank(mobGuid);
+            else if (mobVictim && mobVictim->IsPlayer() && group->IsMember(mobVictim->GetObjectGuid()) && bot->IsAlive() &&
+                     bot->GetDistance(mob) <= 30.0f && tt.mobs.NoteOnMember(mobGuid))
+                ++tt.cur.lost;
+        }
+        return;
+    }
+
+    // Exit edge: publish the episode, then clear inFight (release) - members read the snapshot only after seeing inFight false.
+    tt.cur.end = now;
+    tt.last.Publish(tt.cur);
+    tt.sampledIn = false;
+    tt.inFight.store(false, std::memory_order_release);
+    ai::tank_target::Global().exits.fetch_add(1, std::memory_order_relaxed);
+    EmitTankTargetFight(now);
+}
+
+// The last member out writes the group fight's line. Members are read only on this Map object (GetBotAIOnMapOf) and only through
+// their atomics (inFight acquire, then the snapshot); members on another Map are counted as off_map.
+void PlayerbotAI::EmitTankTargetFight(uint32 now)
+{
+    ai::tank_target::Counters& c = ai::tank_target::Global();
+    Group* const group = bot->GetGroup();
+    ai::tank_target::FightAcc const self = tankTargetFight.last.Read();
+    ai::tank_target::FightLine line;
+    uint32 size = 0;
+    uint32 sameMap = 0;
+    uint32 offMap = 0;
+    bool realPlayer = !sRandomPlayerbotMgr.IsFreeBot(bot) || HasRealPlayerMaster();
+    if (group)
+    {
+        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+        {
+            ++size;
+            Player* const member = ref->getSource();
+            if (!member || !SameMapObject(bot, member))
+            {
+                ++offMap;
+                continue;
+            }
+            PlayerbotAI* const memberAi = GetBotAIOnMapOf(bot, member);
+            if (!memberAi || !sRandomPlayerbotMgr.IsFreeBot(member))
+            {
+                realPlayer = true;
+                continue;
+            }
+            ++sameMap;
+            ai::tank_target::BotFight const& fight = memberAi->TankTargetFight();
+            if (fight.inFight.load(std::memory_order_acquire))
+                return;   // not the last one out: the member still in the fight writes the line
+            ai::tank_target::FightAcc const episode = fight.last.Read();
+            if (ai::tank_target::Overlaps(episode, self))
+                line.Add(episode);
+        }
+    }
+
+    c.ends.fetch_add(1, std::memory_order_relaxed);
+    if (!group)
+    {
+        c.droppedDisband.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    if (realPlayer)
+    {
+        c.droppedRealPlayer.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    if (!line.HasKit())
+    {
+        c.droppedNoKit.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    if (!ai::tank_target::GlobalClaims().Claim(group->GetId(), line.start, now))
+    {
+        c.dedup.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    c.emitted.fetch_add(1, std::memory_order_relaxed);
+    if (line.Mixed())
+        c.mixed.fetch_add(1, std::memory_order_relaxed);
+    if (offMap)
+        c.offMapFights.fetch_add(1, std::memory_order_relaxed);
+    sLog.outBasic("[CombatRule] part=TankTarget group=%u size=%u same_map=%u off_map=%u fighters=%u dur_s=%u tanks=%u/%u priests=%u/%u "
+        "switch=%u/%u switch_off=%u/%u lost=%u/%u tank_s=%u/%u heal=%u/%u dmg=%u/%u mf_imp=%u/%u grp_deaths=%u mixed=%u map=%u",
+        group->GetId(), size, sameMap, offMap, line.fighters, line.Duration(), line.tanks[0], line.tanks[1], line.priests[0],
+        line.priests[1], line.switches[0], line.switches[1], line.switchOff[0], line.switchOff[1], line.lost[0], line.lost[1],
+        line.tankS[0], line.tankS[1], line.heal[0], line.heal[1], line.dmg[0], line.dmg[1], line.mfImp[0], line.mfImp[1],
+        line.grpDeaths, line.Mixed() ? 1u : 0u, bot->GetMapId());
+}
+
+void PlayerbotAI::NoteTankTargetImpossible(std::string const& actionName)
+{
+    if (tankTargetFight.sampledIn && tankTargetFight.cur.priest && actionName == "mind flay")
+        ++tankTargetFight.cur.mfImp;
 }
 
 bool PlayerbotAI::IsInDeathLoop() const
@@ -9277,6 +9531,26 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
                 break;
             }
         }
+    }
+
+    // twow-repo#602 T3 (CombatRule.TankTargetTrace): heal and damage casts of a healer priest in an open group-fight episode.
+    if (tankTargetFight.sampledIn && tankTargetFight.cur.priest)
+    {
+        bool healEffect = false;
+        bool periodicHeal = false;
+        bool schoolDamage = false;
+        bool periodicDamage = false;
+        for (uint32 i = 0; i < MAX_EFFECT_INDEX; ++i)
+        {
+            healEffect = healEffect || pSpellInfo->Effect[i] == SPELL_EFFECT_HEAL;
+            schoolDamage = schoolDamage || pSpellInfo->Effect[i] == SPELL_EFFECT_SCHOOL_DAMAGE;
+            periodicHeal = periodicHeal || pSpellInfo->EffectApplyAuraName[i] == SPELL_AURA_PERIODIC_HEAL;
+            periodicDamage = periodicDamage || pSpellInfo->EffectApplyAuraName[i] == SPELL_AURA_PERIODIC_DAMAGE;
+        }
+        if (ai::tank_target::IsHealCast(healEffect, periodicHeal))
+            ++tankTargetFight.cur.heal;
+        if (ai::tank_target::IsDamageCast(schoolDamage, periodicDamage))
+            ++tankTargetFight.cur.dmg;
     }
 
     aiObjectContext->GetValue<ai::PositionMap&>("position")->Get()["random"].Reset();

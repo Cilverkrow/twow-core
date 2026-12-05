@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "WarlockTriggers.h"
 #include "WarlockActions.h"
+#include "playerbot/MageWarlockTriggerFixPolicy.h"
 
 using namespace ai;
 
@@ -209,7 +210,16 @@ bool DemonicSacrificeTrigger::IsActive()
 
 bool SoulLinkTrigger::IsActive()
 {
-	return ai->HasSpell(19028) && !ai->HasAura(19028, bot) && AI_VALUE(Unit*, "pet target");
+	// twow-repo#602 ROT-01 B2 (AiPlayerbot.Rotation.MageWarlockTriggerFix): this trigger was never registered, so the demonology
+	// "soul link" rule never fired. Registered now; switch off = the old behaviour (never fires).
+	if (!sPlayerbotAIConfig.rotationMageWarlockTriggerFix)
+		return false;
+
+	if (!(ai->HasSpell(ai::mw_fix::SoulLinkSpellId) && !ai->HasAura(ai::mw_fix::SoulLinkSpellId, bot) && AI_VALUE(Unit*, "pet target")))
+		return false;
+
+	ai::mw_fix::Global().soulLink.fetch_add(1, std::memory_order_relaxed);
+	return true;
 }
 
 bool NoSpecificPetTrigger::IsActive()

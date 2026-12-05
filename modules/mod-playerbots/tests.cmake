@@ -383,6 +383,21 @@ add_test(NAME elite_quest_policy
   COMMAND elite_quest_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
+# twow-repo#601 (AiPlayerbot.ActivityTrace.TurnIn, log only, default 0): the [QuestTurnIn] line, labels and the XP / money change
+# around a mark (TurnInTracePolicy.h).
+add_executable(turnin_trace_policy_tests
+  "${PB_MODULE_DIR}/t/turnin_trace_policy_tests.cpp")
+
+target_include_directories(turnin_trace_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(turnin_trace_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME turnin_trace_policy
+  COMMAND turnin_trace_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
 # twow-repo#601 R01 v4: S1Cohort / S3Cohort - for which bots the S1 / S3 key groups act (cohort mode in one realm).
 add_executable(r01_cohort_policy_tests
   "${PB_MODULE_DIR}/t/r01_cohort_policy_tests.cpp")
@@ -446,6 +461,21 @@ set_target_properties(roster_list_policy_tests PROPERTIES
 
 add_test(NAME roster_list_policy
   COMMAND roster_list_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+# twow-repo#778 OB15-CMD-STRANGER-REPLY: command match, reply texts, Seconds clamp and the per-(bot, player) gate
+# (StrangerReplyPolicy.h); the call site in PlayerbotMgr.cpp is pinned by t/contracts.d/stranger_reply_source_contract_tests.cmake.
+add_executable(stranger_reply_policy_tests
+  "${PB_MODULE_DIR}/t/stranger_reply_policy_tests.cpp")
+
+target_include_directories(stranger_reply_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(stranger_reply_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME stranger_reply_policy
+  COMMAND stranger_reply_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
 add_test(NAME roster_list_source_contract
@@ -3100,6 +3130,18 @@ add_test(NAME arcane_power_guard_policy
   COMMAND arcane_power_guard_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
+# twow-repo#602 ROT-01 B1/B2 (design DESIGN-SPECROT-MAGE-WARLOCK-v0.1 §4): mage/warlock trigger fixes, pure parts
+# (MageWarlockTriggerFixPolicy.h); contract in t/contracts.d.
+add_executable(mage_warlock_trigger_fix_policy_tests
+  "${PB_MODULE_DIR}/t/mage_warlock_trigger_fix_policy_tests.cpp")
+target_include_directories(mage_warlock_trigger_fix_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+set_target_properties(mage_warlock_trigger_fix_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+add_test(NAME mage_warlock_trigger_fix_policy
+  COMMAND mage_warlock_trigger_fix_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
 # twow-repo#601 R01 L1 (AiPlayerbot.ActivityTrace, owner decision D1 19.10.2026): [BotActivity] / [BotActivityMin].
 add_executable(bot_activity_policy_tests
   "${PB_MODULE_DIR}/t/bot_activity_policy_tests.cpp")
@@ -5503,3 +5545,20 @@ foreach(pb_contract IN LISTS pb_contracts_d)
       "-DCORE_SOURCE_DIR=${PB_MODULE_DIR}/../.."
       -P "${pb_contract}")
 endforeach()
+
+# twow-repo#602 T3 (AiPlayerbot.CombatRule.TankTargetTrace, log only): the pure parts of the group-fight trace (snapshot, lost
+# tracker, fight line, cohort attribution, bounded claims).
+add_executable(tank_target_trace_policy_tests
+  "${PB_MODULE_DIR}/t/tank_target_trace_policy_tests.cpp")
+
+target_link_libraries(tank_target_trace_policy_tests PRIVATE Threads::Threads)
+
+target_include_directories(tank_target_trace_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(tank_target_trace_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME tank_target_trace_policy
+  COMMAND tank_target_trace_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")

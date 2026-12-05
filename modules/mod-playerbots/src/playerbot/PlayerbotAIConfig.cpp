@@ -2,6 +2,7 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/playerbot.h"
 #include "playerbot/PathFailPolicy.h"
+#include "playerbot/StrangerReplyPolicy.h"   // twow-repo#778: StrangerReply.Seconds loader clamp
 #include "playerbot/IslandGuardPolicy.h"   // twow-repo#575 A3 step 4 M-c: Path.IslandGuard loader clamps
 #include "playerbot/CorpseRunFirstPolicy.h"   // twow-repo#575 A3 step 4 S4-1: Revive.CorpseRunFirst loader clamps
 #include "playerbot/LootHoldPolicy.h"   // twow-repo#575 H1: Loot.HoldTravelWhileLootable.MaxSeconds clamp
@@ -10,6 +11,7 @@
 #include "playerbot/RepopDeadOnlyPolicy.h"    // twow-repo#575 A3 step 4 S4-2: Rescue.RepopDeadOnly loader clamp
 #include "playerbot/PosStuckPolicy.h"
 #include "playerbot/CombatRulePolicy.h"   // A3 step 5: CombatRule.RestStartHp / RestStartMana loader clamps
+#include "playerbot/TankTargetTracePolicy.h"   // twow-repo#602 T3 (CombatRule.TankTargetTrace): 1 = on, every other value = off
 #include "playerbot/RoutePrecheckPolicy.h"
 #include "playerbot/AreaTeamPolicy.h"
 #include "playerbot/BgFillPolicy.h"
@@ -71,6 +73,7 @@
 #include "playerbot/DeathContextPolicy.h"   // P2 review (ActivityTrace.DeathContext): 1 = on, every other value = off
 #include "playerbot/FeralStealthIdlePolicy.h"   // CLI-Deep 05911ee7 (Rotation.FeralStealthIdleDrop): the mode clamp
 #include "playerbot/ArcanePowerGuardPolicy.h"   // twow-repo#602 ROT-01 (Rotation.ArcanePowerManaGuard): the 0/1 clamp, the reserve clamp
+#include "playerbot/MageWarlockTriggerFixPolicy.h"   // twow-repo#602 ROT-01 (Rotation.MageWarlockTriggerFix): the 0/1 clamp
 #include "playerbot/BotCostPolicy.h"    // BOT-COST-01 (twow-repo#808, BotCostTrace): 1 = on, every other value = off
 
 #include <iostream>
@@ -578,6 +581,7 @@ bool PlayerbotAIConfig::Initialize()
     activityTraceStuckReason = config.GetBoolDefault("AiPlayerbot.ActivityTrace.StuckReason", false);   // A3-HARM-UPSTREAM T40 follow-up (OB-00 (a) 16.11.; log only, default 0)
     activityTraceIdleDetail = config.GetBoolDefault("AiPlayerbot.ActivityTrace.IdleDetail", false);   // twow-repo#601 (OB-00 28.10.2026)
     activityTraceGrindIdleDetail = config.GetBoolDefault("AiPlayerbot.ActivityTrace.GrindIdleDetail", false);   // twow-repo#601 (OB-00 20.11.2026)
+    activityTraceTurnIn = config.GetBoolDefault("AiPlayerbot.ActivityTrace.TurnIn", false);   // twow-repo#601 (OB-00 04.12.2026; log only)
     // twow-repo#640 TELE-01 Stage B (OB-00 28.11.2026): 1 = on; 0 and every other value = off (TeleHourPolicy.h Enabled)
     telemetryEnable = ai::tele_hour::Enabled(config.GetIntDefault("AiPlayerbot.Telemetry.Enable", 0));
     botUpdateTrace = config.GetBoolDefault("AiPlayerbot.BotUpdateTrace", false);
@@ -778,6 +782,13 @@ bool PlayerbotAIConfig::Initialize()
             sLog.outError("[ArcanePowerGuard] AiPlayerbot.Rotation.ArcanePowerManaGuard takes only 0 or 1; the guard stays off (0)");
     }
     rotationArcanePowerReservePct = ai::ap_guard::ClampReservePct(config.GetIntDefault("AiPlayerbot.Rotation.ArcanePowerReservePct", 20));
+    {
+        // twow-repo#602 ROT-01 B1/B2: only 0 or 1; any other value leaves the fixes off with an error line.
+        bool mwFixBad = false;
+        rotationMageWarlockTriggerFix = ai::mw_fix::ClampMode(config.GetIntDefault("AiPlayerbot.Rotation.MageWarlockTriggerFix", 0), mwFixBad);
+        if (mwFixBad)
+            sLog.outError("[MageWarlockTriggerFix] AiPlayerbot.Rotation.MageWarlockTriggerFix takes only 0 or 1; the fixes stay off (0)");
+    }
     rotationUnreachableGiveUp = config.GetIntDefault("AiPlayerbot.Rotation.UnreachableGiveUp", 0);   // twow-repo#703 item 4
     if (rotationUnreachableGiveUp > 3)
     {
@@ -1372,6 +1383,7 @@ bool PlayerbotAIConfig::Initialize()
     combatRuleTankOverlay = uint32(config.GetIntDefault("AiPlayerbot.CombatRule.TankOverlay", 0));
     if (combatRuleTankOverlay > 3)
         combatRuleTankOverlay = 0;
+    combatRuleTankTargetTrace = ai::tank_target::ClampMode(config.GetIntDefault("AiPlayerbot.CombatRule.TankTargetTrace", 0));
     combatRuleRestBeforePull = uint32(config.GetIntDefault("AiPlayerbot.CombatRule.RestBeforePull", 0));
     if (combatRuleRestBeforePull > 3)
         combatRuleRestBeforePull = 0;
@@ -1511,6 +1523,7 @@ bool PlayerbotAIConfig::Initialize()
         questEliteSoloLevelsAbove = ai::elite_quest::DefaultSoloLevelsAbove;
     }
     farFollowMaxWalkDistance = config.GetFloatDefault("AiPlayerbot.FarFollowMaxWalkDistance", 400.0f);
+    followTaxiEnable = config.GetBoolDefault("AiPlayerbot.FollowTaxi.Enable", false);
     formationSpacing = config.GetFloatDefault("AiPlayerbot.Formation.Spacing", 2.0f);
     formationCircleMaxRadius = config.GetFloatDefault("AiPlayerbot.Formation.CircleMaxRadius", 15.0f);
     formationMaxExtent = config.GetFloatDefault("AiPlayerbot.Formation.MaxExtent", 30.0f);
@@ -2268,6 +2281,16 @@ bool PlayerbotAIConfig::Initialize()
     rosterControlGmMinSecurity = config.GetIntDefault("AiPlayerbot.RosterControl.GmMinSecurity", 3);
     // #292: seconds between two player summons of the same roster bot.
     rosterSummonCooldownSeconds = config.GetIntDefault("AiPlayerbot.RosterControl.SummonCooldownSeconds", 300);
+    // twow-repo#778: StrangerReply (StrangerReplyPolicy.h); Seconds 10..3600, else 60 (logged).
+    strangerReplyEnable = config.GetBoolDefault("AiPlayerbot.StrangerReply.Enable", false);
+    strangerReplySeconds = config.GetIntDefault("AiPlayerbot.StrangerReply.Seconds", ai::stranger_reply::DefaultSeconds);
+    {
+        int32 const strangerReplySecondsRaw = int32(strangerReplySeconds);
+        strangerReplySeconds = ai::stranger_reply::ClampSeconds(strangerReplySecondsRaw);
+        if (int32(strangerReplySeconds) != strangerReplySecondsRaw)
+            sLog.outError("[BotCtl] config key=StrangerReply.Seconds value=%d result=%u (valid 10..3600)", strangerReplySecondsRaw,
+                strangerReplySeconds);
+    }
     // twow-repo#419: `.bot roster`, the roster bot list for every account rank.
     // Off by default; the funserver profile switches it on.
     rosterListEnabled = config.GetBoolDefault("AiPlayerbot.RosterList.Enabled", false);
@@ -2694,6 +2717,7 @@ bool PlayerbotAIConfig::Initialize()
             {"ActivityTrace.IdleDetail", Value(activityTraceIdleDetail)},
             {"ActivityTrace.StuckDetail", Value(activityTraceStuckDetail)},
             {"ActivityTrace.StuckReason", Value(activityTraceStuckReason)},
+            {"ActivityTrace.TurnIn", Value(activityTraceTurnIn)},
             {"AltBot.PlayerListFix", Value(altBotPlayerListFix)},
             {"BotCheats", Value(botCheatMask)},
             {"BotCostTrace", Value(botCostTrace)},
@@ -2737,6 +2761,7 @@ bool PlayerbotAIConfig::Initialize()
             {"CombatRule.RestStartHp", Value(combatRuleRestStartHp)},
             {"CombatRule.RestStartMana", Value(combatRuleRestStartMana)},
             {"CombatRule.TankOverlay", Value(combatRuleTankOverlay)},
+            {"CombatRule.TankTargetTrace", Value(combatRuleTankTargetTrace)},
             {"CombatRule.TargetBackoffMs", Value(combatRuleTargetBackoffMs)},
             {"CombatRule.TargetRule", Value(combatRuleTargetRule)},
             {"Consumables.KindFromSpell", Value(consumablesKindFromSpell)},
@@ -2760,6 +2785,7 @@ bool PlayerbotAIConfig::Initialize()
             {"Equip.AfterRollWon", Value(equipAfterRollWon)},
             {"EquipDiagnostics.Trace", Value(equipDiagnosticsTrace)},
             {"Flee.RingDistance", Value(fleeRingDistance)},
+            {"FollowTaxi.Enable", Value(followTaxiEnable)},
             {"Food.EatAtCritical", Value(foodEatAtCritical)},
             {"Gather.FishingSkillCheck", Value(gatherFishingSkillCheck)},
             {"Gather.QuestHerbFilter", Value(gatherQuestHerbFilter)},
@@ -2987,6 +3013,7 @@ bool PlayerbotAIConfig::Initialize()
             {"Rotation.InvalidTargetQuiet", Value(rotationInvalidTargetQuiet)},
             {"Rotation.KnownSpellNodes", Value(rotationKnownSpellNodes)},
             {"Rotation.LosCacheMs", Value(rotationLosCacheMs)},
+            {"Rotation.MageWarlockTriggerFix", Value(rotationMageWarlockTriggerFix)},
             {"Rotation.MeleeFleeBreak", Value(rotationMeleeFleeBreak)},
             {"Rotation.MeleeFleeBreak.Ranged", Value(rotationMeleeFleeBreakRanged)},
             {"Rotation.MeleeSkipAttacking", Value(rotationMeleeSkipAttacking)},
@@ -3011,6 +3038,8 @@ bool PlayerbotAIConfig::Initialize()
             {"Rotation.UnreachableGiveUp", Value(rotationUnreachableGiveUp)},
             {"Rotation.UnreachableLock", Value(rotationUnreachableLock)},
             {"Rpg.TurnInFirst", Value(rpgTurnInFirst)},
+            {"StrangerReply.Enable", Value(strangerReplyEnable)},
+            {"StrangerReply.Seconds", Value(strangerReplySeconds)},
             {"Supervisor", Value(supervisor)},
             {"Supervisor.Arbiter", Value(supervisorArbiter)},
             {"Supervisor.ArbiterProbe", Value(supervisorArbiterProbe)},

@@ -4,6 +4,7 @@
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/RandomPlayerbotMgr.h"
+#include "playerbot/TankTargetTracePolicy.h"
 #include "playerbot/strategy/Strategy.h"
 
 #include <chrono>
@@ -434,6 +435,32 @@ void ReportTankOverlay()
         sPlayerbotAIConfig.combatRuleTankOverlay, overlaysA, overlaysB, enginesA, enginesB, strippedA, strippedB);
 }
 
+// "[CombatRule] part=TankTargetSum exits= ends= emitted= dropped_disband= dropped_realplayer= dropped_nokit= dedup= mixed=
+// off_map_fights= claims=" (twow-repo#602 T3, CombatRule.TankTargetTrace, log only): the fight accounting of the per-fight lines
+// (increments; ends = emitted + dropped_* + dedup), and the claim map pruned to its 10-minute window (OB-10: bounded).
+void ReportTankTarget()
+{
+    static uint32 lastReport = 0;
+    uint32 const now = uint32(time(nullptr));
+    if (!sPlayerbotAIConfig.combatRuleTankTargetTrace || now < lastReport + 60)
+        return;
+    lastReport = now;
+    ai::tank_target::GlobalClaims().Prune(now);
+    ai::tank_target::Counters& c = ai::tank_target::Global();
+    unsigned long long const exits = Take(c.exits);
+    unsigned long long const ends = Take(c.ends);
+    unsigned long long const emitted = Take(c.emitted);
+    unsigned long long const disband = Take(c.droppedDisband);
+    unsigned long long const realPlayer = Take(c.droppedRealPlayer);
+    unsigned long long const noKit = Take(c.droppedNoKit);
+    unsigned long long const dedup = Take(c.dedup);
+    unsigned long long const mixed = Take(c.mixed);
+    unsigned long long const offMap = Take(c.offMapFights);
+    sLog.outBasic("[CombatRule] part=TankTargetSum exits=%llu ends=%llu emitted=%llu dropped_disband=%llu dropped_realplayer=%llu "
+        "dropped_nokit=%llu dedup=%llu mixed=%llu off_map_fights=%llu claims=%llu", exits, ends, emitted, disband, realPlayer, noKit,
+        dedup, mixed, offMap, (unsigned long long)ai::tank_target::GlobalClaims().Size());
+}
+
 // "[CombatRule] part=RestBeforePull mode= start_hp= start_mana= pulls=A/B pulls_low_hp=A/B pulls_low_mana=A/B refused=A/B
 // rest_ticks_hp=A/B rest_ticks_mana=A/B" - pulls of solo free bots (both cohorts) and of those below the start values, pull checks
 // the part refused, ticks the rest node fired.
@@ -558,6 +585,7 @@ void ReportCombatRule()
     ReportHealerStart();
     ReportPriestOverlay();
     ReportTankOverlay();
+    ReportTankTarget();
     ReportRestBeforePull();
     ReportProgressGuard();
     ReportTargetRule();

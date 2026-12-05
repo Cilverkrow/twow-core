@@ -77,7 +77,7 @@ function(check_switch config_h config_cpp conf_dist out)
       "supervisor = uint32(config.GetIntDefault(\"AiPlayerbot.Supervisor\", 0));"
       "if (!ai::supervisor::ValidMode(supervisor))"
       "        supervisor = 0;"
-      "            {\"Rpg.TurnInFirst\", Value(rpgTurnInFirst)},\n            {\"Supervisor\", Value(supervisor)},\n            {\"Supervisor.Arbiter\"")
+      "            {\"StrangerReply.Seconds\", Value(strangerReplySeconds)},\n            {\"Supervisor\", Value(supervisor)},\n            {\"Supervisor.Arbiter\"")
     string(FIND "${config_cpp}" "${needle}" at)
     if(at EQUAL -1)
       set(${out} "PlayerbotAIConfig.cpp: missing ${needle}" PARENT_SCOPE)

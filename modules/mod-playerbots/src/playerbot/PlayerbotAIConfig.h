@@ -516,6 +516,9 @@ public:
     bool nonGmFreeSummon;
     uint32 rosterControlGmMinSecurity;
     uint32 rosterSummonCooldownSeconds;
+    // twow-repo#778: a roster bot answers a stranger's whispered command once per player and window (default off).
+    bool strangerReplyEnable = false;
+    uint32 strangerReplySeconds = 60;
     bool rosterListEnabled;
     uint32 rosterListMinIntervalMs;
     uint32 rosterListPageSize;
@@ -691,6 +694,7 @@ public:
     bool activityTraceStuckReason = false;  // A3-HARM-UPSTREAM T40 follow-up (OB-00 (a) 16.11.): AiPlayerbot.ActivityTrace.StuckReason - [StuckReason] after each [StuckDetail] (log only, default 0)
     bool activityTraceIdleDetail = false;  // twow-repo#601: AiPlayerbot.ActivityTrace.IdleDetail - [IdleDetail] per idle episode (start, end)
     bool activityTraceGrindIdleDetail = false;  // twow-repo#601: AiPlayerbot.ActivityTrace.GrindIdleDetail - [GrindIdleDetail] per grind_idle episode (start with cause, end)
+    bool activityTraceTurnIn = false;  // twow-repo#601 (OB-00 04.12.2026): AiPlayerbot.ActivityTrace.TurnIn - [QuestTurnIn] per turn-in (TurnInTracePolicy.h; log only, default 0)
     bool telemetryEnable = false;  // twow-repo#640 TELE-01 Stage B: AiPlayerbot.Telemetry.Enable - [BotHour] per roster bot and hour (TeleHourPolicy.h; log only, default 0)
     bool botUpdateTrace = false;  // twow-repo#541: [BotUpdate] per-minute distribution of PlayerbotAI::UpdateAI wall time
     bool botUpdateTraceTick = false;  // twow-repo#597 (TICK-01): [BotUpdateSlow] ends with " tick=<world loop> region=<map>.<inst>"
@@ -785,6 +789,7 @@ public:
     uint32 rotationFeralStealthIdleDrop = 0;  // CLI-Deep 05911ee7 (OB-10 go 05.12.2026): a stealthed feral out of combat drops Prowl unless attacked, near enemy players, in a BG/dungeon or with a stealthed master (its non-combat engine had no unstealth trigger and "stealthed" blocks every move); 0 off, 1 all, 2 cohort B, 3 cohort A, > 3 = 1, < 0 = 0
     uint32 rotationArcanePowerManaGuard = 0;  // twow-repo#602 ROT-01 (HARM-UPSTREAM bug fix, design v0.4 after the OB-10 review 05.12.2026): the Turtle Arcane Power kills its caster below 10 % mana; a mage bot starts it only with mana for floor + all ticks + margin + reserve + what its mana shields can still drain and casts nothing during it that would go below the floor + remaining ticks, no new mana shield during it (ArcanePowerGuardPolicy.h); 0 off (default until the acceptance unit), 1 on, other values 0 + error line
     uint32 rotationArcanePowerReservePct = 20;  // ... the reserve at the start in % of max mana (a value choice; gate 2 is the safety), clamped 0..60
+    uint32 rotationMageWarlockTriggerFix = 0;  // twow-repo#602 ROT-01 (HARM-UPSTREAM bug fix, design DESIGN-SPECROT-MAGE-WARLOCK-v0.1 §4): B1 the frost Cold Snap trigger used TBC ids (tried Cold Snap only while it was on cooldown), B2 the demonology "soul link" trigger was never registered; 0 off (default until the acceptance unit), 1 on, other values 0 + error line (MageWarlockTriggerFixPolicy.h)
     uint32 rotationFollowUnstealth = 0;  // twow-repo#630 follow-up: a rogue following a real player out of combat, dungeons and BGs drops stealth while the master moves or it catches up, above follow (ReachDropPolicy.h); 0 off, 1 all, 2 cohort B
     uint32 rotationUnreachableGiveUp = 0;  // twow-repo#703 item 4: cohort mode (0 off, 1 all, 2 cohort B, 3 cohort A; other -> 0): a roster bot on its own (no group or not its leader) gives up a target after 3 [Unreachable] on its guid within 30 min - engagement dropped, 1800 s ignore, quest camp marked 1800 s (UnreachableGiveUpPolicy.h)
     uint32 rotationUnreachableLock = 0;  // twow-repo#703 item 4b: cohort mode (0 off, 1 all, 2 cohort B, 3 cohort A; other -> 0): after that give-up a bot on its own (no group) does not pick the guid, nor its entry within 100 yd of the spot, for 1800 s, self-defence excepted; needs Rotation.UnreachableGiveUp (UnreachableGiveUpPolicy.h)
@@ -1123,6 +1128,9 @@ public:
     // TankOverlay (twow-repo#602 T3): a tank kit (combat engine with "tank assist") gets the RandomBotCombatStrategies overlay without
     // "+dps assist". 0 off (default, overlay unchanged), 1 all, 2 cohort B, 3 cohort A; other = 0.
     uint32 combatRuleTankOverlay = 0;
+    // TankTargetTrace (twow-repo#602 T3, PREREG-T3-OVERLAY §3, log only): one "[CombatRule] part=TankTarget" line per group fight of
+    // free bots with a tank kit or a healer priest, plus the minute line part=TankTargetSum. 1 on; 0 and every other value off.
+    uint32 combatRuleTankTargetTrace = 0;
     // RestBeforePull: a solo free bot does not pull below RestStartHp (or RestStartMana with a mana pool) and eats / drinks first through
     // the rule's rest node (strategy "combat rule", added only where the part applies). 0 off (default), 1 all, 2 cohort B, 3 cohort A.
     uint32 combatRuleRestBeforePull = 0;
@@ -1217,6 +1225,8 @@ public:
     // #303 part 2: a bot does not walk more than this far to a real-player
     // master (0 = no limit); beyond it the bot waits and asks to be summoned.
     float farFollowMaxWalkDistance = 400.0f;
+    // twow-repo#779: a following bot within TaxiStartReach of its real master's start node takes the master's flight.
+    bool followTaxiEnable = false;
     // #389 formations v2: slot spacing and caps (owner 2026-09-27).
     float formationSpacing = 2.0f;
     float formationCircleMaxRadius = 15.0f;

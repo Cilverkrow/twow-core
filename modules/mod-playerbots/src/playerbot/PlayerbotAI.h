@@ -30,11 +30,13 @@
 #include "playerbot/BotSavePolicy.h"
 #include "playerbot/StallGuardPolicy.h"
 #include "playerbot/CombatRulePolicy.h"   // A3 step 5 (CombatRule.ProgressGuard): the combat progress clock
+#include "playerbot/TankTargetTracePolicy.h"   // twow-repo#602 T3 (CombatRule.TankTargetTrace): the group-fight state (plain data)
 #include "playerbot/SupervisorPolicy.h"   // A3 step 5: the CombatLoop event a ProgressGuard break leaves (plain data)
 #include "playerbot/PlannerShadow.h"      // A3 step 3 planner P-2b: the reward note and the relocation source (plain data)
 #include "playerbot/ManagerInboxPolicy.h"   // A3 step 6 T30-0: the last group edge this bot posted (plain data)
 #include "playerbot/EliteQuestPolicy.h"   // WS30-ELITE-QUEST-01: the scope entry of EliteQuestScope (plain data)
 #include "playerbot/ArcanePowerGuardPolicy.h"   // twow-repo#602 ROT-01 (Rotation.ArcanePowerManaGuard): the own aura sample
+#include "playerbot/TurnInTracePolicy.h"   // twow-repo#601 (ActivityTrace.TurnIn): the XP mark of [QuestTurnIn] (plain data)
 #include <atomic>
 #include <functional>
 #include <mutex>
@@ -854,6 +856,13 @@ public:
     void LogDeathContext();
     // Hotfix 8.1: [TankPath] diagnostic for bots on a tank path (4.3 / 7.3).
     void UpdateTankPathDiag(uint32 now);
+    // twow-repo#602 T3 (AiPlayerbot.CombatRule.TankTargetTrace, log only): the bot's group-fight episode, one sample a second; the last
+    // member out writes "[CombatRule] part=TankTarget" (TankTargetTracePolicy.h).
+    void UpdateTankTargetTrace(uint32 now);
+    // The fight state group members read (inFight acquire, then the snapshot; TankTargetTracePolicy.h).
+    ai::tank_target::BotFight const& TankTargetFight() const { return tankTargetFight; }
+    // A healer priest's mind flay ended IMPOSSIBLE (Engine), counted for the open fight.
+    void NoteTankTargetImpossible(std::string const& actionName);
     // twow-repo#575 (PATH-01 F4, AiPlayerbot.CustomRaceStartZones): the walk to the island machine along the travel graph;
     // false = no graph walk (the caller walks straight as before).
     bool WalkToMachineByGraph(float x, float y, float z, uint32 now);
@@ -1170,6 +1179,8 @@ protected:
         bool wasDead = false;
     };
     TeleHourState teleHour_;
+    ai::turnin_trace::XpMark turnInMark_;   // twow-repo#601 (ActivityTrace.TurnIn): XP and money before the last RewardQuest
+    void WriteTurnInTrace(uint32 questId, ai::turnin_trace::Source src, std::int64_t xp, std::int64_t money);
     void TeleHourTick(uint32 now);
     void TeleSnapshot(TeleHourSnap& snap, TeleHourSnap const* last);
     // twow-repo#601 (AiPlayerbot.ActivityTrace.StuckDetail): one [StuckDetail] line per stuck episode.
@@ -1534,6 +1545,12 @@ public:
     // twow-repo#640 TELE-01 Stage B (AiPlayerbot.Telemetry.Enable, default 0): one turn-in for the bot's [BotHour] line, called next
     // to both reward sources (the NoteQuestRewarded calls and the reward packet). Off: one config read. Bot thread only.
     void TeleNoteTurnIn(uint32 questId);
+    // twow-repo#601 (AiPlayerbot.ActivityTrace.TurnIn, log only, default 0; TurnInTracePolicy.h): the [QuestTurnIn] line.
+    // TurnInTraceMark before RewardQuest with announce = false (the bot's total XP and money), TurnInTraceDirect after it, and
+    // TurnInTracePacket at the reward packet (announce = true). Off: one config read each. Bot thread only.
+    void TurnInTraceMark(uint32 questId);
+    void TurnInTraceDirect(uint32 questId);
+    void TurnInTracePacket(uint32 questId, uint32 xp, int32 money);
     // A3 step 3 planner P-2b (AiPlayerbot.Planner, default 0; OB-10 B2): the planner's own reward note, filled by the two reward
     // sources with or without a quest book, taken by Supervisor::PlanTick. Bot thread only.
     ai::planner::RewardNotes& PlannerRewardNotes() { return plannerRewardNotes_; }
@@ -1663,6 +1680,9 @@ protected:
     ai::tank_path_diag::Window tankPathWindow;
     uint32 tankPathLastSample = 0;
     bool tankPathOn = false;
+    // twow-repo#602 T3 (CombatRule.TankTargetTrace): own episode (own thread) + the published snapshot (read by members on this Map).
+    ai::tank_target::BotFight tankTargetFight;
+    void EmitTankTargetFight(uint32 now);
 	bool m_suppressAreaTriggerRelay = false;
 	// GUID-shadow of `master` so we can verify the pointer is still
 	// alive each tick without dereferencing it. Set in SetMaster().
