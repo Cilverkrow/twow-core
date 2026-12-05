@@ -10,6 +10,7 @@
 #include "QuestLoopPolicy.h"
 #include "AreaLevelPolicy.h"
 #include "PosStuckPolicy.h"
+#include "QuestScriptCreditPolicy.h"   // AiPlayerbot.QuestScriptCredit: the H3b re-assert bound per WORK phase
 #include "QuestSearchPolicy.h"   // twow-repo#601 quest acceptance step 1b: GiverDropCounts
 #include "QuestSourcePolicy.h"   // A3 step 2 QB-S: the static facts of a quest objective source
 #include <atomic>    // A3 step 3 T02-a: TravelTarget::writeGen_
@@ -513,6 +514,8 @@ namespace ai
 		std::string GetPosStr() const { return wPosition->to_string(); }
 
 		int32 GetEntry() const { if (!tDestination) return 0; return tDestination->GetEntry(); }
+		// AiPlayerbot.QuestScriptCredit: the rpg target re-asserts of the current WORK phase (the [QuestScriptCredit] line's reasserts=).
+		uint32 GetQuestScriptReasserts() const { return questScriptReassert.count; }
 		TravelStatus GetStatus() const { return m_status; }
 		TravelState GetTravelState();
 		GuidPosition GetGroupmember() { return groupMember; }
@@ -704,6 +707,10 @@ namespace ai
         // twow-repo#601 turn_in hold (QuestLoop.RelationArriveRpgTarget): on arrival at an open giver / taker its nearest spawn
         // becomes the rpg target with the hand-in / accept as the next rpg action.
         void SetRelationRpgTarget();
+        // AiPlayerbot.QuestScriptCredit (default 0): at a script-credit objective (a table GO, negative entry) the nearest GO of the
+        // entry becomes the rpg target with "rpg use" next: on arrival (arrival = true, a new WORK phase) and again in WORK when the
+        // target was dropped, bounded by quest_script_credit::NextReassert (OB-10 d-1).
+        void SetQuestScriptUseRpgTarget(bool arrival);
         // twow-repo#333 P1-aa (AiPlayerbot.ProfessionTraining.TripNoGrind): on arrival of an open profession trip (kind: ProfessionTravelPolicy.h
         // kTripKind*) its NPC becomes the rpg target with "rpg buy" / "rpg train" as the next rpg action; stockArrival = within IsIn's 5 yd.
         void SetProfessionTripRpgTarget(uint8 kind, bool stockArrival);
@@ -786,6 +793,8 @@ namespace ai
         // episode series (in memory only, one each per bot).
         pos_stuck::State posStuck;
         pos_stuck::Episodes posStuckEpisodes;
+        // AiPlayerbot.QuestScriptCredit: the re-assert bound of the current WORK phase (reset on arrival).
+        quest_script_credit::ReassertState questScriptReassert;
         // Observes the travel target in TRAVEL; true when an episode ended it (the caller returns).
         bool ObservePosStuck();
 	};
