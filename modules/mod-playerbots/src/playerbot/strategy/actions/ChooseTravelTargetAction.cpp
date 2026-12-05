@@ -2121,7 +2121,7 @@ bool ChooseTravelTargetAction::SetBestTarget(Player* requester, TravelTarget* ta
                     ai->TellDebug(requester, "Skipping destination after repeated deaths there.", "debug travel");
                     ++lastRejects.deathSuppressed;
                     if (persistentTarget)   // twow-repo#601 F5 (diagnostic): which rule set the suppression
-                        ++lastSuppressSources[std::min<std::size_t>(persistentTarget->DestinationSuppressSource(destination), ai::contested_objective::SourceGather - 1)];
+                        ++lastSuppressSources[ai::contested_objective::SlotOf(persistentTarget->DestinationSuppressSource(destination))];
                     continue;
                 case CandidateSkip::QuestLoopSuppressed:
                     ai->TellDebug(requester, "Skipping quest objective after repeated failures.", "debug travel");

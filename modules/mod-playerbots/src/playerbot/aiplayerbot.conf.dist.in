@@ -2699,6 +2699,15 @@ AiPlayerbot.Path.RouteFailDetail.LinesPerMinute = 10
 # counting down). 1 = an empty route makes the move fail: travel targets count the retry and cool down, rpg
 # targets are dropped. A path that collapses with a route keeps the old answer. 0 = old behaviour (default).
 AiPlayerbot.Path.HonestRouteFail = 0
+# twow-repo#575 F4-3 (P2 review row 12, BEHAVIOUR CHANGE, "nach Abnahme an"): when the move retries of a travel target run out, the
+# target cools down; only a progress-aware turn-in left a record (#485 park), so a quest objective, giver or grind spot the bot
+# cannot reach was picked again after the cooldown (live 04.12.: 47 % of [RouteFailDetail] lines were such re-asks). Max > 0: a
+# roster bot on its own (no real player master, not forced, not in combat / dead / on a flight or transport / resting) counts these
+# cooldowns per destination; at Max the destination is suppressed for this bot for Seconds, like a death-suppressed one
+# (death_suppressed, ",route:N" in death_suppressed_by=), with one [MoveFailSuppress] line. Max 0..10, 0 = off (default);
+# Seconds 60..86400 (default 1800).
+AiPlayerbot.Path.MoveFailSuppress.Max = 0
+AiPlayerbot.Path.MoveFailSuppress.Seconds = 1800
 # twow-repo#575 (QFO 41747, BEHAVIOUR CHANGE, "nach Abnahme an"): a target on a navmesh island (Tower of Azora turn-in,
 # QFO14 22.10.2026) gets a partial path that ends short of it. Once the bot stood at that end, every MoveTo built the
 # same path, moved nowhere and reported success: no travel retry, no cooldown, no failed turn-in, up to 100 min idle.

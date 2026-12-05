@@ -1370,6 +1370,8 @@ public:
     float pathPosStuckProgress = 5.0f;  // yards closer that count as progress and restart the window, clamped 1..50
     uint32 pathPosStuckEpisodeMinutes = 30;  // an episode within this many minutes of the previous one escalates the series, clamped 5..240
     uint32 pathPosStuckRateMinutes = 30;  // at most one unstuck / home bind per bot in this many minutes, clamped 5..240
+    uint32 pathMoveFailSuppressMax = 0;  // twow-repo#575 F4-3: move-retry cooldowns of one destination before it is suppressed for this roster bot, clamped 0..10, 0 = off
+    uint32 pathMoveFailSuppressSeconds = 1800;  // how long such a destination is suppressed (seconds), clamped 60..86400
     // twow-repo#575 / #601 (OB-00 04.11.2026): "combat stuck" / "combat long stuck" count the fight with the current target
     // (from the combat start, restarted on a target change; CombatStuckClockPolicy.h) instead of the stale "time since last change"
     // of "combat::self target". 0 off (default), 1 all, 2 cohort B, 3 cohort A; any other value acts like 0.
