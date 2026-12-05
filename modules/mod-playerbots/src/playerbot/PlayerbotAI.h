@@ -659,6 +659,9 @@ public:
 
     SpellCastResult CheckSpellTargetAlignment(SpellEntry const* spellInfo, Unit* target);
 
+    // twow-repo#602 ROT-01 (AiPlayerbot.Rotation.ArcanePowerManaGuard): gate 1 for ArcanePowerTrigger (true with the guard off).
+    bool ArcanePowerStartReady();
+
     virtual bool CanCastSpell(std::string name, Unit* target, uint8 effectMask, Item* itemTarget = nullptr, bool ignoreRange = false, bool ignoreInCombat = false, bool ignoreMount = false, SpellCastResult* checkResult = nullptr);
     bool CanCastSpell(uint32 spellid, Unit* target, uint8 effectMask, bool checkHasSpell = true, Item* itemTarget = nullptr, bool ignoreRange = false, bool ignoreInCombat = false, bool ignoreMount = false, SpellCastResult* checkResult = nullptr);
     bool CanCastSpell(uint32 spellid, GameObject* goTarget, uint8 effectMask, bool checkHasSpell = true, bool ignoreRange = false, bool ignoreInCombat = false, bool ignoreMount = false, SpellCastResult* checkResult = nullptr);
@@ -1215,6 +1218,8 @@ protected:
     // with the switch off too) and the guard of every CanCastSpell overload (switch on only; ArcanePowerGuardPolicy.h).
     ai::ap_guard::Sample apSample;
     void UpdateArcanePowerSample();
+    void LogArcanePowerWindow(bool died);
+    bool ArcanePowerStartCheck(SpellEntry const* spellInfo, uint32 cost, bool& badData);
     bool ArcanePowerGuardBlocks(SpellEntry const* spellInfo, Spell* spell);
     // twow-repo#575 (PATH-01 F2): set by an island hub rescue, cleared by the bot's next progress.
     std::atomic<bool> islandHubRescuePending{ false };

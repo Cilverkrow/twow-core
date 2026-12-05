@@ -55,28 +55,31 @@ int main()
     {
         SpellFacts g = f;
         g.auraType = 65;
-        Require(!Valid(g) && !StartAllowed(g, 5000, 5000, 0, 0, false), "another aura on effect 1: blocked");
+        Require(!Valid(g) && !StartAllowed(g, 5000, 5000, 0, 0, 0), "another aura on effect 1: blocked");
         g = f;
         g.amount = 0;
-        Require(!Valid(g) && !StartAllowed(g, 5000, 5000, 0, 0, false), "no drain amount: blocked");
+        Require(!Valid(g) && !StartAllowed(g, 5000, 5000, 0, 0, 0), "no drain amount: blocked");
         g = f;
         g.amplitudeMs = 0;
-        Require(!Valid(g) && !StartAllowed(g, 5000, 5000, 0, 0, false), "no tick interval: blocked");
+        Require(!Valid(g) && !StartAllowed(g, 5000, 5000, 0, 0, 0), "no tick interval: blocked");
         g = f;
         g.durationMs = 0;
-        Require(!Valid(g) && !StartAllowed(g, 5000, 5000, 0, 0, false), "no duration: blocked");
+        Require(!Valid(g) && !StartAllowed(g, 5000, 5000, 0, 0, 0), "no duration: blocked");
     }
 
     // 4. Gate 1 at 5000 max mana, 1 %, 20 ticks: keep = 500 floor + 20 * 50 + 50 margin = 1550; reserve 20 % = 1000 -> 2550.
     Require(Keep(5000, 50, 20) == 1550, "keep after the start");
-    Require(StartAllowed(f, 2550, 5000, 0, 20, false), "exactly the need: start");
-    Require(!StartAllowed(f, 2549, 5000, 0, 20, false), "one below the need: no start");
-    Require(StartAllowed(f, 2650, 5000, 100, 20, false) && !StartAllowed(f, 2649, 5000, 100, 20, false), "own cost counted");
-    Require(StartAllowed(f, 1550, 5000, 0, 0, false) && !StartAllowed(f, 1549, 5000, 0, 0, false), "reserve 0: floor + ticks + margin");
-    Require(StartAllowed(f, 4550, 5000, 0, 60, false) && StartAllowed(f, 4550, 5000, 0, 99, false), "reserve clamped to 60 inside");
-    Require(!StartAllowed(f, 5000, 5000, 0, 0, true), "mana shield up: no start (OB-10 (b))");
-    Require(!StartAllowed(f, 50, 5000, 100, 0, false), "mana below the cost: no start");
-    Require(!StartAllowed(f, 0, 0, 0, 0, false), "no mana pool: no start");
+    Require(StartAllowed(f, 2550, 5000, 0, 20, 0), "exactly the need: start");
+    Require(!StartAllowed(f, 2549, 5000, 0, 20, 0), "one below the need: no start");
+    Require(StartAllowed(f, 2650, 5000, 100, 20, 0) && !StartAllowed(f, 2649, 5000, 100, 20, 0), "own cost counted");
+    Require(StartAllowed(f, 1550, 5000, 0, 0, 0) && !StartAllowed(f, 1549, 5000, 0, 0, 0), "reserve 0: floor + ticks + margin");
+    Require(StartAllowed(f, 4550, 5000, 0, 60, 0) && StartAllowed(f, 4550, 5000, 0, 99, 0), "reserve clamped to 60 inside");
+    // A mana shield blocks only through the mana it can still drain (OB-10 05.12.): need 1550 + drain.
+    Require(StartAllowed(f, 5000, 5000, 0, 0, 3450) && !StartAllowed(f, 5000, 5000, 0, 0, 3451), "shield drain added to the need");
+    Require(ShieldDrain(1000, 2.0f) == 2000 && ShieldDrain(1001, 1.5f) == 1502 && ShieldDrain(100, 0.25f) == 25, "shield drain, rounded up");
+    Require(ShieldDrain(0, 2.0f) == 0 && ShieldDrain(-5, 2.0f) == 0 && ShieldDrain(1000, 0.0f) == 0, "spent shield or no multiplier: no drain");
+    Require(!StartAllowed(f, 50, 5000, 100, 0, 0), "mana below the cost: no start");
+    Require(!StartAllowed(f, 0, 0, 0, 0, 0), "no mana pool: no start");
 
     // 5. Gate 2 while the aura is up, 10 ticks left: keep = 500 + 10 * 50 + 50 = 1050.
     Require(CastAllowed(2000, 5000, 950, 50, 10, false), "cast leaves exactly keep: allowed");
@@ -100,7 +103,11 @@ int main()
     Require(DeathInWindow(s, 0x100u), "ms clock wrap inside the window");
 
     // 8. No line without a count, and the counters are increments.
-    Require(!AnyCount(0, 0, 0) && AnyCount(1, 0, 0) && AnyCount(0, 1, 0) && AnyCount(0, 0, 1), "line only with a count");
+    Require(!AnyCount(0, 0, 0, 0) && AnyCount(1, 0, 0, 0) && AnyCount(0, 1, 0, 0) && AnyCount(0, 0, 1, 0) && AnyCount(0, 0, 0, 1),
+        "line only with a count");
+    Require(WindowTicks(20000, 1000) == 20 && WindowTicks(19999, 1000) == 19 && WindowTicks(5000, 0) == 0, "window ticks");
+    Sample fresh;
+    Require(!fresh.open && fresh.seenMs == 0 && fresh.casts == 0 && fresh.amplitudeMs == 0, "a fresh sample is closed and empty");
     Counters& c = Global();
     Require(c.checks.load() == 0 && c.blockedStart.load() == 0 && c.deathsApWindow.load() == 0, "counters start at 0");
     c.blockedCast.fetch_add(3);
