@@ -519,6 +519,7 @@ public:
     // twow-repo#778: a roster bot answers a stranger's whispered command once per player and window (default off).
     bool strangerReplyEnable = false;
     uint32 strangerReplySeconds = 60;
+    bool dungeonRunEnable = false;  // twow-repo#751: run driver for pure bot DUNGEON groups (T34 couples to it)
     bool rosterListEnabled;
     uint32 rosterListMinIntervalMs;
     uint32 rosterListPageSize;

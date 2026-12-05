@@ -963,6 +963,16 @@ AiPlayerbot.BotLogFile =
 AiPlayerbot.StrangerReply.Enable = 0
 AiPlayerbot.StrangerReply.Seconds = 60
 
+# twow-repo#751 (design v1.1, OB-10 05.12.2026): DungeonRun.Enable = 1: the run driver takes a pure bot DUNGEON group the
+# group manager formed (T34, BotGroups.Manager.Types bit 4; T34 forms such groups only with this key on and a registered
+# dungeon clear hook, i.e. DungeonClear.AutoRun = 1), waits until all 5 fresh member reports show one instance of the
+# dungeon, starts the dungeon clear run, and ends it on the run end, a wipe (all dead, or more than 3 dead for 120 s), a
+# changed group, or the time limits (gather 15 min, run 90 min). End: stop the run, revive the dead, leave the instance
+# (homebind after 120 s: forced_exit), hand the group back for disbanding, then reset the instance after the manager's ack.
+# [DungeonRun] state=<ready|start|running|abort|exit|ended|reset|...> group=<id> leader=<guid> map=<id> reason=<...>
+# 0 = off (default): nothing is tracked, read or reported.
+AiPlayerbot.DungeonRun.Enable = 0
+
 # `.bot roster [page=N] [faction=own|alliance|horde|all] [class=<name>] [role=tank|heal|dps]
 # [level=N|A-B] [zone=<text>] [status=online|all]` lists the persistent roster bots for
 # every account rank, past the 49 entries of /who (twow-repo#419). Players see only roster

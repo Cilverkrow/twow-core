@@ -5604,3 +5604,20 @@ set_target_properties(tank_target_trace_policy_tests PROPERTIES
 add_test(NAME tank_target_trace_policy
   COMMAND tank_target_trace_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+# twow-repo#751 part B (OB-15, design v1 + v1.1): run driver decisions (DungeonRunDriverPolicy.h) and the A <-> B boxes and
+# member report store (DungeonRunBridge.h); the wiring is pinned by t/contracts.d/dungeon_run_driver_source_contract_tests.cmake.
+add_executable(dungeon_run_driver_policy_tests
+  "${PB_MODULE_DIR}/t/dungeon_run_driver_policy_tests.cpp")
+
+target_link_libraries(dungeon_run_driver_policy_tests PRIVATE Threads::Threads)
+
+target_include_directories(dungeon_run_driver_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(dungeon_run_driver_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME dungeon_run_driver_policy
+  COMMAND dungeon_run_driver_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
