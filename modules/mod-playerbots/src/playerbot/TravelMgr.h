@@ -250,6 +250,22 @@ namespace ai
 		float DistanceTo(const WorldPosition& pos) const { return sqrt(sqDistance(pos)); }
 		// twow-repo#627 S7: the destination has points on the map of pos (OnMap is protected in WorldWpSquare).
 		bool HasPointsOnMap(const WorldPosition& pos) const { return OnMap(pos); }
+		// twow-repo#627 H-NP1 (QuestGroups.Manager.LeadReach): the distance as DistanceTo measures it, but over the map square of
+		// at only - no portal route to another map (OB-10 a4981514 (1)); FLT_MAX when the destination has no point on that map.
+		float SameMapDistanceTo(const WorldPosition& at) const
+		{
+			float best = FLT_MAX;
+			ForEachSubSquare([&](const MapWpSquare& sq)
+			{
+				if (sq.GetMapId() == at.getMapId())
+				{
+					float const d = sq.sqDistance(at);
+					if (d < best)
+						best = d;
+				}
+			});
+			return best == FLT_MAX ? FLT_MAX : sqrt(best);
+		}
 
 		float GetRadiusMin() { return radiusMin; }
 

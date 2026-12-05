@@ -418,6 +418,9 @@ struct Rules
     // twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck, default 0 = off): QUEST groups start only from a candidate whose wish
     // can lead (leader = the highest level of those), a bucket without one is a form_reject; minute2 appends the H-NP0 fields.
     bool leadCheck = false;
+    // twow-repo#627 H-NP1 (QuestGroups.Manager.LeadReach, default 0 = off): the bots narrow their probe; minute2 appends the H-NP1
+    // refusal stages after the H-NP0 fields (only together with leadCheck).
+    bool leadReach = false;
     // twow-repo#627 keep-together (QuestGroups.Manager.KeepTogether, default 0 = off): the bots act on their own (KeepTogetherPolicy.h);
     // the manager only appends their counts to minute2.
     bool keepTogether = false;
@@ -1109,7 +1112,18 @@ inline int AppendLeadCheck(char* buf, std::size_t size, int n, MinuteCounts cons
         n += std::snprintf(buf + n, size - std::size_t(n), " leave_no_lead=%llu form_reject_no_dest=%llu probes=%llu probe_us=%llu"
             " probe_can_lead=%llu", (unsigned long long)m.leave[std::size_t(EndReason::NoLead)], (unsigned long long)m.formRejectNoDest,
             (unsigned long long)m.probes, (unsigned long long)m.probeUs, (unsigned long long)m.probeCanLead);
-    for (std::size_t i = 1; i < ai::lead_probe::kRejects && n > 0 && std::size_t(n) < size; ++i)
+    for (std::size_t i = 1; i < ai::lead_probe::kRejectsLeadCheck && n > 0 && std::size_t(n) < size; ++i)
+        n += std::snprintf(buf + n, size - std::size_t(n), " probe_rej_%s=%llu", ai::lead_probe::RejectName(ai::lead_probe::Reject(i)),
+            (unsigned long long)m.probeRej[i]);
+    return n;
+}
+
+// twow-repo#627 H-NP1 (QuestGroups.Manager.LeadReach > 0 with LeadCheck 1 only): appended after AppendLeadCheck (n = the length so
+// far) - probe_rej_no_enemy= probe_rej_no_enemy_go= probe_rej_far= probe_rej_color= (increments, OB-10 a4981514 (2)/(3): the
+// gameobject targets and the color stage each on their own). Key 0 never calls it: the H-NP0 tail as before.
+inline int AppendLeadReach(char* buf, std::size_t size, int n, MinuteCounts const& m)
+{
+    for (std::size_t i = ai::lead_probe::kRejectsLeadCheck; i < ai::lead_probe::kRejects && n > 0 && std::size_t(n) < size; ++i)
         n += std::snprintf(buf + n, size - std::size_t(n), " probe_rej_%s=%llu", ai::lead_probe::RejectName(ai::lead_probe::Reject(i)),
             (unsigned long long)m.probeRej[i]);
     return n;
@@ -1183,6 +1197,8 @@ public:
         // WS30-ELITE-QUEST-01 E4 refusal lock (OB-10 Q2): only while the floor and the wish skip are both on.
         if (!r.eliteFormOk || !r.wishSkipBlocked)
             eliteLock_.clear();
+        // twow-repo#627 H-NP1 (QuestGroups.Manager.LeadReach): its minute2 stages only together with the lead check.
+        leadReach_ = r.leadCheck && r.leadReach;
         // twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck): the bots' probe counts of this pass into the minute (key on only).
         leadCheck_ = r.leadCheck;
         if (leadCheck_)
@@ -3308,6 +3324,8 @@ private:
             int n3 = n2;
             if (leadCheck_)   // twow-repo#627 H-NP0: the key's fields at the end of the line (key 0: the line as before)
                 n3 = AppendLeadCheck(buf, sizeof(buf), n2, minute_);
+            if (leadReach_)   // twow-repo#627 H-NP1: its stages after the H-NP0 fields (key 0: the H-NP0 tail as before)
+                n3 = AppendLeadReach(buf, sizeof(buf), n3, minute_);
             if (keepTogether_)   // twow-repo#627 keep-together: its fields after those (key 0: the line as before)
                 AppendKeep(buf, sizeof(buf), n3, minute_);
             io.Line(buf);
@@ -3353,6 +3371,7 @@ private:
     // twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck): this pass's key, and per bucket the minute of its last form_reject
     // line (at most one line per bucket and 10 minutes; every reject counted).
     bool leadCheck_ = false;
+    bool leadReach_ = false;      // twow-repo#627 H-NP1: this pass's LeadReach (with LeadCheck), its minute2 stages
     bool keepTogether_ = false;   // twow-repo#627 keep-together: this pass's key (minute2 fields)
     std::unordered_map<std::uint64_t, std::uint32_t> leadRejectLineMin_;
     std::uint32_t deadHours_ = dead_quest::kHoursDefault;
