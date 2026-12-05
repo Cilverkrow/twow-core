@@ -90,6 +90,7 @@
 #include "playerbot/ReachLosPolicy.h"   // twow-repo#594 (Rotation.ReachLosClose): [ReachLos] minute line
 #include "playerbot/CastLosGatePolicy.h"   // twow-repo#602 (Rotation.CastLosGate): [CastLosGate] minute line
 #include "playerbot/LosCachePolicy.h"   // twow-repo#602 (Rotation.LosCacheMs): cached= / reach_early= in the [CastLosGate] line
+#include "playerbot/SpecRotationPolicy.h"   // twow-repo#602 ROT-01 P1: [SpecRotation] summary (Rotation.SpecMage / Rotation.SpecWarlock)
 #include "playerbot/CastWhileMovingPolicy.h"   // twow-repo#602 (Rotation.CastStopFirst): [CastStopFirst] minute line
 #include "playerbot/MeleeSkipPolicy.h"   // twow-repo#602 (Rotation.MeleeSkipAttacking): [MeleeSkip] minute line
 #include "playerbot/InvalidTargetPolicy.h"   // twow-repo#602 (Rotation.InvalidTargetQuiet): [InvalidTarget] minute line
@@ -2504,6 +2505,7 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
     ReportOomBackoff();   // twow-repo#602 ROT-01 3c-B: [OomBackoff] once per minute (AiPlayerbot.Rotation.OomBackoff)
     ReportPriestOomMelee();   // twow-repo#602 ROT-01 I-1: [PriestOomMelee] once per minute (AiPlayerbot.Rotation.PriestOomMelee)
     ReportMeleeFleeBreak(); // twow-repo#602: [MeleeFleeBreak] once per minute (AiPlayerbot.Rotation.MeleeFleeBreak)
+    ai::spec_rotation::Report();   // twow-repo#602 ROT-01 P1: [SpecRotation] summary once per minute when a count moved (Rotation.SpecMage / SpecWarlock)
     ReportFleeAway();       // twow-repo#602 (c): [FleeAway] once per minute (AiPlayerbot.Rotation.FleeAway)
     ReportReachLos();       // twow-repo#594: [ReachLos] once per minute (AiPlayerbot.Rotation.ReachLosClose)
     ReportDarkRuneGate();   // twow-repo#602 ROT-01 3c: [DarkRuneGate] once per minute (AiPlayerbot.Rotation.DarkRuneGate)

@@ -4636,6 +4636,19 @@ AiPlayerbot.Rotation.CastTrace = 0
 # slot"). At load: "[SpecPath] loaded paths= with_tab= mismatches=" (+ one "[SpecPath] mismatch" line per path whose
 # key disagrees with its level 10 link). 0 = off (default), 1 = all bots, 2 = only cohort B (odd low guid, in-realm A/B).
 AiPlayerbot.Rotation.SpecFromPath = 0
+# twow-repo#602 ROT-01 P1 spec rotations mage (BEHAVIOUR CHANGE, design DESIGN-SPECROT-MAGE-WARLOCK-v0.1, OB-10 design OK; source
+# OB-50 spec-rotation tables): read when a bot's strategies are built. M1 (G7): frost AoE without Flamestrike; enemies too close
+# for spells get Cone of Cold, then Arcane Explosion. M2: the Fire Blast finisher ("target critical health") only for fire and
+# arcane, frost does without it. M4: arcane casts Arcane Rupture when its buff (52502) is missing and Arcane Surge only when its cast
+# check passes. One line a minute when a count moved: "[SpecRotation] summary mage= warlock= rupture= surge= funnel= drain_life="
+# (trigger checks that fired, over all bots; increments). 0 = off (default until a frozen-PREREG ADOPT), 1 = on; any other value
+# is 0 with an error line.
+AiPlayerbot.Rotation.SpecMage = 0
+# twow-repo#602 ROT-01 P1 spec rotations warlock (BEHAVIOUR CHANGE, same design): W2: demonology keeps Immolate up and casts
+# Health Funnel on its own pet below 40 % health while the bot is at or above medium health, no enemy it fights targets the bot
+# and it is not mounted. W3: affliction casts Drain Life below medium health while its own Corruption and Curse of Agony are on
+# the target. Counts in the [SpecRotation] line above. 0 = off (default), 1 = on; any other value is 0 with an error line.
+AiPlayerbot.Rotation.SpecWarlock = 0
 # twow-repo#602 ROT-01 tank count (OB-00 28.10.2026, BEHAVIOUR CHANGE, A/B with 2 before any profile): the tank kit ("protection",
 # "tank assist", "pull", "pull back", "close") only from the level of the tank spells. Below level 10 (no talent points) every
 # warrior has the default tab Protection and pulled as a tank whatever its path (live540: 47 of 90 warriors), and a protection

@@ -4518,6 +4518,18 @@ add_test(NAME spec_path_source_contract
     "-DPB_SOURCE_DIR=${PB_MODULE_DIR}/src/playerbot"
     -P "${PB_MODULE_DIR}/t/spec_path_source_contract_tests.cmake")
 
+# twow-repo#602 ROT-01 P1 (AiPlayerbot.Rotation.SpecMage / Rotation.SpecWarlock, default 0): spec rotations mage/warlock, pure parts
+# (SpecRotationPolicy.h); contract in t/contracts.d.
+add_executable(spec_rotation_policy_tests
+  "${PB_MODULE_DIR}/t/spec_rotation_policy_tests.cpp")
+target_include_directories(spec_rotation_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+set_target_properties(spec_rotation_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+add_test(NAME spec_rotation_policy
+  COMMAND spec_rotation_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
 # twow-repo#602 ROT-01 X1 (AiPlayerbot.Rotation.RestGate, cohort mode, default 0): rest before the next pull for solo free bots - no pull
 # and no travel while a rest episode runs, eat / drink up to 90 / 85 % at the auras' 2 %/s (OB-00 go 18.10.2026, E1-E6; OB-10 conditions).
 add_executable(rest_gate_policy_tests

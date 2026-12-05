@@ -108,9 +108,14 @@ void MageStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         "low mana",
         NextAction::array(0, new NextAction("evocation", ACTION_HIGH + 3), NULL)));
 
-    triggers.push_back(new TriggerNode(
-        "target critical health",
-        NextAction::array(0, new NextAction("fire blast", ACTION_HIGH + 2), NULL)));
+    // twow-repo#602 ROT-01 M2 (AiPlayerbot.Rotation.SpecMage): with the key on, the fire and arcane strategies add this rule
+    // themselves and frost does without it (OB-50 v3: Frost avoid Fire Blast).
+    if (!sPlayerbotAIConfig.rotationSpecMage)
+    {
+        triggers.push_back(new TriggerNode(
+            "target critical health",
+            NextAction::array(0, new NextAction("fire blast", ACTION_HIGH + 2), NULL)));
+    }
 
     triggers.push_back(new TriggerNode(
         "presence of mind aura",
