@@ -15,6 +15,7 @@
 #include "playerbot/RandomPlayerbotFactory.h"
 #include "playerbot/RandomPlayerbotMgr.h"
 #include "playerbot/StrangerReplyPolicy.h"
+#include "playerbot/PlayerParkPolicy.h"   // twow-repo#561 Park.PlayerCommand.Enable
 #include "playerbot/strategy/triggers/ChatTriggerContext.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/TravelMgr.h"
@@ -1591,6 +1592,32 @@ static void ReplyToStranger(Player* bot, Player* player, std::string const& text
     player->GetSession()->SendPacket(&data);
 }
 
+// twow-repo#561 (AiPlayerbot.Park.PlayerCommand.Enable): a whisper of exactly "park", "park here" or "unpark" to a
+// persistent roster bot is queued for RandomPlayerbotMgr::ProcessPlayerParkRequests (world thread: friend-list ownership,
+// combat/group/ParkBot checks, reply). Returns true when the whisper was such a command; with the switch off nothing changes.
+static bool QueuePlayerParkCommand(Player* bot, Player* player, std::string const& text)
+{
+    if (!sPlayerbotAIConfig.parkPlayerCommand || !bot || !player || bot == player)
+        return false;
+    if (!sRandomPlayerbotMgr.IsPersistentRosterMember(bot->GetGUIDLow()))
+        return false;
+
+    std::string command = text;
+    std::string const& prefix = sPlayerbotAIConfig.commandPrefix;
+    if (!prefix.empty())
+    {
+        if (command.find(prefix) != 0)
+            return false;
+        command = command.substr(prefix.size());
+    }
+
+    ai::player_park::Command const parsed = ai::player_park::Parse(command);
+    if (parsed == ai::player_park::Command::None)
+        return false;
+    sRandomPlayerbotMgr.QueuePlayerPark(bot->GetGUIDLow(), player->GetGUIDLow(), uint8(parsed));
+    return true;
+}
+
 void PlayerbotMgr::HandleCommand(uint32 type, const std::string& text, uint32 lang, const std::string& to)
 {
     Player *master = GetMaster();
@@ -1639,6 +1666,9 @@ void PlayerbotMgr::HandleCommand(uint32 type, const std::string& text, uint32 la
         if (type == CHAT_MSG_YELL)
             if (bot->GetMapId() != master->GetMapId() || sServerFacade.GetDistance2d(bot, master) > 300)
                return;
+
+        if (type == CHAT_MSG_WHISPER && !to.empty() && QueuePlayerParkCommand(bot, master, text))
+            return;   // twow-repo#561: park / park here / unpark go to the world thread, not to the bot AI
 
         if (GetBotAI(bot)->GetMaster() == master)
             GetBotAI(bot)->HandleCommand(type, text, *master, lang);
