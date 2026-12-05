@@ -44,7 +44,7 @@ int main()
 {
     using namespace ai::loot_v2;
 
-    Require(sizeof(Rows) / sizeof(Rows[0]) == 28, "28 specs (tank shaman / tank rogue stay out until the owner's OK)");
+    Require(sizeof(Rows) / sizeof(Rows[0]) == 28, "28 specs (tank shaman / tank rogue stay out until they have an own scale)");
 
     // README owner example (paladin): 10 str / 3 sta against 3 str / 15 sta.
     Row const* ret = Find(2, "retribution");
@@ -53,7 +53,7 @@ int main()
     std::map<std::string, std::uint32_t> const strItem = { { "str", 10 }, { "sta", 3 } };
     std::map<std::string, std::uint32_t> const staItem = { { "str", 3 }, { "sta", 15 } };
     Require(Score(*ret, strItem) == 1120 && Score(*ret, staItem) == 900, "retribution 1120 : 900 - takes strength");
-    Require(Score(*prot, strItem) == 320 && Score(*prot, staItem) == 660, "protection 320 : 660 - takes stamina");
+    Require(Score(*prot, strItem) == 840 && Score(*prot, staItem) == 1380, "protection 840 : 1380 - takes stamina");
 
     // Units: 1 % = 10 units, AP 2 points = 1 unit, 1 mp5 = 2 units, armour per 10 points.
     Row const* fury = Find(1, "fury");
@@ -82,12 +82,13 @@ int main()
         "only weapon DPS kept");
 
     // Owner 05.12.2026: two stats in one slot score alike; "-" is an empty slot.
-    for (std::uint8_t cls : { std::uint8_t(1), std::uint8_t(2) })
-    {
-        Row const* tank = Find(cls, "protection");
-        Require(tank && Score(*tank, { { "dodgertng", 1 } }) == 60 * 10 && Score(*tank, { { "parryrtng", 1 } }) == 60 * 10,
-            "protection: dodge and parry both at prio3");
-    }
+    Row const* warProt = Find(1, "protection");
+    Require(warProt && Score(*warProt, { { "dodgertng", 1 } }) == 60 * 10 && Score(*warProt, { { "parryrtng", 1 } }) == 60 * 10,
+        "warrior protection: dodge and parry both at prio3");
+    // Owner 05.12.2026 (E4): paladin tank block, stamina, strength, dodge/parry, defense.
+    Require(Score(*prot, { { "blockrtng", 1 } }) == 100 * 10 && Score(*prot, { { "dodgertng", 1 } }) == 40 * 10 &&
+        Score(*prot, { { "parryrtng", 1 } }) == 40 * 10 && Score(*prot, { { "defrtng", 1 } }) == 20,
+        "paladin protection: block first, dodge/parry at prio4, defense at prio5");
     Require(Score(*bear, { { "parryrtng", 5 } }) == 0 && Score(*bear, { { "dodgertng", 1 } }) == 80 * 10, "bear unchanged");
     Row const* disc = Find(5, "discipline");
     Require(disc && Score(*disc, { { "splheal", 10 } }) == 10 * 60 && Score(*disc, { { "splpwr", 10 } }) == 10 * 60,

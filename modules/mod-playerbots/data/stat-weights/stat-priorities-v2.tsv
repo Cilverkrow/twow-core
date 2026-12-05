@@ -3,7 +3,7 @@ class_id	class	spec_no	spec	role	prio1	prio2	prio3	prio4	prio5	weapon_dps	spell_
 1	warrior	1	protection	tank	defense	block_pct	dodge_pct+parry_pct	sta	str	melee	-	owner-2026-12-05	tbd	shield required
 1	warrior	2	arms	dps	str	crit_pct	agi	hit_pct	sta	melee	-	classic-1.12-consensus	tbd	two-handed
 2	paladin	0	holy	healer	int	healing	spell_crit_pct	mp5	spi	none	holy	classic-1.12-consensus	tbd	-
-2	paladin	1	protection	tank	defense	block_pct	dodge_pct+parry_pct	sta	str	melee	holy	owner-2026-12-05	tbd	owner example; shield required
+2	paladin	1	protection	tank	block_pct	sta	str	dodge_pct+parry_pct	defense	melee	holy	owner-2026-12-05	tbd	owner 05.12.: block, stamina, strength, dodge/parry, defense; shield required
 2	paladin	2	retribution	dps	str	crit_pct	agi	sta	hit_pct	melee	-	owner-2026-09-25	tbd	owner example; two-handed
 3	hunter	0	beastmastery	dps	agi	rap	crit_pct	hit_pct	int	ranged	-	classic-1.12-consensus	tbd	-
 3	hunter	1	marksmanship	dps	agi	crit_pct	rap	hit_pct	int	ranged	-	classic-1.12-consensus	tbd	-
@@ -27,5 +27,5 @@ class_id	class	spec_no	spec	role	prio1	prio2	prio3	prio4	prio5	weapon_dps	spell_
 11	druid	1	feral	dps	agi	crit_pct	ap	str	hit_pct	none	-	owner-2026-09-26	tbd	cat; forms ignore weapon DPS
 11	druid	2	restoration	healer	int	spi	healing	mp5	spell_crit_pct	none	nature	classic-1.12-consensus	tbd	-
 11	druid	3	bear	tank	defense	dodge_pct	armor	sta	agi	none	-	owner-2026-09-26	tbd	NEW spec: needs premade path 11.3
-7	shaman	3	shaman tank	tank	defense	block_pct	sta	str	dodge_pct	melee	-	owner-2026-09-27	tbd	NEW spec #357: premade path 7.3, shield required, weight 0 until owner sign-off
-4	rogue	3	rogue tank	tank	sta	agi	dodge_pct	parry_pct	defense	melee	-	owner-2026-09-27	tbd	NEW spec #367: premade path 4.3, weight 0 until owner sign-off; prio1-4 owner 2026-09-27, prio5 defense from design (+6 per talent rank)
+7	shaman	3	shaman tank	tank	block_pct	sta	str+agi	dodge_pct	defense	melee	-	owner-2026-12-05	tbd	NEW spec #357: premade path 7.3, shield required; owner sign-off 05.12.; not applied yet: no own weight scale (path uses enhance)
+4	rogue	3	rogue tank	tank	sta	agi	dodge_pct	parry_pct	defense	melee	-	owner-2026-12-05	tbd	NEW spec #367: premade path 4.3; owner sign-off 05.12.; not applied yet: no own weight scale (path uses combat)
