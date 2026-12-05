@@ -2855,6 +2855,21 @@ add_test(NAME bot_update_trace_source_contract
     "-DPB_SOURCE_DIR=${PB_MODULE_DIR}/src/playerbot"
     -P "${PB_MODULE_DIR}/t/bot_update_trace_source_contract_tests.cmake")
 
+# BOT-COST-01 (twow-repo#808, AiPlayerbot.BotCostTrace, default 0): the per-bot cost record, the bucket table, the loop counter,
+# the sampling rotation, the bounded top list and the lines (BotCostPolicy.h). The source contract self-registers (contracts.d).
+add_executable(bot_cost_policy_tests
+  "${PB_MODULE_DIR}/t/bot_cost_policy_tests.cpp")
+
+target_include_directories(bot_cost_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(bot_cost_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME bot_cost_policy
+  COMMAND bot_cost_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
 # twow-repo#697 (BOT-05b, HARM): another bot's AI is read only on the same Map object; negative probe inside.
 add_test(NAME same_map_guard_source_contract
   COMMAND "${CMAKE_COMMAND}"

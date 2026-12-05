@@ -21,6 +21,7 @@
 #include "playerbot/DeathLoopPolicy.h"
 #include "playerbot/CorpseRunFirstPolicy.h"   // twow-repo#575 A3 step 4 S4-1: own deaths for Revive.CorpseRunFirst
 #include "playerbot/DeathAddsPolicy.h"
+#include "playerbot/BotCostPolicy.h"   // BOT-COST-01 (twow-repo#808, BotCostTrace): the per-bot cost record (plain data)
 #include "playerbot/SafePullPolicy.h"   // twow-repo#656 (Grind.SafePull): the last pick, read at the death
 #include "playerbot/PullSelfPolicy.h"   // twow-repo#726 PULL-SELF (Grind.PullToSelf): episode, step back, neighbour scan
 #include "playerbot/CastWaitPolicy.h"
@@ -761,6 +762,9 @@ public:
     // A3 step 3 behaviour pair 1 (AiPlayerbot.Supervisor.Arbiter): the supervisor if it exists, else nullptr; never makes one
     // (the arbiter shadow's observer, on the bot's own thread or the world thread while the maps are idle).
     ai::supervisor::Supervisor* GetSupervisor() const { return supervisor_.get(); }
+    // BOT-COST-01 (twow-repo#808, AiPlayerbot.BotCostTrace): this bot's cost record. Written only on the bot's own map thread
+    // (inside its UpdateAI), read and reset by the world-thread minute report while the maps are idle (BotCostPolicy.h).
+    ai::bot_cost::Record& CostRecord() { return costRecord_; }
 
     // accessor for the active engine so
     // cpp can build heartbeat / debug payloads without being
@@ -1709,6 +1713,7 @@ protected:
     bool managerPlaceKnown = false;                 // T33-0: false until the first comparison while Gather applies
     // A3 step 3 (ADR-0041, AiPlayerbot.Supervisor, default 0): nullptr while the switch does not apply to this bot.
     std::unique_ptr<ai::supervisor::Supervisor> supervisor_;
+    ai::bot_cost::Record costRecord_;   // BOT-COST-01 (twow-repo#808): written only with AiPlayerbot.BotCostTrace on
     // A3 step 2 (ADR-0041, AiPlayerbot.QuestBook, default 0): nullptr while neither the switch nor the shadow applies to this bot.
     std::unique_ptr<ai::questbook::QuestBook> questBook_;
     ai::planner::RewardNotes plannerRewardNotes_;                                    // A3 step 3 planner P-2b (OB-10 B2)
