@@ -1,5 +1,5 @@
 # twow-repo#308 LOOT-ROLE-01 v2 (owner 17.10.2026): AiPlayerbot.Loot.RoleWeights = 2 applies the owner stat table v2 in
-# memory. Every TSV row (except the two tank rows waiting for the owner's OK) must be in LootRoleV2Weights.h unchanged.
+# memory. Every TSV row (except the two tank rows without an own weight scale) must be in LootRoleV2Weights.h unchanged.
 
 # cmake 3.x script mode (Debian trixie builder / CI): policies as in the host cmake 4.x.
 cmake_policy(VERSION 3.16)
@@ -46,7 +46,9 @@ require_text("${items}" "std::string const field = ai::loot_v2::KeptDpsField(row
 require_text("${items}" "kept.stat = field;\n                stats.push_back(kept);" "the kept entry under that field")
 # Owner decision 05.12.2026 (twow-repo#308).
 require_text("${tsv}" "1\twarrior\t1\tprotection\ttank\tdefense\tblock_pct\tdodge_pct+parry_pct\t" "warrior protection dodge+parry")
-require_text("${tsv}" "2\tpaladin\t1\tprotection\ttank\tdefense\tblock_pct\tdodge_pct+parry_pct\t" "paladin protection dodge+parry")
+require_text("${tsv}" "2\tpaladin\t1\tprotection\ttank\tblock_pct\tsta\tstr\tdodge_pct+parry_pct\tdefense\t" "paladin protection: block first, defense last")
+require_text("${tsv}" "7\tshaman\t3\tshaman tank\ttank\tblock_pct\tsta\tstr+agi\tdodge_pct\tdefense\t" "shaman tank as signed off")
+require_text("${tsv}" "4\trogue\t3\trogue tank\ttank\tsta\tagi\tdodge_pct\tparry_pct\tdefense\t" "rogue tank as signed off")
 require_text("${tsv}" "5\tpriest\t2\tdiscipline\thealer\tint\tspi\thealing+spell_power\tmp5\tspell_hit_pct+spell_crit_pct\t" "discipline healing = spell power, prio5 hit and crit")
 require_text("${tsv}" "3\thunter\t2\tsurvival\tdps\tagi\tcrit_pct\tap\thit_pct\tsta\tmelee\t" "survival melee with attack power")
 require_text("${table}" "inline constexpr std::uint32_t PrioWeight[5] = { 100, 80, 60, 40, 20 };" "owner weights 100/80/60/40/20")
@@ -69,10 +71,10 @@ foreach(line IN LISTS lines)
   list(GET f 10 weapon)
   list(GET f 11 school)
   if(spec STREQUAL "shaman tank" OR spec STREQUAL "rogue tank")
-    # Owner 17.10.: weights proposed, until his OK the tank paths keep enhance/combat.
+    # Signed off 05.12.2026, but the paths use the enhance / combat scales: a table row would replace those.
     string(FIND "${table}" "\"${spec}\"" present)
     if(NOT present EQUAL -1)
-      message(FATAL_ERROR "#308 v2: '${spec}' must stay out until the owner's OK")
+      message(FATAL_ERROR "#308 v2: '${spec}' must stay out until it has an own weight scale")
     endif()
     continue()
   endif()
