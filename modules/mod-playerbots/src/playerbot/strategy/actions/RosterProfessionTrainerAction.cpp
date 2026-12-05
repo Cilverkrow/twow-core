@@ -123,7 +123,7 @@ void RosterProfessionTrainerAction::TraceDecision(char const* state, char const*
 }
 
 void RosterProfessionTraceGate::Emit(Player* bot, uint32 pair, char const* stage, char const* state,
-    char const* reason, uint32 trainerEntry, float distance)
+    char const* reason, uint32 trainerEntry, float distance, char const* extra)
 {
     if (!sPlayerbotAIConfig.professionTrainingTrace || !bot)
         return;
