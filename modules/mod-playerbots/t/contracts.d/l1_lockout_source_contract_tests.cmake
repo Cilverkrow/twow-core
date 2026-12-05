@@ -7,7 +7,8 @@ cmake_policy(VERSION 3.16)
 #     (Player::GetBoundInstanceSaveForSelfOrGroup), CreateInstance takes that choice, the far ack builds its map with
 #     CreateMap right before Map::Add, no instance-id TeleportTo exists, and the perm-mismatch MANGOS_ASSERT is still there;
 #   - the module never bypasses it: no BindToInstance / CreateInstance / player Map::Add, UnbindInstance only in
-#     ResetInstancesAction.cpp, "reset raids" only through ResetRaidsOnJoin in the accept tail;
+#     ResetInstancesAction.cpp (and the #751 run driver reset: ungrouped, non-PERM only), "reset raids" only through
+#     ResetRaidsOnJoin in the accept tail;
 #   - S1 (accept) and S3 (relay, teleport, summon, .bot summon) call the split guard behind the switch, the guard reads only
 #     the bot's own binds and scalar ids;
 #   - the switch (default 1, string parse, only "0" off, echo, conf.dist line), the [Lockout] minute line field order;
@@ -65,17 +66,37 @@ read_file("${CORE_SOURCE_DIR}/src/game/Maps/MapManager.cpp" mapmgr_cpp)
 read_file("${CORE_SOURCE_DIR}/src/game/Maps/Map.cpp" map_cpp)
 read_file("${CORE_SOURCE_DIR}/src/game/Handlers/MovementHandler.cpp" movement_cpp)
 
-# All module sources (ResetInstancesAction.cpp kept apart for the UnbindInstance rule).
+# All module sources (ResetInstancesAction.cpp kept apart for the UnbindInstance rule). twow-repo#751: DungeonRunDriver.cpp
+# is the one other allowed site, pinned by check_driver_unbind (one call, ungrouped members only, never a PERM bind).
 file(GLOB_RECURSE all_files "${PB_SOURCE_DIR}/*.cpp" "${PB_SOURCE_DIR}/*.h")
 set(all_sources "")
 set(all_but_reset "")
 foreach(f IN LISTS all_files)
   file(READ "${f}" t)
   string(APPEND all_sources "${t}\n")
-  if(NOT f MATCHES "/ResetInstancesAction\\.cpp$")
+  if(NOT f MATCHES "/(ResetInstancesAction|DungeonRunDriver)\\.cpp$")
     string(APPEND all_but_reset "${t}\n")
   endif()
 endforeach()
+read_file("${PB_SOURCE_DIR}/DungeonRunDriver.cpp" driver_cpp)
+
+# twow-repo#751 run driver reset (design v1 section 3): after A's Disbanded ack, only a member that is no longer grouped, and
+# only its non-PERM bind on the run's dungeon map. Exactly one UnbindInstance in the file, behind both guards.
+function(check_driver_unbind driver out)
+  string(REGEX MATCHALL "UnbindInstance" calls "${driver}")
+  list(LENGTH calls n)
+  if(NOT n EQUAL 1)
+    set(${out} "DungeonRunDriver.cpp: ${n} UnbindInstance calls, 1 expected" PARENT_SCOPE)
+    return()
+  endif()
+  set(block "                if (!player || player->GetGroup())\n                {\n                    ++kept;\n                    continue;\n                }\n                Player::BoundInstancesMap& binds = player->GetBoundInstances();\n                auto const it = binds.find(run.ready.dungeonMap);\n                if (it == binds.end())\n                    continue;\n                if (it->second.perm)\n                {\n                    ++kept;\n                    continue;\n                }\n                player->UnbindInstance(run.ready.dungeonMap);")
+  string(FIND "${driver}" "${block}" at)
+  if(at EQUAL -1)
+    set(${out} "DungeonRunDriver.cpp: the reset unbind is not behind the ungrouped + non-PERM guards" PARENT_SCOPE)
+    return()
+  endif()
+  set(${out} "" PARENT_SCOPE)
+endfunction()
 
 # The text from start up to and including the first stop after it ("" when start is missing).
 function(region text start stop out)
@@ -515,10 +536,16 @@ function(check_s3 area teleport meeting mgr all_sources out)
     set(${out} "${r}" PARENT_SCOPE)
     return()
   endif()
-  # No other caller: S1 + SummonAction + .bot summon, and the three relays.
+  # No other caller: S1 + SummonAction + .bot summon, the #751 run-driver member report (read only: it sets the report's
+  # lockoutSplit, the driver then aborts the start with reason lockout), and the three relays.
+  string(FIND "${all_sources}" "    report.lockoutSplit = report.mapId == dungeonMap &&\n        ai::lockout_guard::SplitToward(bot, dungeonMap, report.instanceId);" at)
+  if(at EQUAL -1)
+    set(${out} "the #751 member report SplitToward read is missing or changed" PARENT_SCOPE)
+    return()
+  endif()
   count_regex("${all_sources}" "lockout_guard::SplitToward\\(" n)
-  if(NOT n EQUAL 3)
-    set(${out} "lockout_guard::SplitToward( called ${n} times (3 expected: S1, SummonAction, .bot summon)" PARENT_SCOPE)
+  if(NOT n EQUAL 4)
+    set(${out} "lockout_guard::SplitToward( called ${n} times (4 expected: S1, SummonAction, .bot summon, #751 report)" PARENT_SCOPE)
     return()
   endif()
   count_regex("${all_sources}" "lockout_guard::RelaySplit\\(" n)
@@ -812,6 +839,10 @@ check_module_binds("${all_sources}" "${all_but_reset}" "${reset_cpp}" r)
 if(NOT r STREQUAL "")
   message(FATAL_ERROR "${TAG}: ${r}")
 endif()
+check_driver_unbind("${driver_cpp}" r)
+if(NOT r STREQUAL "")
+  message(FATAL_ERROR "${TAG}: ${r}")
+endif()
 check_join_tail("${accept}" "${all_sources}" r)
 if(NOT r STREQUAL "")
   message(FATAL_ERROR "${TAG}: ${r}")
@@ -917,6 +948,15 @@ expect_caught("${r}" "a module player Map::Add")
 
 check_module_binds("${all_sources}" "${all_but_reset}\n    bot->UnbindInstance(itr);" "${reset_cpp}" r)
 expect_caught("${r}" "UnbindInstance outside ResetInstancesAction.cpp")
+
+string(REPLACE "                if (it->second.perm)\n" "                if (false)\n" m "${driver_cpp}")
+check_driver_unbind("${m}" r)
+expect_caught("${r}" "the run driver unbinds a PERM bind")
+string(REPLACE "                if (!player || player->GetGroup())\n" "                if (!player)\n" m "${driver_cpp}")
+check_driver_unbind("${m}" r)
+expect_caught("${r}" "the run driver unbinds a member that is still grouped")
+check_driver_unbind("${driver_cpp}\n    player->UnbindInstance(mapId);" r)
+expect_caught("${r}" "a second UnbindInstance in the run driver")
 
 string(REPLACE "            if (resetRaids)\n                ai->DoSpecificAction(\"reset raids\", event, true);" "            ai->DoSpecificAction(\"reset raids\", event, true);" m "${accept}")
 check_join_tail("${m}" "${all_sources}" r)
