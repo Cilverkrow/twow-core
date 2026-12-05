@@ -1,4 +1,5 @@
 #pragma once
+#include "playerbot/EatCriticalPolicy.h"
 #include "PlayerbotMgr.h"
 #include "playerbot/ValueEvictPolicy.h"
 #include "playerbot/BotPacketInbox.h"
@@ -21,6 +22,7 @@
 #include "playerbot/DeathLoopPolicy.h"
 #include "playerbot/CorpseRunFirstPolicy.h"   // twow-repo#575 A3 step 4 S4-1: own deaths for Revive.CorpseRunFirst
 #include "playerbot/DeathAddsPolicy.h"
+#include "playerbot/BotCostPolicy.h"   // BOT-COST-01 (twow-repo#808, BotCostTrace): the per-bot cost record (plain data)
 #include "playerbot/SafePullPolicy.h"   // twow-repo#656 (Grind.SafePull): the last pick, read at the death
 #include "playerbot/PullSelfPolicy.h"   // twow-repo#726 PULL-SELF (Grind.PullToSelf): episode, step back, neighbour scan
 #include "playerbot/CastWaitPolicy.h"
@@ -33,6 +35,7 @@
 #include "playerbot/PlannerShadow.h"      // A3 step 3 planner P-2b: the reward note and the relocation source (plain data)
 #include "playerbot/ManagerInboxPolicy.h"   // A3 step 6 T30-0: the last group edge this bot posted (plain data)
 #include "playerbot/EliteQuestPolicy.h"   // WS30-ELITE-QUEST-01: the scope entry of EliteQuestScope (plain data)
+#include "playerbot/ArcanePowerGuardPolicy.h"   // twow-repo#602 ROT-01 (Rotation.ArcanePowerManaGuard): the own aura sample
 #include <atomic>
 #include <functional>
 #include <mutex>
@@ -518,6 +521,8 @@ public:
     void HandleMasterIncomingPacket(const WorldPacket& packet);
     void HandleMasterOutgoingPacket(const WorldPacket& packet);
 	void HandleTeleportAck();
+    // U1: logs an accepted resurrection offer (only with AiPlayerbot.Death.AcceptResurrectFirst set).
+    void NoteResurrectAccepted();
     // twow-repo#563 X5 (AiPlayerbot.ThreadSafeTeleportAck): a master's holder (other thread) hands the near teleport over; the
     // bot's own UpdateAI acks it.
     void RequestTeleportAck() { teleportAckRequested.store(true, std::memory_order_release); }
@@ -655,6 +660,9 @@ public:
 
     SpellCastResult CheckSpellTargetAlignment(SpellEntry const* spellInfo, Unit* target);
 
+    // twow-repo#602 ROT-01 (AiPlayerbot.Rotation.ArcanePowerManaGuard): gate 1 for ArcanePowerTrigger (true with the guard off).
+    bool ArcanePowerStartReady();
+
     virtual bool CanCastSpell(std::string name, Unit* target, uint8 effectMask, Item* itemTarget = nullptr, bool ignoreRange = false, bool ignoreInCombat = false, bool ignoreMount = false, SpellCastResult* checkResult = nullptr);
     bool CanCastSpell(uint32 spellid, Unit* target, uint8 effectMask, bool checkHasSpell = true, Item* itemTarget = nullptr, bool ignoreRange = false, bool ignoreInCombat = false, bool ignoreMount = false, SpellCastResult* checkResult = nullptr);
     bool CanCastSpell(uint32 spellid, GameObject* goTarget, uint8 effectMask, bool checkHasSpell = true, bool ignoreRange = false, bool ignoreInCombat = false, bool ignoreMount = false, SpellCastResult* checkResult = nullptr);
@@ -762,6 +770,9 @@ public:
     // A3 step 3 behaviour pair 1 (AiPlayerbot.Supervisor.Arbiter): the supervisor if it exists, else nullptr; never makes one
     // (the arbiter shadow's observer, on the bot's own thread or the world thread while the maps are idle).
     ai::supervisor::Supervisor* GetSupervisor() const { return supervisor_.get(); }
+    // BOT-COST-01 (twow-repo#808, AiPlayerbot.BotCostTrace): this bot's cost record. Written only on the bot's own map thread
+    // (inside its UpdateAI), read and reset by the world-thread minute report while the maps are idle (BotCostPolicy.h).
+    ai::bot_cost::Record& CostRecord() { return costRecord_; }
 
     // accessor for the active engine so
     // cpp can build heartbeat / debug payloads without being
@@ -840,6 +851,8 @@ public:
     bool IsInDeathLoop() const;
     // #422: death series (any place) and deaths without a killer while gathering.
     void RecordDeathForSeries();
+    // P2 review 282711fa section 3 (AiPlayerbot.ActivityTrace.DeathContext, default 0): the [DeathContext] line of a death.
+    void LogDeathContext();
     // Hotfix 8.1: [TankPath] diagnostic for bots on a tank path (4.3 / 7.3).
     void UpdateTankPathDiag(uint32 now);
     // twow-repo#602 T3 (AiPlayerbot.CombatRule.TankTargetTrace, log only): the bot's group-fight episode, one sample a second; the last
@@ -1206,6 +1219,18 @@ protected:
     // and the next time a machine_walk_fallback line may be written.
     uint32 machineWalkUntil = 0;
     uint32 machineWalkFallbackLog = 0;
+    // U1 (AiPlayerbot.Death.AcceptResurrectFirst): when the last resurrection offer arrived (0 = none); only with the key set.
+    std::atomic<uint32> resurrectOfferMs{ 0 };
+    // U1 (AiPlayerbot.Food.EatAtCritical, mode != 0): the open [EatCritical] counting episode (bot thread only).
+    ai::eat_critical::Episode eatCritical;
+    void UpdateEatCriticalTrace();
+    // twow-repo#602 ROT-01 (AiPlayerbot.Rotation.ArcanePowerManaGuard): the bot's own Arcane Power sample (bot thread only; counts
+    // with the switch off too) and the guard of every CanCastSpell overload (switch on only; ArcanePowerGuardPolicy.h).
+    ai::ap_guard::Sample apSample;
+    void UpdateArcanePowerSample();
+    void LogArcanePowerWindow(bool died);
+    bool ArcanePowerStartCheck(SpellEntry const* spellInfo, uint32 cost, bool& badData);
+    bool ArcanePowerGuardBlocks(SpellEntry const* spellInfo, Spell* spell);
     // twow-repo#575 (PATH-01 F2): set by an island hub rescue, cleared by the bot's next progress.
     std::atomic<bool> islandHubRescuePending{ false };
     // twow-repo#575 R2 (b) (QuestRescue.StartValleyFix): the last rescue target (written and read on the world thread only) and two
@@ -1720,6 +1745,7 @@ protected:
     bool managerPlaceKnown = false;                 // T33-0: false until the first comparison while Gather applies
     // A3 step 3 (ADR-0041, AiPlayerbot.Supervisor, default 0): nullptr while the switch does not apply to this bot.
     std::unique_ptr<ai::supervisor::Supervisor> supervisor_;
+    ai::bot_cost::Record costRecord_;   // BOT-COST-01 (twow-repo#808): written only with AiPlayerbot.BotCostTrace on
     // A3 step 2 (ADR-0041, AiPlayerbot.QuestBook, default 0): nullptr while neither the switch nor the shadow applies to this bot.
     std::unique_ptr<ai::questbook::QuestBook> questBook_;
     ai::planner::RewardNotes plannerRewardNotes_;                                    // A3 step 3 planner P-2b (OB-10 B2)

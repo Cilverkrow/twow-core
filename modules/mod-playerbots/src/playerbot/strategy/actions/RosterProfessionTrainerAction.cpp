@@ -19,9 +19,13 @@ bool RosterProfessionTrainerAction::Execute(Event& event)
         return false;
     }
 
+    // F0 trainer path: remember the last trainer this visit allowed, so the
+    // accepted/rejected line names it (it wrote trainer=0 before).
+    lastAllowedTrainer = ObjectGuid();
     bool const completed = TrainerAction::Execute(event);
     TraceDecision(completed ? "accepted" : "rejected",
-        completed ? "local_trainer_completed" : "no_eligible_local_trainer", nullptr);
+        completed ? "local_trainer_completed" : "no_eligible_local_trainer",
+        lastAllowedTrainer.IsEmpty() ? nullptr : ai->GetCreature(lastAllowedTrainer));
     return completed;
 }
 
@@ -83,6 +87,7 @@ bool RosterProfessionTrainerAction::AllowsTradeSkillTrainer(Creature const* crea
         return false;
     }
 
+    lastAllowedTrainer = creature->GetObjectGuid();
     return true;
 }
 
@@ -118,7 +123,7 @@ void RosterProfessionTrainerAction::TraceDecision(char const* state, char const*
 }
 
 void RosterProfessionTraceGate::Emit(Player* bot, uint32 pair, char const* stage, char const* state,
-    char const* reason, uint32 trainerEntry, float distance)
+    char const* reason, uint32 trainerEntry, float distance, char const* extra)
 {
     if (!sPlayerbotAIConfig.professionTrainingTrace || !bot)
         return;
@@ -140,8 +145,51 @@ void RosterProfessionTraceGate::Emit(Player* bot, uint32 pair, char const* stage
     // BASIC level on purpose: live runs LogLevel 1, where DEBUG is dropped and
     // the acceptance measurement would be blind. The trace switch and the
     // cooldown keep this far below per-tick volume.
-    sLog.outBasic("[PersistentRosterProfessionTraining] stage=%s state=%s reason=%s guid=%u level=%u pair=%u trainer=%u map=%u zone=%u distance=%.1f retry_seconds=%u",
+    sLog.outBasic("[PersistentRosterProfessionTraining] stage=%s state=%s reason=%s guid=%u level=%u pair=%u trainer=%u map=%u zone=%u distance=%.1f retry_seconds=%u%s",
         stage, state, reason, bot->GetGUIDLow(), bot->GetLevel(), pair, trainerEntry,
         bot->GetMapId(), bot->GetZoneId(), distance,
-        sPlayerbotAIConfig.professionTrainingTraceCooldownSeconds);
+        sPlayerbotAIConfig.professionTrainingTraceCooldownSeconds, extra ? extra : "");
+}
+
+bool RosterProfessionTrainerAction::IsRankTeachingSpell(TrainerSpell const* spell)
+{
+    SpellEntry const* const info = spell ? sServerFacade.LookupSpellInfo(spell->spell) : nullptr;
+    if (!info)
+        return false;
+
+    // A rank (apprentice .. artisan) is taught by a spell with a SKILL_STEP
+    // effect; recipes and other trainer spells have none.
+    for (int j = 0; j < 3; ++j)
+        if (info->Effect[j] == SPELL_EFFECT_SKILL_STEP)
+            return true;
+    return false;
+}
+
+std::string RosterProfessionTrainerAction::SpellTraceFields(Player* bot, TrainerSpell const* spell)
+{
+    // F0 trainer path: which spell made the trainer a candidate or was learned,
+    // its skill, whether it is a rank, and the bot's skill value/max for it.
+    uint32 const skill = GetTrainerSpellSkill(spell);
+    std::ostringstream out;
+    out << " spell=" << (spell ? spell->spell : 0) << " skill=" << skill
+        << " rank=" << (IsRankTeachingSpell(spell) ? 1 : 0)
+        << " skill_value=" << (bot && skill ? uint32(bot->GetSkillValuePure(skill)) : 0)
+        << " skill_max=" << (bot && skill ? uint32(bot->GetSkillMaxPure(skill)) : 0);
+    return out.str();
+}
+
+void RosterProfessionTrainerAction::OnTrainerSpellOutcome(ObjectGuid trainerGuid, TrainerSpell const* spell, uint32 cost, char const* outcome)
+{
+    // One line per spell outcome of a visit (learned / too_expensive / no_spell_info).
+    // Not throttled: a visit teaches at most a handful of planned spells, and the
+    // gate key would hide every spell after the first at the same trainer.
+    if (!sPlayerbotAIConfig.professionTrainingTrace || !bot)
+        return;
+
+    Creature const* const trainer = ai->GetCreature(trainerGuid);
+    std::ostringstream extra;
+    extra << SpellTraceFields(bot, spell) << " cost=" << cost << " free=" << (UsesFreeTraining() ? 1 : 0);
+    sLog.outBasic("[PersistentRosterProfessionTraining] stage=learn state=%s reason=trainer_spell guid=%u level=%u pair=%u trainer=%u map=%u zone=%u distance=%.1f%s",
+        outcome, bot->GetGUIDLow(), bot->GetLevel(), GetPlannedPair(), trainer ? trainer->GetEntry() : 0,
+        bot->GetMapId(), bot->GetZoneId(), trainer ? bot->GetDistance(trainer) : -1.0f, extra.str().c_str());
 }

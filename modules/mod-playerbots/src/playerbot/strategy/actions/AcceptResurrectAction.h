@@ -22,6 +22,7 @@ namespace ai
                 packet << guid;
                 packet << uint8(1);                                       // accept
                 bot->GetSession()->HandleResurrectResponseOpcode(packet); // queue the packet to get around race condition
+                ai->NoteResurrectAccepted();
                 return true;
             }
 

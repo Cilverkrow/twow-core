@@ -437,6 +437,12 @@ class PlayerbotPlayerScript : public PlayerScript
                     // A3 step 0 (e), AiPlayerbot.BotUpdateTraceCohort: the same measured time, counted per cohort (no second clock).
                     if (sPlayerbotAIConfig.botUpdateTraceCohort)
                         ai::bot_update::Cohort().Add(player->GetGUIDLow(), us);
+                    // BOT-COST-01 (twow-repo#808, AiPlayerbot.BotCostTrace): the same measured time into this bot's own record
+                    // (map thread, no lock, no clock); the world-thread minute report reads and resets it with the maps idle.
+                    // The AI is looked up again: an update that logged the bot out may have deleted the one cached above.
+                    if (sPlayerbotAIConfig.botCostTrace)
+                        if (PlayerbotAI* const costAI = GetBotAI(player))
+                            costAI->CostRecord().AddUpdate(us);
                 }
             }
             if (PlayerbotMgr* mgr = GetBotMgr(player))
