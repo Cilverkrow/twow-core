@@ -701,6 +701,8 @@ inline void Map::UpdateCellsAroundObject(uint32 now, uint32 diff, WorldObject co
     {
         updater.i_creatures = &m_cellsSlowCreatures;
         updater.i_gameObjects = &m_cellsSlowGos;
+        updater.i_respawnsDue = &m_cellsSlowRespawns;
+        updater.i_nowSec = time(nullptr);
     }
     TypeContainerVisitor<MaNGOS::ObjectUpdater, GridTypeMapContainer  > grid_object_update(updater);
     TypeContainerVisitor<MaNGOS::ObjectUpdater, WorldTypeMapContainer > world_object_update(updater);
@@ -753,6 +755,8 @@ inline void Map::UpdateActiveCellsCallback(uint32 diff, uint32 now, uint32 threa
     {
         updater.i_creatures = &m_cellsSlowCreatures;
         updater.i_gameObjects = &m_cellsSlowGos;
+        updater.i_respawnsDue = &m_cellsSlowRespawns;
+        updater.i_nowSec = time(nullptr);
     }
     TypeContainerVisitor<MaNGOS::ObjectUpdater, GridTypeMapContainer  > grid_object_update(updater);
     TypeContainerVisitor<MaNGOS::ObjectUpdater, WorldTypeMapContainer > world_object_update(updater);
@@ -1198,6 +1202,10 @@ inline void Map::UpdateCells(uint32 map_diff)
     if (diff < sWorld.getConfig(CONFIG_UINT32_MAPUPDATE_UPDATE_CELLS_DIFF))
         return;
     _lastCellsUpdate = now;
+    // twow-repo#807: set by ShouldUpdateMap when MapManager skipped this empty map; consumed by the next phase, so a
+    // cut step can be told apart (skip = resumed after the idle skip, stall = any other long gap).
+    bool const resumedFromSkip = m_skippedWhileEmpty.exchange(false, std::memory_order_relaxed);
+    uint32 const rawDiff = diff;
     // twow-repo#807 (MapUpdate.UpdateCellsMaxDiff, default 0 = unchanged): a region skipped while empty resumes
     // with its whole idle time as diff; cut it so AI and movement resume instead of replaying it in one pass.
     diff = cells_diff::Clamp(diff, sWorld.getConfig(CONFIG_UINT32_MAPUPDATE_UPDATE_CELLS_MAX_DIFF));
@@ -1206,13 +1214,16 @@ inline void Map::UpdateCells(uint32 map_diff)
     bool const cellsAsync = IsContinent() && m_cellThreads->status() == ThreadPool::Status::READY;
     // twow-repo#807 (PerformanceLog.CellsSlowMs): off = one config read, no clock read, no counter.
     bool const cellsSlow = sWorld.getConfig(CONFIG_UINT32_PERFLOG_CELLS_SLOW_MS) != 0;
-    uint64 const cellsSlowStartUs = cellsSlow ? BeginCellsSlow(diff, cellsAsync) : 0;
+    // twow-repo#807: a cut step (only possible with MapUpdate.UpdateCellsMaxDiff > 0) is sampled for its [CellsClamp] line.
+    bool const cellsClamped = diff != rawDiff;
+    bool const cellsSample = cellsSlow || cellsClamped;
+    uint64 const cellsSlowStartUs = cellsSample ? BeginCellsSlow(rawDiff, diff, resumedFromSkip, cellsAsync) : 0;
     if (cellsAsync)
         UpdateActiveCellsAsynch(now, diff);
     else
         UpdateActiveCellsSynch(now, diff);
-    uint64 const cellsSlowObjectsUs = cellsSlow ? tick_diag::NowUs() : 0;
-    if (cellsSlow)
+    uint64 const cellsSlowObjectsUs = cellsSample ? tick_diag::NowUs() : 0;
+    if (cellsSample)
         m_cellsSlow.motionUnits = uint32(unitsMvtUpdate.size());
 
     if (IsContinent() && !unitsMvtUpdate.empty())
@@ -1236,20 +1247,26 @@ inline void Map::UpdateCells(uint32 map_diff)
         }
     }
     unitsMvtUpdate.clear();
-    if (cellsSlow)
+    if (cellsSample)
         EndCellsSlow(cellsSlowStartUs, cellsSlowObjectsUs);
+    if (cellsClamped)
+        LogCellsClamp();
 }
 
-// twow-repo#807 (OB30-CELLS-SPIKE-01, PerformanceLog.CellsSlowMs): start of a cells phase with the switch - a fresh
-// sample, the counters at 0, then the cell threads and EnsureGridLoaded count until EndCellsSlow. Map thread only.
-uint64 Map::BeginCellsSlow(uint32 diff, bool async)
+// twow-repo#807 (OB30-CELLS-SPIKE-01, PerformanceLog.CellsSlowMs): start of a cells phase with the switch or with a
+// cut step - a fresh sample, the counters at 0, then the cell threads and EnsureGridLoaded count until EndCellsSlow.
+// Map thread only.
+uint64 Map::BeginCellsSlow(uint32 rawDiff, uint32 diff, bool resumedFromSkip, bool async)
 {
     m_cellsSlow = cells_slow::Sample();
     m_cellsSlow.diffMs = diff;
+    m_cellsSlow.rawDiffMs = rawDiff;
+    m_cellsSlow.clamp = cells_slow::CauseOf(rawDiff, diff, resumedFromSkip);
     m_cellsSlow.async = async;
     m_cellsSlowCreatures.store(0, std::memory_order_relaxed);
     m_cellsSlowGos.store(0, std::memory_order_relaxed);
     m_cellsSlowGrids.store(0, std::memory_order_relaxed);
+    m_cellsSlowRespawns.store(0, std::memory_order_relaxed);
     m_cellsSlowOn.store(true, std::memory_order_relaxed);
     return tick_diag::NowUs();
 }
@@ -1267,7 +1284,32 @@ void Map::EndCellsSlow(uint64 startUs, uint64 objectsEndUs)
     m_cellsSlow.markedCells = uint32(marked_cells.count());
     m_cellsSlow.activeNonPlayers = uint32(m_activeNonPlayers.size());
     m_cellsSlow.players = m_mapRefManager.getSize();
+    m_cellsSlow.respawnsDue = m_cellsSlowRespawns.load(std::memory_order_relaxed);
+    // twow-repo#807: where the players (bots included) and the active non-players stand, as map tiles - a wide
+    // tiles_active with a narrow tiles_players means always-active creatures woke far cells.
+    cells_slow::TileSpan playerTiles;
+    for (MapRefManager::iterator itr = m_mapRefManager.begin(); itr != m_mapRefManager.end(); ++itr)
+        if (Player const* player = itr->getSource())
+            playerTiles.Add(player->GetPositionX(), player->GetPositionY());
+    cells_slow::TileSpan activeTiles;
+    for (WorldObject const* obj : m_activeNonPlayers)
+        if (obj && obj->IsInWorld() && obj->IsPositionValid())
+            activeTiles.Add(obj->GetPositionX(), obj->GetPositionY());
+    m_cellsSlow.tilesPlayers = playerTiles.Box();
+    m_cellsSlow.tilesActive = activeTiles.Box();
     m_cellsSlow.ran = true;
+}
+
+// twow-repo#807 (MapUpdate.UpdateCellsMaxDiff > 0): one [CellsClamp] line for a cells phase whose step was cut (at
+// most cells_slow::kClampLinesPerMinute a minute per map, the rest in dropped=). Called by UpdateCells after
+// EndCellsSlow, so the line carries the whole sample of that phase.
+void Map::LogCellsClamp()
+{
+    if (!m_cellsClampLimiter.Allow(tick_diag::NowUs() / 1000))
+        return;
+    std::string const line = cells_slow::FormatClampLine(GetId(), GetInstanceId(), m_cellsSlow,
+        m_cellsClampLimiter.TakeDropped());
+    sLog.out(LOG_PERFORMANCE, "%s", line.c_str());
 }
 
 // One [CellsSlow] line when the cells phase of this update took at least PerformanceLog.CellsSlowMs (at most
@@ -4074,6 +4116,10 @@ bool Map::ShouldUpdateMap(uint32 now, uint32 inactiveTimeLimit)
         if (!_corpseToRemove.empty())
             update = true;
     }
+
+    // twow-repo#807: the next cells phase of this map resumes after an empty-region skip ([CellsClamp] cause=skip).
+    if (!update)
+        m_skippedWhileEmpty.store(true, std::memory_order_relaxed);
 
     return update;
 }

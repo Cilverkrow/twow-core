@@ -124,6 +124,8 @@ namespace MaNGOS
         // twow-repo#807 (PerformanceLog.CellsSlowMs): set only during a cells phase with the switch, else nullptr (no count).
         std::atomic<uint32>* i_creatures = nullptr;
         std::atomic<uint32>* i_gameObjects = nullptr;
+        std::atomic<uint32>* i_respawnsDue = nullptr;   // twow-repo#807: dead creatures whose respawn time has passed
+        time_t i_nowSec = 0;                            // the clock the respawn check uses (set with i_respawnsDue)
         explicit ObjectUpdater(const uint32 &diff, uint32 now) : i_timeDiff(diff), i_now(now) {}
         template<class T> void Visit(GridRefManager<T> &m);
         void Visit(PlayerMapType &) {}
