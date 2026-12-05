@@ -6,6 +6,7 @@
 #include "DcAutoRun.h"
 
 #include <atomic>
+#include <cstdint>
 #include <ctime>
 #include <string>
 
@@ -18,6 +19,7 @@
 #include "playerbot/DungeonRunBridge.h"
 
 #include "DcStrategyGate.h"
+#include "TestRun/DcTestDungeonRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcLeaderSignal.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
 
@@ -79,6 +81,42 @@ namespace
         return refuse(Start::Refused, "dc on did not take (see 'DC command refused' in the log)");
     }
 
+    // twow-repo#751 follow-up (OB-10 + CLI-GRP 05.12.2026): the highest boss level per dungeon map, from OB-50's
+    // bosstop-751.tsv (sha 33b055c0, DB pin 3b f4d0ef98, routes b70bc1a4). Maps without a row report bossTop = 0 (unknown).
+    struct BossTop
+    {
+        std::uint32_t mapId;
+        std::uint32_t level;
+    };
+    constexpr BossTop kBossTop[] = {
+        { 389, 16 }, { 822, 16 }, { 43, 23 }, { 36, 21 }, { 33, 26 }, { 34, 28 },
+        { 48, 28 }, { 47, 33 }, { 90, 34 }, { 820, 26 }, { 816, 32 },
+    };
+
+    // Pure data from the registry and the table above; no game state, any thread. Wing maps: the row with the lowest level.
+    bool RunInfoHook(std::uint32_t mapId, ai::dungeon_run::RunInfo* out)
+    {
+        if (!out)
+            return false;
+        DcTestDungeonRegistry::Row const* best = nullptr;
+        for (DcTestDungeonRegistry::Row const& row : DcTestDungeonRegistry::All())
+            if (row.mapId == mapId && (!best || row.recommendedLevel < best->recommendedLevel))
+                best = &row;
+        if (!best)
+            return false;
+        out->runLevel = best->recommendedLevel;
+        out->bossTop = 0;
+        for (BossTop const& b : kBossTop)
+            if (b.mapId == mapId)
+                out->bossTop = b.level;
+        out->entryMap = best->mapId;
+        out->x = best->x;
+        out->y = best->y;
+        out->z = best->z;
+        out->o = best->o;
+        return true;
+    }
+
     void StopHook(Player* any, char const* why)
     {
         if (!g_enabled.load() || !any)
@@ -99,6 +137,7 @@ namespace DcAutoRun
         ai::dungeon_run::Hooks& hooks = ai::dungeon_run::Registered();
         hooks.start = on ? &StartHook : nullptr;
         hooks.stop = on ? &StopHook : nullptr;
+        hooks.runInfo = on ? &RunInfoHook : nullptr;   // twow-repo#751 follow-up: run level, bossTop, entry for part A
     }
 
     bool Enabled() { return g_enabled.load(); }

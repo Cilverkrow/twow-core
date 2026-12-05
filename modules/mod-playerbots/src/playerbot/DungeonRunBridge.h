@@ -27,16 +27,59 @@ enum class Start
 using StartHook = Start (*)(Player* anyMember, std::string* why);
 using StopHook = void (*)(Player* anyMember, char const* why);
 
+// twow-repo#751 follow-up (OB-10 + CLI-GRP 05.12.2026): what dungeon clear knows of a dungeon map, for part A's level band and
+// meeting point. runLevel = the lowest run level of the map's rows (wing maps: the min row); bossTop = the highest boss level
+// of the map (OB-50 bosstop-751.tsv, 0 = unknown); entry = the registry point INSIDE the instance (the outside meeting point
+// is the map's go-back trigger destination, not this). Pure data, no game types; false = the map has no row.
+struct RunInfo
+{
+    std::uint32_t runLevel = 0;
+    std::uint32_t bossTop = 0;
+    std::uint32_t entryMap = 0;
+    float x = 0.0f, y = 0.0f, z = 0.0f, o = 0.0f;
+};
+
+using RunInfoHook = bool (*)(std::uint32_t mapId, RunInfo* out);
+
 struct Hooks
 {
     StartHook start = nullptr;
     StopHook stop = nullptr;
+    RunInfoHook runInfo = nullptr;
 };
 
 inline Hooks& Registered()
 {
     static Hooks hooks;
     return hooks;
+}
+
+inline bool GetRunInfo(std::uint32_t mapId, RunInfo& out)
+{
+    RunInfoHook const h = Registered().runInfo;
+    return h && h(mapId, &out);
+}
+
+// twow-repo#751 follow-up (OB-10 condition 2): part A registers this hook. It answers true once A holds the group for the run
+// with exactly this group id and serial (A writes no more movement for its members). B writes movement only after it sees
+// true; no hook = fail-closed (B refuses the run up front, no_hold_hook).
+using InRunHoldHook = bool (*)(std::uint32_t groupId, std::uint32_t serial);
+
+struct GroupHooks
+{
+    InRunHoldHook inRunHold = nullptr;
+};
+
+inline GroupHooks& GroupRegistered()
+{
+    static GroupHooks hooks;
+    return hooks;
+}
+
+inline bool InRunHold(std::uint32_t groupId, std::uint32_t serial)
+{
+    InRunHoldHook const h = GroupRegistered().inRunHold;
+    return h && h(groupId, serial);
 }
 
 // The world-thread manager calls these (maps idle, the .dc test pattern); without dungeon clear they are no-ops.
@@ -146,6 +189,15 @@ struct Ready
     std::uint32_t maxLevel = 0;
 };
 
+// B -> A: the group stands complete in one instance and B takes over (Gather -> Starting). A sets its hold for exactly this
+// group id and serial and stops writing movement; A releases the hold only on a RunEnd with the same group id and serial.
+// Posted before B logs state=start; a refused post (full box) ends the run via exit (started_post_failed).
+struct Started
+{
+    std::uint32_t groupId = 0;
+    std::uint32_t serial = 0;
+};
+
 // B -> A: the run is over and every member is confirmed outside the instance; A disbands (idempotent).
 struct RunEnd
 {
@@ -164,6 +216,12 @@ struct Disbanded
 inline BoundedBox<Ready>& ReadyMailbox()
 {
     static BoundedBox<Ready> box;
+    return box;
+}
+
+inline BoundedBox<Started>& StartedMailbox()
+{
+    static BoundedBox<Started> box;
     return box;
 }
 
