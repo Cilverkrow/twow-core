@@ -1,8 +1,8 @@
 cmake_policy(VERSION 3.16)
 # twow-repo#779 OB15-FOLLOW-TAXI (OB-15 05.12.2026; OB-00: normal taxi gold, "free" stays an owner option): when the real master
 # takes a flight, a following bot within the core's start reach of the start node (TaxiStartReach 31.6 yd, not the 5 yd
-# interaction distance) takes the master's route. Switch AiPlayerbot.FollowTaxi.Enable (default 1; 0 = the stock 5 yd path only).
-# Pins: the key (member true, read default true, echo sorted, dist 1); the gate (switch, master's packet = empty param, a route of
+# interaction distance) takes the master's route. Switch AiPlayerbot.FollowTaxi.Enable (default 0 until the GM acceptance, OB-10 review e3d05911; 0 = the stock 5 yd path only).
+# Pins: the key (member false, read default false, echo sorted, dist 0); the gate (switch, master's packet = empty param, a route of
 # >= 2 nodes, the master's flight master guid, a real player master who sent the packet); the reach is TaxiStartReach on the raw 3D
 # node distance; no combat; dismount; nocheck = true (node knowledge only, the core still charges gold: no free flag, no money
 # change); the log line; the block runs before the stock 5 yd loop. Negative probes at the end.
@@ -60,11 +60,11 @@ endfunction()
 function(check_all taxi config_h config_cpp conf_dist pathfail player out)
   set(r "")
 
-  # 1. Key: member true, read default true, echo sorted between Flee and Food, dist 1.
-  need("${config_h}" "    bool followTaxiEnable = true;\n" "member default true")
-  need("${config_cpp}" "    followTaxiEnable = config.GetBoolDefault(\"AiPlayerbot.FollowTaxi.Enable\", true);\n" "read default true")
+  # 1. Key: member false, read default false, echo sorted between Flee and Food, dist 0.
+  need("${config_h}" "    bool followTaxiEnable = false;\n" "member default false")
+  need("${config_cpp}" "    followTaxiEnable = config.GetBoolDefault(\"AiPlayerbot.FollowTaxi.Enable\", false);\n" "read default false")
   need("${config_cpp}" "            {\"Flee.RingDistance\", Value(fleeRingDistance)},\n            {\"FollowTaxi.Enable\", Value(followTaxiEnable)},\n            {\"Food.EatAtCritical\", Value(foodEatAtCritical)},\n" "[ConfigEcho] entry, sorted")
-  need("${conf_dist}" "\nAiPlayerbot.FollowTaxi.Enable = 1\n" "dist 1")
+  need("${conf_dist}" "\nAiPlayerbot.FollowTaxi.Enable = 0\n" "dist 0")
 
   # 2. Gate: switch, the master's packet (no chat param), a route, the master's flight master, a real player master who sent it.
   need("${taxi}" "    if (sPlayerbotAIConfig.followTaxiEnable && param.empty() && movement.taxiNodes.size() >= 2 && movement.taxiMaster &&\n        ai->HasRealPlayerMaster() && requester && requester == ai->GetMaster())\n" "gate")
@@ -117,8 +117,8 @@ function(probe what file_var good broken)
   math(EXPR n "${caught} + 1")
   set(caught ${n} PARENT_SCOPE)
 endfunction()
-probe("default off" config_h "    bool followTaxiEnable = true;" "    bool followTaxiEnable = false;")
-probe("dist 0" conf_dist "AiPlayerbot.FollowTaxi.Enable = 1\n" "AiPlayerbot.FollowTaxi.Enable = 0\n")
+probe("default on" config_h "    bool followTaxiEnable = false;" "    bool followTaxiEnable = true;")
+probe("dist 1" conf_dist "AiPlayerbot.FollowTaxi.Enable = 0\n" "AiPlayerbot.FollowTaxi.Enable = 1\n")
 probe("gate without switch" taxi "    if (sPlayerbotAIConfig.followTaxiEnable && param.empty()" "    if (param.empty()")
 probe("interaction distance" taxi "if (dist > path_fail::TaxiStartReach)" "if (dist > INTERACTION_DISTANCE)")
 probe("bounding radius" taxi "node->z, SizeFactor::None);" "node->z);")
