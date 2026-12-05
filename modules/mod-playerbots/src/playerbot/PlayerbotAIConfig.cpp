@@ -71,6 +71,7 @@
 #include "playerbot/DeathContextPolicy.h"   // P2 review (ActivityTrace.DeathContext): 1 = on, every other value = off
 #include "playerbot/FeralStealthIdlePolicy.h"   // CLI-Deep 05911ee7 (Rotation.FeralStealthIdleDrop): the mode clamp
 #include "playerbot/ArcanePowerGuardPolicy.h"   // twow-repo#602 ROT-01 (Rotation.ArcanePowerManaGuard): the 0/1 clamp, the reserve clamp
+#include "playerbot/MageWarlockTriggerFixPolicy.h"   // twow-repo#602 ROT-01 (Rotation.MageWarlockTriggerFix): the 0/1 clamp
 #include "playerbot/BotCostPolicy.h"    // BOT-COST-01 (twow-repo#808, BotCostTrace): 1 = on, every other value = off
 
 #include <iostream>
@@ -778,6 +779,13 @@ bool PlayerbotAIConfig::Initialize()
             sLog.outError("[ArcanePowerGuard] AiPlayerbot.Rotation.ArcanePowerManaGuard takes only 0 or 1; the guard stays off (0)");
     }
     rotationArcanePowerReservePct = ai::ap_guard::ClampReservePct(config.GetIntDefault("AiPlayerbot.Rotation.ArcanePowerReservePct", 20));
+    {
+        // twow-repo#602 ROT-01 B1/B2: only 0 or 1; any other value leaves the fixes off with an error line.
+        bool mwFixBad = false;
+        rotationMageWarlockTriggerFix = ai::mw_fix::ClampMode(config.GetIntDefault("AiPlayerbot.Rotation.MageWarlockTriggerFix", 0), mwFixBad);
+        if (mwFixBad)
+            sLog.outError("[MageWarlockTriggerFix] AiPlayerbot.Rotation.MageWarlockTriggerFix takes only 0 or 1; the fixes stay off (0)");
+    }
     rotationUnreachableGiveUp = config.GetIntDefault("AiPlayerbot.Rotation.UnreachableGiveUp", 0);   // twow-repo#703 item 4
     if (rotationUnreachableGiveUp > 3)
     {
@@ -2983,6 +2991,7 @@ bool PlayerbotAIConfig::Initialize()
             {"Rotation.InvalidTargetQuiet", Value(rotationInvalidTargetQuiet)},
             {"Rotation.KnownSpellNodes", Value(rotationKnownSpellNodes)},
             {"Rotation.LosCacheMs", Value(rotationLosCacheMs)},
+            {"Rotation.MageWarlockTriggerFix", Value(rotationMageWarlockTriggerFix)},
             {"Rotation.MeleeFleeBreak", Value(rotationMeleeFleeBreak)},
             {"Rotation.MeleeFleeBreak.Ranged", Value(rotationMeleeFleeBreakRanged)},
             {"Rotation.MeleeSkipAttacking", Value(rotationMeleeSkipAttacking)},
