@@ -247,7 +247,7 @@ struct PlanState
     std::uint32_t fbCohortTicks = 0;
     std::uint32_t fbMinute = 0;
     std::uint32_t evNext = 0;          // events for the next tick (back_to_band: EvMode, section 2.5)
-    std::uint8_t lastTier = 0;         // the last plan's tier + 1 (0 = no plan yet); read only by [DeathContext] (ActivityTrace.DeathContext)
+    std::uint8_t lastTier = 0;         // the last plan's tier + 1 (0 = no plan yet); read only by [DeathContext] and [QuestTurnIn] (log only)
     std::unique_ptr<ReplanState> replan;   // R9-2: nullptr while AiPlayerbot.Replan and AiPlayerbot.Replan.Shadow are 0
 };
 }

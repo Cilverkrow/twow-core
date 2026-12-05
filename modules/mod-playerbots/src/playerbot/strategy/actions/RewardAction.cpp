@@ -80,10 +80,12 @@ bool RewardAction::Reward(Player* requester, uint32 itemId, Object* questGiver)
                         ai->TellPlayer(requester, BOT_TEXT2("quest_status_unable_to_complete", heldArgs));
                         return false;
                     }
+                    ai->TurnInTraceMark(questID);   // twow-repo#601 (ActivityTrace.TurnIn, default 0): XP and money before the reward
                     bot->RewardQuest(pQuest, rewardIdx, questGiver ? ToWorldObject(questGiver) : nullptr, false);
                     ai->NoteQuestRewarded(questID);   // twow-repo#724: announce = false sends no reward packet
                     ai->NoteEliteQuestReward(questID);   // WS30-ELITE-QUEST-01: [QuestElite] reward line (key 0: one config read)
                     ai->TeleNoteTurnIn(questID);   // twow-repo#640 TELE-01 Stage B (Telemetry.Enable, default 0): the [BotHour] turn-in
+                    ai->TurnInTraceDirect(questID);   // twow-repo#601 (ActivityTrace.TurnIn, default 0): the [QuestTurnIn] line
 
                     std::map<std::string, std::string> args;
                     args["%item"] = chat->formatItem(pRewardItem);

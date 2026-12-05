@@ -4326,6 +4326,16 @@ AiPlayerbot.ActivityTrace.GrindIdleDetail = 0
 # level - bot level (0 without an own quest level), and the bot's band table row (Planner.BandTable; 0 without a table). Log only,
 # no behaviour change. 0 = off (default); any value other than 0 and 1 is off and logged at load.
 AiPlayerbot.ActivityTrace.DeathContext = 0
+# twow-repo#601 (OB-00 04.12.2026): 1 = one line per quest a bot hands in, written on the bot's own thread at its reward notes:
+# "[QuestTurnIn] bot= level= quest= ql= choices= rep= xp= money= src=packet|direct|unmarked plan_tier=A|B|C|- plan_pick=<kind>:<quest>|-
+# plan_match=0|1". [QuestReward] exists only for 2-5 reward choices; this line covers every count (choices=0..6). level = after
+# the reward; src=packet: xp and money as the reward packet sent them (money negative = required money); src=direct: the change of
+# the bot's total XP and money around RewardQuest (announce = false); src=unmarked: xp=-1 money=-1. plan_tier / plan_pick = the
+# planner's last tier and current pick (AiPlayerbot.Planner on; else "-"), plan_match=1 = the pick is this quest. The core's own
+# auto-rewards are not seen (as for [BotHour]). xp is the core's quest XP, before the AiPlayerbot.XPRate correction of free bots.
+# src=packet at the level-cap ding: xp=0 and the max-level money (the core's packet; src=direct counts it right).
+# Independent of ActivityTrace. Log only, no behaviour change. 0 = off (default).
+AiPlayerbot.ActivityTrace.TurnIn = 0
 # twow-repo#640 TELE-01 Stage B: 1 = one [BotHour] line per roster bot (no real player master) and clock hour, written on the
 # bot's own thread at its first pass in the next hour:
 # "[BotHour] bot= level= hour= online_s= xp= turnins_ok= deaths= slots_changed= upgrades= equip_loops= skill_ups= gs_delta=
