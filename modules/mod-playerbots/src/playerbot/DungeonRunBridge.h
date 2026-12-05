@@ -1,9 +1,11 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <mutex>
 #include <string>
+#include <vector>
 
 class Player;
 
@@ -102,5 +104,155 @@ inline EndedMailbox& Mailbox()
 {
     static EndedMailbox box;
     return box;
+}
+
+// twow-repo#751 v1.1 (OB-10 05.12.2026): the A <-> B handshake between the group manager (part A, T34: forms and disbands
+// DUNGEON groups) and the run driver (part B, AiPlayerbot.DungeonRun.Enable). Any thread posts, the world thread drains.
+// Bounded: a full box drops the newest post (Post returns false).
+constexpr std::size_t MaxQueued = 256;
+
+template <typename T>
+class BoundedBox
+{
+public:
+    bool Post(T const& item)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (items.size() >= MaxQueued)
+            return false;
+        items.push_back(item);
+        return true;
+    }
+    std::vector<T> Drain()
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        std::vector<T> out;
+        out.swap(items);
+        return out;
+    }
+private:
+    std::mutex mutex;
+    std::vector<T> items;
+};
+
+// A -> B: the group is formed, all 5 members acked.
+struct Ready
+{
+    std::uint32_t groupId = 0;
+    std::uint32_t serial = 0;
+    std::uint32_t leaderLow = 0;
+    std::uint32_t dungeonMap = 0;
+    std::uint32_t minLevel = 0;   // A's level fit band for the dungeon; B checks it again at the start (0 = no bound)
+    std::uint32_t maxLevel = 0;
+};
+
+// B -> A: the run is over and every member is confirmed outside the instance; A disbands (idempotent).
+struct RunEnd
+{
+    std::uint32_t groupId = 0;
+    std::uint32_t serial = 0;
+    std::string reason;
+};
+
+// A -> B: the group is disbanded; only now does B reset the instance (no ack within the timeout = disband_timeout, no reset).
+struct Disbanded
+{
+    std::uint32_t groupId = 0;
+    std::uint32_t serial = 0;
+};
+
+inline BoundedBox<Ready>& ReadyMailbox()
+{
+    static BoundedBox<Ready> box;
+    return box;
+}
+
+inline BoundedBox<RunEnd>& RunEndMailbox()
+{
+    static BoundedBox<RunEnd> box;
+    return box;
+}
+
+inline BoundedBox<Disbanded>& DisbandedMailbox()
+{
+    static BoundedBox<Disbanded> box;
+    return box;
+}
+
+// twow-repo#751 v1.1 A3 (OB-10): the world thread never reads alive, map, instance or teleport state of a Player on another
+// map thread. Each member of a group the driver tracks writes its own report from its own map thread (PlayerbotAI update
+// pass, every ReportEverySeconds); the driver reads the copies with their timestamp and treats an old one as unknown.
+constexpr std::uint32_t ReportEverySeconds = 2;
+
+struct MemberReport
+{
+    std::uint32_t reportedAt = 0;   // seconds (time(nullptr)) when the bot wrote it
+    std::uint32_t groupId = 0;
+    std::uint32_t mapId = 0;
+    std::uint32_t instanceId = 0;
+    std::uint32_t level = 0;
+    bool alive = false;
+    bool teleporting = false;
+    bool inBattleground = false;
+    bool lockoutSplit = false;      // on the dungeon map: a PERM bind for another copy (LockoutGuard::SplitToward)
+};
+
+class ReportStore
+{
+public:
+    // The driver (world thread) marks the groups it tracks; only their members report.
+    void Track(std::uint32_t groupId, std::uint32_t dungeonMap)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (dungeonMap)
+            tracked[groupId] = dungeonMap;
+        else
+            tracked.erase(groupId);
+    }
+    // The dungeon map of a tracked group, 0 = not tracked.
+    std::uint32_t Tracked(std::uint32_t groupId) const
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        auto const it = groupId ? tracked.find(groupId) : tracked.end();
+        return it == tracked.end() ? 0 : it->second;
+    }
+    // Bot side: true when a report is due (at most one per ReportEverySeconds per bot).
+    bool Due(std::uint32_t botLow, std::uint32_t now) const
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        auto const it = reports.find(botLow);
+        return it == reports.end() || now >= it->second.reportedAt + ReportEverySeconds;
+    }
+    void Write(std::uint32_t botLow, MemberReport const& report)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (reports.size() >= MaxQueued * 8 && reports.find(botLow) == reports.end())
+            return;
+        reports[botLow] = report;
+    }
+    bool Read(std::uint32_t botLow, MemberReport& out) const
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        auto const it = reports.find(botLow);
+        if (it == reports.end())
+            return false;
+        out = it->second;
+        return true;
+    }
+    void Forget(std::uint32_t botLow)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        reports.erase(botLow);
+    }
+private:
+    mutable std::mutex mutex;
+    std::map<std::uint32_t, std::uint32_t> tracked;   // group id -> dungeon map
+    std::map<std::uint32_t, MemberReport> reports;
+};
+
+inline ReportStore& Reports()
+{
+    static ReportStore store;
+    return store;
 }
 }
