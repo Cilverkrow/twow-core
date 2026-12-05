@@ -2715,6 +2715,15 @@ AiPlayerbot.Path.HonestRouteFail = 0
 AiPlayerbot.Path.PartialNoop = 0
 AiPlayerbot.Path.PartialNoop.Reach = 2
 AiPlayerbot.Path.PartialNoop.Gap = 5
+# twow-repo#575 F4-2 (upstream d5fd5877, BEHAVIOUR CHANGE, "nach Abnahme an"): after every node pair of a route search failed
+# (flights, ships and zeppelins included), the hearthstone fallback asks the node A* for a route from the bot over a
+# hearthstone or mage teleport stub. Until now that search stopped at once (the bot node has no precomputed reach), so
+# the fallback never routed. 1 = it routes, but a stub needs: its landing node reaches the target; on the same map
+# walking there would take over 10 minutes (about 4200 yd, no short-hop hearth) and the landing node lies nearer the
+# target; a map change lands on the target map. A route gets its end leg checked like a node route. [HearthRoute]
+# per fallback (result= via=hearth|teleport transport_legs= gate counts, 30 lines a minute, a summary a minute),
+# [RouteFailDetail] gets hearth=0|1 at the end. 0 = the fallback stays dead, default.
+AiPlayerbot.Path.HearthFromBotNode = 0
 # twow-repo#575 (PATH-01 #4, BEHAVIOUR CHANGE, "nach Abnahme an"): Blackstone Island (5536) and Thalassian
 # Highlands / Alah'Thalas (5225 / 2040) are no quest / grind / rpg travel targets. 1 = zone boxes from the map
 # files (all island spawns, no Plaguelands spawn); 0 = the old smaller boxes, which leave 8 + 10 quest givers as

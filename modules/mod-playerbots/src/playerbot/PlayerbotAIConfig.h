@@ -1363,6 +1363,7 @@ public:
     bool pathPartialNoop = false;  // twow-repo#575 (QFO 41747): a partial path whose end the bot already stands at makes MoveTo2 fail, 0 = off
     float pathPartialNoopReach = 2.0f;  // yards bot -> path end that count as "already there", clamped 0.5..10
     float pathPartialNoopGap = 5.0f;  // yards path end -> target above which the path counts as partial, clamped 1..100
+    bool pathHearthFromBotNode = false;  // twow-repo#575 F4-2 (upstream d5fd5877): the hearthstone fallback routes from the bot node, gated (walk > 10 min, progress, goal map), 0 = off
     bool pathStartZoneExactBounds = false;  // twow-repo#575 (PATH-01 #4): Blackstone / Thalassian exclusion uses the zone boxes, 0 = old boxes
     bool pathRpgTargetSnap = false;  // twow-repo#575 (PATH-01 #5): rpg moves go to the navmesh-snapped point around the target, 0 = off
     bool pathPosStuck = false;  // twow-repo#594 (OB-00 23.10.): position guard - a travel target the bot gets no closer to parks, then local unstuck, then home bind, 0 = off
