@@ -336,9 +336,15 @@ AiPlayerbot.Park.Seats = 1
 
 # twow-repo#561: PlayerCommand.Enable = 1: a player parks or wakes a persistent roster bot that is on the player's friend
 # list (owner 08.10.2026) by whispering it exactly "park" (inn), "park here" or "unpark". Refused with a whispered reason:
-# not on the friend list, in a group, in combat, and the ParkBot checks (dead, instance, BG, flight, teleport, no spot).
-# One request per bot and player per 10 s. Runs in the world thread; Park.Persist applies as for the console.
+# not on the friend list, in combat, and the ParkBot checks (dead, instance, BG, flight, teleport, no spot).
+# A grouped bot first leaves its group itself (owner 05.12.2026), then parks; still grouped after 30 s = group_leave_timeout,
+# no park. While it leaves it takes no invite. The bot's master whispering "park" takes this same path (friend list included).
+# Precedence (owner 05.12.2026): GM/console > player > rotation. A player wakes only a bot a player parked (gm_parked
+# otherwise); a console park of a player-parked bot takes it over. The owner's login does not wake a parked bot.
+# One request per bot and player per 10 s. Runs in the world thread; Park.Persist applies as for the console (the stored
+# row keeps the source: 1 = console, 2 = player).
 # [Park] state=player_cmd cmd=<park|park_here|unpark> bot=<guid> by=player:<guid> result=<ok|deny> reason=<...>
+# [Park] state=park_leave bot=<guid> group=<id> / [Park] state=taken_over bot=<guid> from=player to=console
 # 0 = off (default until the GM acceptance): the whisper is handled as before.
 AiPlayerbot.Park.PlayerCommand.Enable = 0
 

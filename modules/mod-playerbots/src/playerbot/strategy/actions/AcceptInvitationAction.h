@@ -19,6 +19,10 @@ namespace ai
 
         virtual bool Execute(Event& event) override
         {
+            // twow-repo#561 follow-up (OB-10 condition 3): a bot leaving its group to be parked accepts no new invite.
+            if (ai->IsParkLeavePending())
+                return false;
+
             // s7r (BotGroups.WorldThreadDefer): the tail a world-thread manager posted (ApplyGroupAiRequests, bot thread). The
             // join itself is done; the owner is that join's inviter, still a member of the bot's group.
             if (event.getSource() == group_ai_refresh::JoinTailSource)
