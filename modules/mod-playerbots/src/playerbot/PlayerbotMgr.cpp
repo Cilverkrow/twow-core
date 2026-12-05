@@ -14,6 +14,8 @@
 #include "playerbot/LockoutGuard.h"   // L1 (owner 07.11.2026): S3 split guard at .bot summon
 #include "playerbot/RandomPlayerbotFactory.h"
 #include "playerbot/RandomPlayerbotMgr.h"
+#include "playerbot/StrangerReplyPolicy.h"
+#include "playerbot/strategy/triggers/ChatTriggerContext.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/PendingBotLoginPolicy.h"
@@ -1543,6 +1545,52 @@ void PlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
     UpdateSessions(elapsed);
 }
 
+// twow-repo#778 (AiPlayerbot.StrangerReply.Enable): a whispered command to a persistent roster bot from a player who is not
+// its master is still not executed, but the bot answers once per player within StrangerReply.Seconds instead of staying
+// silent. Only chat command keys count (ChatTriggerContext); the log carries the key, never the player's text.
+static void ReplyToStranger(Player* bot, Player* player, std::string const& text)
+{
+    if (!sPlayerbotAIConfig.strangerReplyEnable || !bot || !player || !player->GetSession() || bot == player)
+        return;
+    if (!sRandomPlayerbotMgr.IsPersistentRosterMember(bot->GetGUIDLow()))
+        return;
+
+    std::string command = text;
+    std::string const& prefix = sPlayerbotAIConfig.commandPrefix;
+    if (!prefix.empty())
+    {
+        if (command.find(prefix) != 0)
+            return;
+        command = command.substr(prefix.size());
+    }
+
+    static std::set<std::string> const keys = []()
+    {
+        std::set<std::string> supported;
+        ai::ChatTriggerContext context;
+        context.GetSupportedKeys(supported);
+        return supported;
+    }();
+    std::string const key = ai::stranger_reply::MatchCommand(command, keys);
+    if (key.empty())
+        return;
+
+    uint64 const nowMs = uint64(std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count());
+    if (!ai::stranger_reply::SharedGate().Allow(bot->GetGUIDLow(), player->GetGUIDLow(), nowMs,
+        uint64(sPlayerbotAIConfig.strangerReplySeconds) * 1000))
+        return;
+
+    bool const sameGroup = player->IsInGroup(bot, true);
+    sLog.outBasic("[BotCtl] cmd=%s issuer=%u bot=%u result=deny reason=not_master same_group=%d reply=1", key.c_str(),
+        player->GetGUIDLow(), bot->GetGUIDLow(), sameGroup ? 1 : 0);
+
+    WorldPacket data;
+    ChatHandler::BuildChatPacket(data, CHAT_MSG_WHISPER, ai::stranger_reply::ReplyText(sameGroup), LANG_UNIVERSAL,
+        CHAT_TAG_NONE, bot->GetObjectGuid(), bot->GetName());
+    player->GetSession()->SendPacket(&data);
+}
+
 void PlayerbotMgr::HandleCommand(uint32 type, const std::string& text, uint32 lang, const std::string& to)
 {
     Player *master = GetMaster();
@@ -1594,6 +1642,8 @@ void PlayerbotMgr::HandleCommand(uint32 type, const std::string& text, uint32 la
 
         if (GetBotAI(bot)->GetMaster() == master)
             GetBotAI(bot)->HandleCommand(type, text, *master, lang);
+        else if (type == CHAT_MSG_WHISPER && !to.empty())
+            ReplyToStranger(bot, master, text);
     });
 }
 

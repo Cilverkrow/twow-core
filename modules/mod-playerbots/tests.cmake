@@ -448,6 +448,21 @@ add_test(NAME roster_list_policy
   COMMAND roster_list_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
+# twow-repo#778 OB15-CMD-STRANGER-REPLY: command match, reply texts, Seconds clamp and the per-(bot, player) gate
+# (StrangerReplyPolicy.h); the call site in PlayerbotMgr.cpp is pinned by t/contracts.d/stranger_reply_source_contract_tests.cmake.
+add_executable(stranger_reply_policy_tests
+  "${PB_MODULE_DIR}/t/stranger_reply_policy_tests.cpp")
+
+target_include_directories(stranger_reply_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(stranger_reply_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME stranger_reply_policy
+  COMMAND stranger_reply_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
 add_test(NAME roster_list_source_contract
   COMMAND "${CMAKE_COMMAND}"
     "-DPB_SOURCE_DIR=${PB_MODULE_DIR}/src/playerbot"

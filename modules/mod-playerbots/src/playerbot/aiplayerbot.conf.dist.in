@@ -947,6 +947,14 @@ AiPlayerbot.BotLogFile =
 # into a dungeon or battleground, on a flight path or boat, or while dead.
 # AiPlayerbot.RosterControl.SummonCooldownSeconds = 300
 
+# #778: a persistent roster bot that ignores a whispered command because the player is
+# not its master answers once ("I'm not in your group." / "I only take orders from my
+# master.") instead of staying silent, at most once per player within Seconds (10..3600).
+# Chat that is not a bot command gets no reply; who may command a bot does not change.
+# Logged as [BotCtl] cmd=<key> ... result=deny reason=not_master. 0 = silent (old).
+AiPlayerbot.StrangerReply.Enable = 0
+AiPlayerbot.StrangerReply.Seconds = 60
+
 # `.bot roster [page=N] [faction=own|alliance|horde|all] [class=<name>] [role=tank|heal|dps]
 # [level=N|A-B] [zone=<text>] [status=online|all]` lists the persistent roster bots for
 # every account rank, past the 49 entries of /who (twow-repo#419). Players see only roster
