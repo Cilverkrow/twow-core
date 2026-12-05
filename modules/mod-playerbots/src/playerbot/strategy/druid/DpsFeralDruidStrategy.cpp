@@ -1648,6 +1648,15 @@ void DpsFeralDruidStealthedStrategy::InitNonCombatMultipliers(std::list<Multipli
     DpsFeralDruidStealthedStrategy::InitCombatMultipliers(multipliers);
 }
 
+// CLI-Deep 05911ee7 (AiPlayerbot.Rotation.FeralStealthIdleDrop): the one way out of Prowl on the non-combat engine of a free feral
+// (that engine has no "stealth" strategy). With the switch off the trigger reads nothing and never fires.
+void DpsFeralDruidStealthedStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
+{
+    triggers.push_back(new TriggerNode(
+        "feral stealth idle",
+        NextAction::array(0, new NextAction("unstealth", ACTION_NORMAL), NULL)));
+}
+
 void DpsFeralDruidPowershiftStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     triggers.push_back(new TriggerNode(

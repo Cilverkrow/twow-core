@@ -241,6 +241,7 @@ namespace ai
                 creators["enrage"] = [](PlayerbotAI* ai) { return new EnrageTrigger(ai); };
                 creators["lacerate"] = [](PlayerbotAI* ai) { return new LacerateTrigger(ai); };
                 creators["unstealth"] = [](PlayerbotAI* ai) { return new DruidUnstealthTrigger(ai); };
+                creators["feral stealth idle"] = [](PlayerbotAI* ai) { return new FeralStealthIdleTrigger(ai); };   // CLI-Deep 05911ee7
                 creators["in stealth"] = [](PlayerbotAI* ai) { return new InStealthTrigger(ai); };
                 creators["no stealth"] = [](PlayerbotAI* ai) { return new NoStealthTrigger(ai); };
                 creators["stealth"] = [](PlayerbotAI* ai) { return new StealthTrigger(ai); };

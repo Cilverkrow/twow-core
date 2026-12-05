@@ -1,6 +1,5 @@
 #pragma once
 #include "playerbot/strategy/triggers/GenericTriggers.h"
-#include "playerbot/FeralStealthIdlePolicy.h"
 
 namespace ai 
 {
@@ -294,17 +293,48 @@ namespace ai
     public:
         DruidUnstealthTrigger(PlayerbotAI* ai) : BuffTrigger(ai, "prowl", 2) {}
 
-        // The old rule (drop Prowl while moving out of a fight; the master branch unchanged), then the feral stealth idle drop
-        // (AiPlayerbot.Rotation.FeralStealthIdleDrop, DruidTriggers.cpp).
-        bool IsActive() override;
+        bool IsActive() override
+        {
+            if (ai->HasAura("prowl", bot) && !bot->InBattleGround())
+            {
+                if (!AI_VALUE(bool, "has attackers") && !AI_VALUE(bool, "has enemy player targets"))
+                {
+                    if (AI_VALUE2(bool, "moving", "self target"))
+                    {
+                        if (ai->GetMaster())
+                        {
+                            return sServerFacade.IsDistanceGreaterThan(AI_VALUE2(float, "distance", "master target"), 10.0f);
+                        }
+                        else
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
 
-    private:
-        uint32 lastDropLog_ = 0;   // [FeralStealthDrop] cooldown of this bot (the trigger object is per bot)
+            return false;
+        }
     };
 
-    // StealthTrigger's target and reach facts (enemy player, else grind, else dps target), shared by StealthTrigger and the idle
-    // drop so both use one reach rule (ai::feral_stealth::TargetInReach) and never hold together.
-    ai::feral_stealth::ReachFacts StealthReachFacts(PlayerbotAI* ai, Player* bot);
+    // Feral stealth idle (AiPlayerbot.Rotation.FeralStealthIdleDrop, CLI-Deep 05911ee7; body in DruidTriggers.cpp). A free feral's
+    // non-combat engine has no "stealth" strategy, so neither "unstealth" nor "no stealth" ever runs there: after a fight that ended
+    // in Prowl the bot keeps "stealthed" (CastProwlAction puts it on both engines) and its multiplier blocks every move. This trigger
+    // hangs on the non-combat triggers of "stealthed" itself (DpsFeralDruidStealthedStrategy) and fires the "unstealth" action.
+    class FeralStealthIdleTrigger : public Trigger
+    {
+    public:
+        FeralStealthIdleTrigger(PlayerbotAI* ai) : Trigger(ai, "feral stealth idle", 2) {}
+
+        bool IsActive() override;
+
+        // Seconds (time(nullptr)) of the last time this trigger fired, 0 = never (drop -> recast pairs, OB-10 05.12.).
+        uint32 LastDropAt() const { return lastDropAt_; }
+
+    private:
+        uint32 lastDropAt_ = 0;
+        uint32 lastDropLog_ = 0;   // [FeralStealthDrop] cooldown of this bot (the trigger object is per bot)
+    };
 
     class StealthTrigger : public Trigger
     {
@@ -318,8 +348,44 @@ namespace ai
                 return false;
             }
 
-            // Feral stealth idle: the reach rule lives in one place (StealthReachFacts + TargetInReach), the same as before.
-            return ai::feral_stealth::TargetInReach(StealthReachFacts(ai, bot));
+            Unit* target = AI_VALUE(Unit*, "enemy player target");
+            if (!target)
+            {
+                target = AI_VALUE(Unit*, "grind target");
+            }
+            if (!target)
+            {
+                target = AI_VALUE(Unit*, "dps target");
+            }
+            if (!target)
+            {
+                return false;
+            }
+
+            float distance = 30.0f;
+            if (target && target->GetVictim())
+            {
+                distance -= 10;
+            }
+
+            if (sServerFacade.isMoving(target) && target->GetVictim())
+            {
+                distance -= 10;
+            }
+
+            if (bot->InBattleGround())
+            {
+                distance += 20;
+            }
+
+#ifndef MANGOSBOT_ZERO
+            if (bot->InArena())
+            {
+                distance += 20;
+            }
+#endif
+
+            return (target && sServerFacade.GetDistance2d(bot, target) < distance);
         }
     };
 
