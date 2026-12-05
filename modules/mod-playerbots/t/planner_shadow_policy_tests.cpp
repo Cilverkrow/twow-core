@@ -1029,6 +1029,82 @@ void TestModeGuard()
     Require(nb == std::strlen(buf) && nb + 1 < sizeof(buf), "the longest [PlanModeHour] line fits its buffer, not cut");
 }
 
+// twow-repo#776 (CLI-ROT planner review 282711fa #2, F1-1/F2-04; AiPlayerbot.Planner.DeadWaitReset): the W8 wait belongs to one
+// objective pick. Off keeps the old rules bit for bit; on, a stale wait start and a close outside the plan zone no longer hold
+// tier A back, so tier C is reachable again.
+void TestDeadWaitReset()
+{
+    Require(ValidDeadWaitReset(0) && ValidDeadWaitReset(1) && !ValidDeadWaitReset(2) && !ValidDeadWaitReset(4294967295u),
+        "DeadWaitReset is 0 or 1");
+
+    // off: every wait start counts, whatever the pick (the old line 1698)
+    Require(DeadWaitCounts(false, 0, 7, 7, true) == 0, "off: no wait, nothing counts");
+    Require(DeadWaitCounts(false, 1000, 7, 7, true) == 1, "off: the own wait counts");
+    Require(DeadWaitCounts(false, 1000, 7, 9, true) == 1 && DeadWaitCounts(false, 1000, 7, 9, false) == 1,
+        "off: a stale wait of another pick still counts (the bug, unchanged at 0)");
+    // on: only the wait of the current objective pick counts
+    Require(DeadWaitCounts(true, 0, 7, 7, true) == 0, "on: no wait, nothing counts");
+    Require(DeadWaitCounts(true, 1000, 7, 7, true) == 1, "on: the own objective wait counts");
+    Require(DeadWaitCounts(true, 1000, 7, 9, true) == 0, "on: a wait of an earlier objective pick does not count");
+    Require(DeadWaitCounts(true, 1000, 7, 7, false) == 0, "on: a wait under a non-objective pick does not count");
+
+    // the close rule (sibling at the objective loop)
+    Require(!ClosedHoldsTierA(false, false, true) && !ClosedHoldsTierA(true, false, true), "no close, no hold");
+    Require(ClosedHoldsTierA(false, true, true) && ClosedHoldsTierA(false, true, false), "off: every close holds tier A back");
+    Require(ClosedHoldsTierA(true, true, true) && !ClosedHoldsTierA(true, true, false),
+        "on: only a close in the plan zone holds tier A back");
+
+    // the clear on a pick switch / back_to_band
+    std::uint32_t since = 5000, key = 7;
+    ClearDeadWait(false, since, key);
+    Require(since == 5000 && key == 7, "off: a pick switch clears nothing");
+    ClearDeadWait(true, since, key);
+    Require(since == 0 && key == 0, "on: a pick switch clears the wait and its pick");
+    Require(DeadWaitCounts(true, since, key, 9, true) == 0, "on: after the clear the new pick starts without a wait");
+
+    // the tier effect: zone done, band table, R1 lets go, next zone known
+    TierInput in;
+    in.eligibleA = 0;
+    in.bandTable = true;
+    in.r1Allows = true;
+    in.nextZoneKnown = true;
+    in.waitingA = 0 + DeadWaitCounts(false, 1000, 7, 9, true);
+    Require(PickTier(in).tier == Tier::B, "off: the stale wait keeps the bot in tier B (tier C blocked)");
+    in.waitingA = 0 + DeadWaitCounts(true, 1000, 7, 9, true);
+    Require(PickTier(in).tier == Tier::C, "on: the stale wait no longer blocks tier C");
+    in.waitingA = 0 + DeadWaitCounts(true, 1000, 9, 9, true);
+    Require(PickTier(in).tier == Tier::B, "on: the bot's own running wait still holds tier B");
+    in.waitingA = ClosedHoldsTierA(true, true, false) ? 1u : 0u;
+    Require(PickTier(in).tier == Tier::C, "on: a close outside the plan zone does not block tier C");
+
+    // The wait cycle in sequence (key on). Objective X (key 7) is the pick; the probe starts the wait at 1000.
+    std::uint32_t waitSince = 1000, waitKey = 7, pickKey = 7;
+    bool pickObjective = true;
+    // (1) X is still an eligible tier-A candidate: tier A, X stays the pick, the wait runs on to its close.
+    in.eligibleA = 1;
+    in.waitingA = DeadWaitCounts(true, waitSince, waitKey, pickKey, pickObjective);
+    Require(PickTier(in).tier == Tier::A && in.waitingA == 1, "on: while X is eligible the wait runs under tier A");
+    Require(DeadProbe(0, waitSince, 1000 + 599999, 600000) == DeadStep::Wait
+            && DeadProbe(0, waitSince, 1000 + 600000, 600000) == DeadStep::Close,
+        "on: the wait closes X after waitMs while X stays the pick");
+    // (2) Nothing in tier A is eligible: the own wait holds tier B (the grind candidate) for this plan.
+    in.eligibleA = 0;
+    in.waitingA = DeadWaitCounts(true, waitSince, waitKey, pickKey, pickObjective);
+    Require(PickTier(in).tier == Tier::B, "on: the own running wait holds tier B");
+    // (3) The tier-B grind pick replaces X: the switch clears the wait (the probe only runs on an objective pick, so it could
+    //     never close it). The next plan no longer counts it: tier C if the zone is done - the ordered behaviour of
+    //     review 282711fa #2 (with the key off the bot stays in tier B for good, the stale wait).
+    pickKey = 99;
+    pickObjective = false;
+    ClearDeadWait(true, waitSince, waitKey);
+    in.waitingA = DeadWaitCounts(true, waitSince, waitKey, pickKey, pickObjective);
+    Require(waitSince == 0 && PickTier(in).tier == Tier::C, "on: after the switch to grind the next plan may go to tier C");
+    std::uint32_t oldSince = 1000, oldKey = 7;
+    ClearDeadWait(false, oldSince, oldKey);
+    in.waitingA = DeadWaitCounts(false, oldSince, oldKey, pickKey, pickObjective);
+    Require(oldSince == 1000 && PickTier(in).tier == Tier::B, "off: the stale wait keeps tier B after the switch (the bug)");
+}
+
 int main()
 {
     TestDiff();
@@ -1054,6 +1130,7 @@ int main()
     TestRule5V3();
     TestFeedFixes726();
     TestModeGuard();
+    TestDeadWaitReset();
     std::cout << "planner_shadow_policy_tests: OK\n";
     return 0;
 }

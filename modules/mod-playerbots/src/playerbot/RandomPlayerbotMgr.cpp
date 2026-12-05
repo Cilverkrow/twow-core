@@ -68,6 +68,8 @@
 #include "playerbot/MemStoresPolicy.h"
 #include "playerbot/DirectTargetPolicy.h"
 #include "playerbot/BotUpdateTrace.h"
+#include "playerbot/BotCostPolicy.h"   // BOT-COST-01 (twow-repo#808, BotCostTrace): the record, the top list and the lines
+#include "playerbot/Supervisor.h"      // BOT-COST-01: the goal= field (the supervisor mode, read with the maps idle)
 #include "playerbot/GrindPickPolicy.h"   // twow-repo#601 S2 diagnostic: [GrindPick] minute line
 #include "playerbot/BotActivityPolicy.h"   // twow-repo#601 R01 L1: [BotActivityMin] minute line
 #include "playerbot/CombatIdlePolicy.h"
@@ -1240,6 +1242,96 @@ void ReportBotUpdate()
         sLog.outBasic("[BotUpdateSlow] us=%llu %s", (unsigned long long)slow.us, slow.who.c_str());
 }
 
+// BOT-COST-01 (twow-repo#808, AiPlayerbot.BotCostTrace, needs BotUpdateTrace): once per minute, on the world thread in this
+// manager pass (after MapManager::Update returned: every map thread joined, the maps idle), read and reset each bot's cost
+// record (written only by its own map thread inside its UpdateAI) - no lock, no atomic, no double buffer. Lines: the 15 most
+// expensive bots, the rest and the minute total, the realm bucket split, and the loop flags of sampled bots (BotCostPolicy.h).
+// Switched on (start or config reload): every record is reset and the first lines come after a full minute. Bots that logged
+// out during the minute take their sums with them (they stay in [BotUpdate]). Off: one config read, nothing else.
+void ReportBotCost(PlayerBotMap const& bots)
+{
+    static bool tracing = false;
+    static uint32 lastReport = 0;
+    static uint32 minuteIndex = 0;
+    if (!sPlayerbotAIConfig.botCostTrace)
+    {
+        tracing = false;
+        return;
+    }
+    uint32 const now = uint32(time(nullptr));
+    uint32 const mod = sPlayerbotAIConfig.botCostTraceSampleMod;
+    if (!tracing)
+    {
+        tracing = true;
+        lastReport = now;
+        ++minuteIndex;
+        for (auto const& entry : bots)
+            if (PlayerbotAI* const botAI = entry.second ? GetBotAI(entry.second) : nullptr)
+                botAI->CostRecord().Reset(ai::bot_cost::Sampled(entry.second->GetGUIDLow(), minuteIndex, mod));
+        return;
+    }
+    if (now < lastReport + 60)
+        return;
+    lastReport = now;
+    ++minuteIndex;
+
+    uint32 const k = sPlayerbotAIConfig.botCostTraceLoopPerMinute;
+    ai::bot_cost::Totals totals;
+    ai::bot_cost::TopList top;
+    uint32 flagged = 0;
+    uint32 logged = 0;
+    char line[ai::bot_cost::LineMax];
+    for (auto const& entry : bots)
+    {
+        Player* const player = entry.second;
+        PlayerbotAI* const botAI = player ? GetBotAI(player) : nullptr;
+        if (!botAI)
+            continue;
+        ai::bot_cost::Record& rec = botAI->CostRecord();
+        totals.Add(rec);
+        if (ai::bot_cost::TopEntry* const slot = top.Insert(rec.sumUs))
+        {
+            slot->rec = rec;
+            slot->guid = player->GetGUIDLow();
+            ai::bot_cost::CopyName(slot->name, player->GetName());
+            slot->map = player->GetMapId();
+            slot->inst = player->GetInstanceId();
+            ai::supervisor::Supervisor* const sup = botAI->GetSupervisor();
+            slot->goal = sup ? ai::supervisor::ModeName(sup->CurrentMode()) : "-";
+        }
+        if (rec.sampled)
+            if (ai::bot_cost::Slot const* const loop = rec.LoopSlot(k))
+            {
+                ++flagged;
+                if (logged < ai::bot_cost::LoopLinesPerMinute)
+                {
+                    int const n = ai::bot_cost::FormatLoop(line, sizeof(line), player->GetGUIDLow(), player->GetName(), *loop, k);
+                    if (n > 0 && std::size_t(n) < sizeof(line))
+                    {
+                        sLog.outBasic("%s", line);
+                        ++logged;
+                    }
+                }
+            }
+        rec.Reset(ai::bot_cost::Sampled(player->GetGUIDLow(), minuteIndex, mod));
+    }
+    for (std::size_t i = 0; i < top.count; ++i)
+    {
+        int const n = ai::bot_cost::FormatTop(line, sizeof(line), uint32(i + 1), top.entries[i]);
+        if (n > 0 && std::size_t(n) < sizeof(line))
+            sLog.outBasic("%s", line);
+    }
+    int n = ai::bot_cost::FormatRest(line, sizeof(line), totals, top);
+    if (n > 0 && std::size_t(n) < sizeof(line))
+        sLog.outBasic("%s", line);
+    n = ai::bot_cost::FormatSplit(line, sizeof(line), totals);
+    if (n > 0 && std::size_t(n) < sizeof(line))
+        sLog.outBasic("%s", line);
+    n = ai::bot_cost::FormatLoopSummary(line, sizeof(line), flagged, logged, k, totals.sampledBots);
+    if (n > 0 && std::size_t(n) < sizeof(line))
+        sLog.outBasic("%s", line);
+}
+
 // twow-repo#541 (audit A17, AiPlayerbot.Perf.CombatIdleYield): one [CombatIdle] line per minute - stretched combat-idle
 // waits (waits granted, not passes saved) and the ones the wake check ended early because the auto attack changed.
 // Waits ended or overridden by other existing resets are not counted as woken. Nothing is written when off.
@@ -2380,6 +2472,7 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
     ProcessParkedBots();  // twow-repo#541/#551 (rndbot park), no-op without parked bots
     ReportBotInbox();     // twow-repo#563: [BotInbox] once per minute
     ReportBotUpdate();    // twow-repo#541: [BotUpdate] once per minute (AiPlayerbot.BotUpdateTrace)
+    ReportBotCost(GetAllBots());   // BOT-COST-01 (twow-repo#808): [BotCostTop]/[BotCostSplit]/[BotCostLoop] (AiPlayerbot.BotCostTrace)
     ReportBotActivity();  // twow-repo#601 R01 L1: [BotActivityMin] once per minute (AiPlayerbot.ActivityTrace)
     ReportCastLosGate();  // twow-repo#602: [CastLosGate] once per minute (AiPlayerbot.Rotation.CastLosGate)
     ReportCastStopFirst();  // twow-repo#602: [CastStopFirst] once per minute (AiPlayerbot.Rotation.CastStopFirst)

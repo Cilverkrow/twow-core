@@ -1009,6 +1009,14 @@ if(BUILD_TESTING AND CMAKE_SOURCE_DIR STREQUAL TW_CORE_ROOT)
     COMMAND "${CMAKE_COMMAND}"
       "-DTW_CORE_ROOT=${TW_CORE_ROOT}"
       -P "${TW_CORE_ROOT}/t/check_tick_diag_597_contract.cmake")
+  # twow-repo#807 (OB30-CELLS-SPIKE-01): [CellsSlow] - PerformanceLog.CellsSlowMs, default 0, off path unchanged.
+  add_executable(cells_slow_807_test
+    "${TW_CORE_ROOT}/t/cells_slow_807_test.cpp")
+  add_test(NAME cells_slow_807_test COMMAND cells_slow_807_test)
+  add_test(NAME cells_slow_807_contract
+    COMMAND "${CMAKE_COMMAND}"
+      "-DTW_CORE_ROOT=${TW_CORE_ROOT}"
+      -P "${TW_CORE_ROOT}/t/check_cells_slow_807_contract.cmake")
   # twow-repo#597 (TICK-01): AsyncQueries.UnsafeBudgetMs - time budget of the thread-unsafe async callbacks,
   # checked before each one, first one always runs, order kept; default 0 = today's loop. [UnsafeBudget].
   add_executable(unsafe_budget_597_test

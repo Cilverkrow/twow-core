@@ -1550,6 +1550,8 @@ void World::LoadConfigSettingsFromFile(bool reload)
     setConfig(CONFIG_BOOL_PERFLOG_LOG_WRITE_TRACE, "PerformanceLog.LogWriteTrace", false);
     setConfig(CONFIG_UINT32_PERFLOG_SLOW_RESULT_CALLBACK_MS, "PerformanceLog.SlowResultCallbackMs", 0);
     setConfig(CONFIG_BOOL_PERFLOG_MAP_TICK_REGION, "PerformanceLog.MapTickRegion", false);
+    // twow-repo#807 (OB30-CELLS-SPIKE-01): [CellsSlow] - one line per cells phase of at least N ms, 0 = off.
+    setConfig(CONFIG_UINT32_PERFLOG_CELLS_SLOW_MS, "PerformanceLog.CellsSlowMs", 0);
     // Log.cpp, SqlOperations.cpp and the watchdog thread cannot read the world config: hand the
     // switches over (also on a reload).
     sLog.SetLogWriteTrace(getConfig(CONFIG_BOOL_PERFLOG_LOG_WRITE_TRACE));

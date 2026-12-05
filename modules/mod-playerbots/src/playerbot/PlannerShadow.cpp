@@ -578,6 +578,7 @@ void NoteChoiceImpl(PlayerbotAI* ai, char const* purpose, ai::TravelDestination 
                 p.y = band->hubY;
                 p.forced = true;
                 st.pick = p;
+                ClearDeadWait(sPlayerbotAIConfig.plannerDeadWaitReset != 0, st.deadWaitSinceMs, st.deadKey);
                 st.expirePending = 0;
                 st.evNext |= EvMode;
             }
@@ -1537,13 +1538,14 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
             std::uint32_t const k = TargetKey(std::uint8_t(Kind::QuestObjective), questId, s.c.destId);
             f.closed = IsClosed(st.memory, memSlots, k, nowMs);
             ai::questbook::Answer const a = ai::questbook::CanTarget(f, ai::questbook::Purpose::Objective, qbParams);
+            s.tierA = !s.zone || s.zone == planZone;
             if (a.IsNo())
             {
                 s.c.blockedReason = std::uint8_t(a.reason);
-                if (f.closed)
-                    ++waitingA;   // held back by a close with an end: tier B grinds while it runs
+                // held back by a close with an end: tier B grinds while it runs (Planner.DeadWaitReset: only in the plan zone)
+                if (ClosedHoldsTierA(sPlayerbotAIConfig.plannerDeadWaitReset != 0, f.closed, s.tierA))
+                    ++waitingA;
             }
-            s.tierA = !s.zone || s.zone == planZone;
             if (!addSlot(std::move(s)))
                 break;
         }
@@ -1695,7 +1697,9 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
             ++eligibleA;
     TierInput tin;
     tin.eligibleA = eligibleA;
-    tin.waitingA = waitingA + (st.deadWaitSinceMs ? 1u : 0u);
+    // Planner.DeadWaitReset: the W8 wait counts only for the objective pick it was started at.
+    tin.waitingA = waitingA + DeadWaitCounts(sPlayerbotAIConfig.plannerDeadWaitReset != 0, st.deadWaitSinceMs, st.deadKey,
+        st.pick.key, st.pick.has && st.pick.kind == Kind::QuestObjective);
     tin.bandTable = table != nullptr;
     tin.r1Allows = !ai::zone_keep::StartZoneGated(startZoneMin, cur.level);
     ai::band_table::Row const* const nextRow = NextRow(table, key, band, cur.level);
@@ -1910,6 +1914,7 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
                 p.x = cand->x;
                 p.y = cand->y;
                 p.forced = forced;
+                ClearDeadWait(sPlayerbotAIConfig.plannerDeadWaitReset != 0, st.deadWaitSinceMs, st.deadKey);
                 st.pick = p;
                 // twow-repo#776: the M2 rate of every bot, writing or not (both arms): an over-budget plan's pick change onto a
                 // grind pick of tier C (the pick that asks for GRIND); it needs no mode and does not depend on ModeGuard.
@@ -2194,6 +2199,10 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
     }
 
     Flush(guid, c, int(ms));
+    // BOT-COST-01 (twow-repo#808, AiPlayerbot.BotCostTrace): this plan's measured ms as the bot's planner_of value (an "of which"
+    // part of its UpdateAI total, not a bucket); bot thread, the bot's own record, no clock read of its own.
+    if (sPlayerbotAIConfig.botCostTrace)
+        ai_->CostRecord().plannerUs += std::uint64_t(ms) * 1000u;
 }
 }
 
