@@ -901,6 +901,13 @@ bool PlayerbotAIConfig::Initialize()
     deathLoopEscape = config.GetBoolDefault("AiPlayerbot.DeathLoop.Escape", false);
     deathLoopHostileAreaOutsideDungeons = config.GetBoolDefault("AiPlayerbot.DeathLoop.HostileAreaOutsideDungeons", false);
     // twow-repo#601/#602 G2: an unknown mode is off (CohortPolicy.h: 0 off, 1 all, 2 cohort B).
+    // U1 (upstream idea 00131ee2): an unknown mode is off (CohortPolicy.h).
+    foodEatAtCritical = config.GetIntDefault("AiPlayerbot.Food.EatAtCritical", 0);
+    if (foodEatAtCritical > 3)
+    {
+        sLog.outError("[EatAtCritical] config key=Food.EatAtCritical value=%u result=off (0 off, 1 all, 2 cohort B, 3 cohort A)", foodEatAtCritical);
+        foodEatAtCritical = 0;
+    }
     deathLoopFarEscape = config.GetIntDefault("AiPlayerbot.DeathLoop.FarEscape", 0);
     if (deathLoopFarEscape > 2)
     {
@@ -2652,6 +2659,7 @@ bool PlayerbotAIConfig::Initialize()
             {"Equip.AfterRollWon", Value(equipAfterRollWon)},
             {"EquipDiagnostics.Trace", Value(equipDiagnosticsTrace)},
             {"Flee.RingDistance", Value(fleeRingDistance)},
+            {"Food.EatAtCritical", Value(foodEatAtCritical)},
             {"Gather.FishingSkillCheck", Value(gatherFishingSkillCheck)},
             {"Gather.QuestHerbFilter", Value(gatherQuestHerbFilter)},
             {"Gathering.PaceReach", Value(gatheringPaceReach)},
