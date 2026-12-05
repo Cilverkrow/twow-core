@@ -11542,7 +11542,8 @@ void RandomPlayerbotMgr::FinishPlayerPark(PlayerParkRequest const& request, Play
 
 // twow-repo#561: world thread. Ownership = the bot is on the player's friend list (owner 08.10.2026); only persistent
 // roster bots; park needs the bot out of combat, then ParkBot's own checks; the player text never reaches ParkBot (inn or
-// "here" only). Every request gets one [Park] state=player_cmd line and one whispered answer.
+// "here" only). Every request gets one [Park] state=player_cmd line and one whispered answer; a grouped bot's request a
+// second pair when the park after leave ends (result=parked, group_leave_timeout, ...).
 // Follow-up (owner 05.12.2026): a grouped bot first leaves on its own thread (auto-leave, park after leave); the park source
 // is "player" (c1): a player unparks only a bot a player parked; a GM/console park takes it over. The master's own park
 // whisper takes this path too (n1).
@@ -11647,12 +11648,24 @@ void RandomPlayerbotMgr::ProcessPlayerParkRequests()
         }
         else if (bot->IsInCombat())
             result = "combat";
-        else if (bot->GetGroup())
+        else if (Group* const group = bot->GetGroup())
         {
             // Auto-leave (OB-10 design (b)): the bot's own leave as an internal command (owner = the bot: no chat filter, no
             // master check), queued to its thread; the park follows once it is out of the group. Never a removal from here.
+            // Before the leave: never out of another real player's group (master or leader other than the requester), and
+            // ParkBot's own refusals first, so a park that would be refused never costs the bot its group.
             PlayerbotAI* const botAi = GetBotAI(bot);
+            Player* const leader = sObjectMgr.GetPlayer(group->GetLeaderGuid());
+            PlayerbotAI* const leaderAi = leader ? GetBotAI(leader) : nullptr;
+            bool const otherPlayerInCharge =
+                (botAi && botAi->HasRealPlayerMaster() && botAi->GetMaster() != player) ||
+                (leader && leader != player && leader != bot && (!leaderAi || leaderAi->IsRealPlayer()));
             if (!botAi)
+                result = "busy";
+            else if (otherPlayerInCharge)
+                result = "group";
+            else if (!bot->IsAlive() || bot->InBattleGround() || bot->GetMap()->Instanceable() || bot->IsTaxiFlying() ||
+                     bot->IsBeingTeleported())
                 result = "busy";
             else if (botAi->IsParkLeavePending())
                 result = "leaving";
