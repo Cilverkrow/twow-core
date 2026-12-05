@@ -4904,6 +4904,18 @@ AiPlayerbot.Rotation.ReachDropEngagement = 0
 # Own switch (an A/B tells it apart from ReachDropEngagement). Read when the strategies are built (a reload takes effect with the
 # next strategy reset). 0 = as before (default), 1 = every bot, 2 = only cohort B (odd low guid). Any other value acts like 0.
 AiPlayerbot.Rotation.FollowUnstealth = 0
+# Feral stealth idle drop (CLI-Deep 05911ee7: live ferals sat 12-22 h in Prowl with 0 turn-ins). A free feral gets "stealth"
+# (Prowl casting and the unstealth triggers) only on its combat engine. A fight that ends in Prowl leaves "stealthed" on both
+# engines, whose multiplier allows no travel, rpg, quest, loot or attack-anything action, and the non-combat engine had no trigger
+# that could drop Prowl - the bot never moved again. With the switch on, the trigger "feral stealth idle" (non-combat triggers of
+# "stealthed") drops Prowl out of combat unless the bot is attacked, sees an enemy player, is in a battleground or dungeon, or its
+# master is stealthed. There is no reach condition out of combat (Prowl is cast only by the combat engine, so nothing re-casts it
+# there). The unstealth and Prowl triggers are unchanged. Lines: "[FeralStealthDrop] guid= level= map= zone= cohort= reason=idle"
+# (at most one per bot per 300 s) and the minute line "[FeralStealthDrop] summary mode= checks=A/B idle=A/B drops=A/B prowls=A/B
+# recast10=A/B" (trigger checks of stealthed ferals out of combat, of those with the drop facts in both cohorts, the drops of the
+# cohort it applies to, Prowl casts, and casts within 10 s of the bot's last drop; increments). Mode: 0 = off (default), 1 = every
+# bot, 2 = only cohort B (odd low guid), 3 = only cohort A (even low guid); above 3 acts like 1, below 0 like 0.
+AiPlayerbot.Rotation.FeralStealthIdleDrop = 0
 # twow-repo#703 item 4 (endless fight on an unreachable target; A3-PLAN-ZIEL, owner standing approval 09.11.2026): hotfix 8.2 ignores
 # a target the bot comes no nearer to for 300 s, then the bot picks the same mob again (ARB N1 bot 798: 12x [Unreachable] on one
 # entry, about 260 min in combat, freed only by the rescue teleport). With the key a roster bot without a real player master, with

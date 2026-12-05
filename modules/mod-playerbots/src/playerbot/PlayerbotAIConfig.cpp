@@ -68,6 +68,7 @@
 #include "playerbot/ResurrectDelayPolicy.h"   // twow-repo#575 H3 (Revive.DelayResurrectRequest): the mode clamp
 #include "playerbot/RepeatableTurnInPolicy.h"   // twow-repo#716 BOT-16 (QuestTurnIn.RepeatableAutoComplete): the mode clamp
 #include "playerbot/TeleHourPolicy.h"   // twow-repo#640 TELE-01 Stage B (Telemetry.Enable): 1 = on, every other value = off
+#include "playerbot/FeralStealthIdlePolicy.h"   // CLI-Deep 05911ee7 (Rotation.FeralStealthIdleDrop): the mode clamp
 #include "playerbot/BotCostPolicy.h"    // BOT-COST-01 (twow-repo#808, BotCostTrace): 1 = on, every other value = off
 
 #include <iostream>
@@ -756,6 +757,7 @@ bool PlayerbotAIConfig::Initialize()
     rotationFollowUnstealth = config.GetIntDefault("AiPlayerbot.Rotation.FollowUnstealth", 0);   // twow-repo#630 follow-up
     if (rotationFollowUnstealth > 2)
         rotationFollowUnstealth = 0;   // an unknown mode is off (0 off, 1 all, 2 cohort B)
+    rotationFeralStealthIdleDrop = ai::feral_stealth::ClampMode(config.GetIntDefault("AiPlayerbot.Rotation.FeralStealthIdleDrop", 0));   // CLI-Deep 05911ee7
     rotationUnreachableGiveUp = config.GetIntDefault("AiPlayerbot.Rotation.UnreachableGiveUp", 0);   // twow-repo#703 item 4
     if (rotationUnreachableGiveUp > 3)
     {
@@ -2906,6 +2908,7 @@ bool PlayerbotAIConfig::Initialize()
             {"Rotation.DuelRule", Value(rotationDuelRule)},
             {"Rotation.DuelRule.CancelSeconds", Value(rotationDuelRuleCancelSeconds)},
             {"Rotation.EmergencyLadder", Value(rotationEmergencyLadder)},
+            {"Rotation.FeralStealthIdleDrop", Value(rotationFeralStealthIdleDrop)},
             {"Rotation.FleeAway", Value(rotationFleeAway)},
             {"Rotation.FleeAway.Scope", Value(rotationFleeAwayScope)},
             {"Rotation.FollowUnstealth", Value(rotationFollowUnstealth)},
