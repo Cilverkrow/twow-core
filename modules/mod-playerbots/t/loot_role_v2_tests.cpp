@@ -92,7 +92,8 @@ int main()
     Row const* disc = Find(5, "discipline");
     Require(disc && Score(*disc, { { "splheal", 10 } }) == 10 * 60 && Score(*disc, { { "splpwr", 10 } }) == 10 * 60,
         "discipline: healing and spell power equal at prio3");
-    Require(RowWeights(*disc).size() == 5, "discipline: int, spi, splheal, splpwr, manargn - nothing for the empty slot");
+    Require(RowWeights(*disc).size() == 7 && Score(*disc, { { "spellhitrtng", 1 } }) == 20 * 10 &&
+        Score(*disc, { { "spellcritstrkrtng", 1 } }) == 20 * 10, "discipline: spell hit and spell crit equal at prio5");
 
     // Survival hunter is melee: attack power, and the old ranged DPS weight counts as melee DPS.
     Row const* surv = Find(3, "survival");

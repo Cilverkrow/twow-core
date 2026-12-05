@@ -47,7 +47,7 @@ require_text("${items}" "kept.stat = field;\n                stats.push_back(kep
 # Owner decision 05.12.2026 (twow-repo#308).
 require_text("${tsv}" "1\twarrior\t1\tprotection\ttank\tdefense\tblock_pct\tdodge_pct+parry_pct\t" "warrior protection dodge+parry")
 require_text("${tsv}" "2\tpaladin\t1\tprotection\ttank\tdefense\tblock_pct\tdodge_pct+parry_pct\t" "paladin protection dodge+parry")
-require_text("${tsv}" "5\tpriest\t2\tdiscipline\thealer\tint\tspi\thealing+spell_power\tmp5\t-\t" "discipline healing = spell power, prio5 empty")
+require_text("${tsv}" "5\tpriest\t2\tdiscipline\thealer\tint\tspi\thealing+spell_power\tmp5\tspell_hit_pct+spell_crit_pct\t" "discipline healing = spell power, prio5 hit and crit")
 require_text("${tsv}" "3\thunter\t2\tsurvival\tdps\tagi\tcrit_pct\tap\thit_pct\tsta\tmelee\t" "survival melee with attack power")
 require_text("${table}" "inline constexpr std::uint32_t PrioWeight[5] = { 100, 80, 60, 40, 20 };" "owner weights 100/80/60/40/20")
 

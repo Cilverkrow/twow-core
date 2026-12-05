@@ -13,7 +13,7 @@ class_id	class	spec_no	spec	role	prio1	prio2	prio3	prio4	prio5	weapon_dps	spell_
 4	rogue	2	subtlety	dps	agi	crit_pct	ap	hit_pct	str	melee	-	classic-1.12-consensus	tbd	daggers
 5	priest	0	holy	healer	int	spi	healing	mp5	spell_crit_pct	none	holy	classic-1.12-consensus	tbd	-
 5	priest	1	shadow	dps	spell_power	int	spi	spell_hit_pct	sta	none	shadow	classic-1.12-consensus	tbd	-
-5	priest	2	discipline	healer	int	spi	healing+spell_power	mp5	-	none	holy	owner-2026-12-05	tbd	healing and spell power equal; prio5 open
+5	priest	2	discipline	healer	int	spi	healing+spell_power	mp5	spell_hit_pct+spell_crit_pct	none	holy	owner-2026-12-05	tbd	healing and spell power equal; spell hit and spell crit equal
 7	shaman	0	restoration	healer	int	healing	mp5	spell_crit_pct	spi	none	nature	classic-1.12-consensus	tbd	-
 7	shaman	1	enhancement	dps	str	agi	crit_pct	hit_pct	int	melee	-	classic-1.12-consensus	tbd	Turtle 1.18 changes to check
 7	shaman	2	elemental	dps	spell_power	int	spell_crit_pct	spell_hit_pct	mp5	none	nature	classic-1.12-consensus	tbd	-
