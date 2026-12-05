@@ -131,6 +131,9 @@ void Driver::StartExit(Run& run, char const* reason, uint32_t now)
     run.reason = reason ? reason : "";
     run.exit = ExitState();
     run.exit.since = now;
+    // #751 follow-up r1 (OB-10): before A's hold was seen B hands the group back (Stop, RunEnd, done) - no revive, no
+    // teleport, no reset; A owns the members' movement until then.
+    run.exit.handBack = !run.holdSeen;
     EnterPhase(run, Phase::Exiting, now);
     Log("exit", run, run.reason.c_str());
 }
@@ -223,6 +226,10 @@ void Driver::StepExit(Run& run, GroupFacts const& facts, uint32_t now)
             run.exit.released = true;
             run.exit.releasedAt = now;
             Log("released", run, run.reason.c_str());
+            break;
+        case ExitStep::HandedBack:
+            Log("handed_back", run, run.reason.c_str());
+            EnterPhase(run, Phase::Done, now);
             break;
         case ExitStep::AwaitDisband:
         case ExitStep::Wait:

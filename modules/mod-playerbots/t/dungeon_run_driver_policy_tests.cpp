@@ -197,6 +197,25 @@ int main()
     Require(NextHoldStep(true, false, now, now + HoldWaitSeconds) == HoldStep::Timeout, "hold_timeout at 30 s");
     Require(HoldWaitSeconds == 30 && HoldWaitSeconds < PendingSeconds, "hold wait inside the pending window");
 
+    // r1 (OB-10): exit before the hold = hand-back. Stop, Release, HandedBack - never Revive/Leave/Forced/Reset, even with
+    // dead members inside and the exit and forced windows long over.
+    {
+        ExitState s;
+        s.handBack = true;
+        s.since = now;
+        uint32_t const late = now + ExitSeconds + ForcedExitSeconds + DisbandAckSeconds + 10;
+        Require(NextExitStep(s, 3, true, late) == ExitStep::Stop, "hand-back: stop first");
+        s.stopped = true;
+        Require(NextExitStep(s, 3, true, late) == ExitStep::Release, "hand-back: release with members inside, no revive/leave/forced");
+        s.released = true;
+        s.releasedAt = now;
+        Require(NextExitStep(s, 3, true, late) == ExitStep::HandedBack, "hand-back: done without ack or reset");
+        Require(std::strcmp(ExitStepName(ExitStep::HandedBack), "handed_back") == 0, "handed_back name");
+        s.handBack = false;
+        s.released = false;
+        Require(NextExitStep(s, 3, true, now) == ExitStep::Revive, "after the hold: the normal exit revives");
+    }
+
     // Bridge without registered hooks: no hold, no run info.
     Require(!ai::dungeon_run::InRunHold(5, 3), "no hold without A's hook");
     ai::dungeon_run::RunInfo info;
