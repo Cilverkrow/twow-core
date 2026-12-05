@@ -646,6 +646,70 @@ void TestNoGrindTripDeny()
         "the longest [PlanMin] line with expire_denied_no_grind fits kPlanMinBuf, not cut");
 }
 
+// twow-repo#776 FixCohort (OB-10 04.12. (a), conditions 1-3; AiPlayerbot.Planner.FixCohort): which bots the three fix keys reach.
+// Default 1 is byte-identical (every key value passes for every bot, the [PlanMin] line unchanged); 2 / 3 split by the cohort rule of
+// CohortPolicy.h; 0 and invalid values reach no bot.
+void TestFixCohort()
+{
+    Require(ValidFixCohort(0) && ValidFixCohort(1) && ValidFixCohort(2) && ValidFixCohort(3) && !ValidFixCohort(4)
+            && !ValidFixCohort(4294967295u), "FixCohort: 0..3 only");
+    Require(kFixCohortAll == ai::cohort::ModeAll && kFixCohortB == ai::cohort::ModeOnlyB && kFixCohortA == ai::cohort::ModeOnlyA,
+        "the FixCohort values are the cohort modes");
+
+    // default 1: every key value passes through for every bot (byte-identical to the keys without FixCohort)
+    for (std::uint32_t guid : {0u, 1u, 2u, 3u, 370u, 371u, 4294967294u, 4294967295u})
+        for (std::uint32_t v : {0u, 1u, 2u, 8u, 15u, 4294967295u})
+            Require(FixValue(1, v, guid) == v, "FixCohort 1: the key value for every bot");
+
+    // the same parity rule as CohortPolicy.h Applies, for every mode 0..5 (4 and 5 are not valid: no bot, as Applies)
+    for (std::uint32_t mode = 0; mode <= 5; ++mode)
+        for (std::uint32_t guid = 0; guid < 64; ++guid)
+            Require((FixValue(mode, 15, guid) == 15) == ai::cohort::Applies(mode, guid)
+                    && (FixValue(mode, 15, guid) == 0 || FixValue(mode, 15, guid) == 15), "FixValue follows cohort::Applies");
+    Require(FixValue(2, 15, 371) == 15 && FixValue(2, 15, 370) == 0, "2: cohort B (odd guid) only");
+    Require(FixValue(3, 1, 370) == 1 && FixValue(3, 1, 371) == 0, "3: cohort A (even guid) only");
+    Require(FixValue(0, 1, 370) == 0 && FixValue(0, 1, 371) == 0, "0: no bot");
+
+    // what a bot outside the cohort sees is exactly key = 0 in each of the three rules
+    std::uint32_t const outside = FixValue(kFixCohortB, 1, 370);   // an even bot with FixCohort 2
+    Require(DeadWaitCounts(outside != 0, 1000, 7, 8, true) == DeadWaitCounts(false, 1000, 7, 8, true)
+            && ClosedHoldsTierA(outside != 0, true, false) == ClosedHoldsTierA(false, true, false),
+        "W8 outside the cohort: the old rules");
+    MaxHoldFacts parked;
+    parked.sameMap = true;
+    parked.parked = true;
+    parked.value = 50.0f;
+    Require(MaxHoldRefused(FixValue(kFixCohortB, 15, 370), parked) == 0 && MaxHoldRefused(FixValue(kFixCohortB, 15, 371), parked) != 0,
+        "max-hold outside the cohort: the old rule (quality 0)");
+
+    // [PlanMin]: fix_cohort only when not 1
+    PlanMinCounts c;
+    char base[kPlanMinBuf];
+    std::size_t const n0 = FormatPlanMin(base, sizeof(base), 'A', 3, c, true);
+    char buf[kPlanMinBuf];
+    std::memcpy(buf, base, n0 + 1);
+    Require(AppendFixCohort(buf, sizeof(buf), n0, 1) == n0 && std::string(buf) == std::string(base), "FixCohort 1: the line as before");
+    std::size_t const n2 = AppendFixCohort(buf, sizeof(buf), n0, 2);
+    Require(std::string(buf) == std::string(base) + " fix_cohort=2" && n2 == std::strlen(buf), "FixCohort 2: fix_cohort=2 at the end");
+    std::memcpy(buf, base, n0 + 1);
+    AppendFixCohort(buf, sizeof(buf), n0, 0);
+    Require(std::string(buf) == std::string(base) + " fix_cohort=0", "FixCohort 0: fix_cohort=0");
+    // the longest line (every field max, P-3a and expire_denied_no_grind on) with fix_cohort still fits kPlanMinBuf, not cut
+    PlanMinCounts full;
+    std::uint32_t fields[sizeof(PlanMinCounts) / sizeof(std::uint32_t)];
+    for (std::uint32_t& v : fields)
+        v = 4294967295u;
+    std::memcpy(&full, fields, sizeof(full));
+    char big[kPlanMinBuf];
+    std::size_t const nb = FormatPlanMin(big, sizeof(big), 'B', 4294967295u, full, true, true);
+    std::size_t const nf = AppendFixCohort(big, sizeof(big), nb, 3);
+    Require(nf == nb + std::strlen(" fix_cohort=3") && nf == std::strlen(big) && nf + 1 < sizeof(big)
+            && std::string(big).compare(nb, std::string::npos, " fix_cohort=3") == 0,
+        "the longest [PlanMin] line with fix_cohort fits kPlanMinBuf, not cut");
+    char tiny[8] = "abcdefg";
+    Require(AppendFixCohort(tiny, sizeof(tiny), 7, 2) == 7 && std::string(tiny) == "abcdefg", "a full buffer is not overrun");
+}
+
 // P3-3 and the feed check (section 2.4).
 void TestModeAndFeed()
 {
@@ -1272,6 +1336,7 @@ int main()
     TestExpireRules();
     TestPendingExpire();
     TestNoGrindTripDeny();
+    TestFixCohort();
     TestModeAndFeed();
     TestAttemptClasses();
     TestMemoryP3();
