@@ -7,7 +7,7 @@
 # tested in t/profession_grant_policy_tests.cpp; this contract pins the switch (dist key + BEHAVIOUR CHANGE note, member, read
 # with > 3 = 0 and its error line, sorted [ConfigEcho] entry), the wiring (both calls directly after the GrantOnInit calls), the
 # grant (mode first, guards, GREEN gate, cost rule, money check before the charge, learn path, no direct skill write) and the
-# rank table (both trainer lists, primary reqskill with reqskillvalue > 0, SKILL_STEP teaching spell, strictest row, resolver).
+# rank table (both trainer lists, primary reqskill with reqskillvalue > 0, taught spell with a step / skill effect, strictest row, resolver).
 
 # cmake 3.x script mode (Debian trixie builder / CI): policies as in the host cmake 4.x.
 cmake_policy(VERSION 3.16)
@@ -117,16 +117,18 @@ forbid_text("${grant}" "CastSpell" "cast in the grant (the trainer path learns, 
 forbid_text("${grant}" "SetMoney(" "money set in the grant (only ModifyMoney of the cost)")
 forbid_text("${grant}" "StoreNewItem" "items in the follow-rank grant (tools stay with GrantOnInit)")
 
-# 4. The rank table: every tradeskill trainer, both lists, primary reqskill with reqskillvalue > 0, SKILL_STEP teaching spell
-#    with a taught spell at effect 0, strictest row per (skill, req, spell), the policy resolver, one table line.
+# 4. The rank table: every tradeskill trainer, both lists, primary reqskill with reqskillvalue > 0, a taught spell at effect 0
+#    with a SKILL_STEP or SKILL effect for that reqskill, strictest row per (skill, req, spell), the policy resolver, one table line.
 between("${mgr}" "std::map<uint32, std::vector<FollowRankEntry>> const& FollowRankTable()" "void RandomPlayerbotMgr::GrantPersistentRosterFollowRanks(" table)
 require_text("${table}" "info->TrainerType != TRAINER_TYPE_TRADESKILLS" "only tradeskill trainers")
 require_text("${table}" "collect(sObjectMgr.GetNpcTrainerSpells(info->Entry));" "npc_trainer list")
 require_text("${table}" "collect(sObjectMgr.GetNpcTrainerTemplateSpells(info->TrainerTemplateId));" "npc_trainer_template list")
 require_text("${table}" "if (!ai::profession_grant::IsPrimary(tSpell.reqSkill) || tSpell.reqSkillValue == 0)\n                    continue;" "reqSkill a primary and reqSkillValue > 0")
 require_text("${table}" "if (!proto || proto->Effect[0] != SPELL_EFFECT_LEARN_SPELL || !proto->EffectTriggerSpell[0] ||\n                    !sServerFacade.LookupSpellInfo(proto->EffectTriggerSpell[0]))\n                    continue;" "effect 0 teaches an existing spell (the core state check dereferences it)")
-require_text("${table}" "if (proto->Effect[j] == SPELL_EFFECT_SKILL_STEP)\n                        skillStep = true;" "SKILL_STEP teaching spell")
-require_text("${table}" "if (!skillStep)\n                    continue;" "rows without SKILL_STEP skipped")
+require_text("${table}" "SpellEntry const* taught = sServerFacade.LookupSpellInfo(proto->EffectTriggerSpell[0]);" "marker read on the taught spell (effect 0)")
+require_text("${table}" "if ((taught->Effect[j] == SPELL_EFFECT_SKILL_STEP || taught->Effect[j] == SPELL_EFFECT_SKILL) &&\n                        uint32(taught->EffectMiscValue[j]) == tSpell.reqSkill)\n                        raisesSkill = true;" "taught spell steps or trains the row's reqSkill")
+require_text("${table}" "if (!raisesSkill)\n                    continue;" "rows whose taught spell raises no skill skipped")
+forbid_text("${table}" "proto->Effect[j] == SPELL_EFFECT_SKILL_STEP" "SKILL_STEP read on the teaching spell (the core marks the taught spell; OB-10 ccc554d7)")
 require_text("${table}" "if (!inserted && (tSpell.reqLevel > row->second.reqLevel ||" "strictest trainer row (max reqLevel)")
 require_text("${table}" "ai::profession_grant::ResolveFollowRanks(candidates)" "resolver")
 require_text("${table}" "\"[ProfessionGrant] rank-table ranks=%u ambiguous=%u%s\"" "table line")

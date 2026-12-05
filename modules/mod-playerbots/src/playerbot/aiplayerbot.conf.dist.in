@@ -3036,8 +3036,8 @@ AiPlayerbot.ProfessionTraining.GrantOnInit = 1
 # persistent roster bot already has. A rank is granted when the core trainer state is GREEN: the skill value the trainer
 # row needs is reached, the previous rank is held and the trainer row's reqlevel is met. No trainer visit; at most one rank
 # per skill per check (at login and on the periodic roster check). The ranks come from the tradeskill trainer lists
-# (npc_trainer and npc_trainer_template; a row with a primary reqskill, a reqskillvalue > 0 and a SKILL_STEP teaching
-# spell), read once; the strictest row (reqlevel) per teaching spell; a (skill, reqskillvalue) with more than one teaching
+# (npc_trainer and npc_trainer_template; a row with a primary reqskill, a reqskillvalue > 0 and a taught spell that
+# steps or trains that skill), read once; the strictest row (reqlevel) per teaching spell; a (skill, reqskillvalue) with more than one teaching
 # spell gets no grant and an error line. Cost exactly as ProfessionTraining.FreeForPersistentRoster says at the trainer:
 # free with 1 (or AutoTrainSpells = free, or the bot's gold cheat), else the trainer spellcost is taken from the bot's
 # money (no reputation discount: no trainer is involved); with too little money there is no grant and one line per rank

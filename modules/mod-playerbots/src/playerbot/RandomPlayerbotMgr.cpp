@@ -9535,9 +9535,9 @@ namespace
 {
 // twow-repo#333 F1 GrantFollowRanks: the follow ranks (Journeyman, Expert, Artisan) of each primary, read once from every
 // tradeskill trainer list (npc_trainer of the entry and npc_trainer_template of its TrainerTemplateId, as for GrantOnInit).
-// A row is a follow rank when it needs a primary skill value (reqSkill a primary, reqSkillValue > 0) and its teaching spell
-// has a SKILL_STEP effect; its effect 0 must teach an existing spell (the core trainer state reads EffectTriggerSpell[0]
-// for the known / GRAY check and dereferences it). `spell` is a copy of the strictest TrainerSpell row of that teaching spell at that (skill,
+// A row is a follow rank when it needs a primary skill value (reqSkill a primary, reqSkillValue > 0), its teaching spell's
+// effect 0 teaches an existing spell (the core trainer state reads EffectTriggerSpell[0] for the known / GRAY check and
+// dereferences it) and that taught spell has a SKILL_STEP or SKILL effect for the row's reqSkill. `spell` is a copy of the strictest TrainerSpell row of that teaching spell at that (skill,
 // reqSkillValue): max reqLevel, then max spellCost, independent of the load order.
 struct FollowRankEntry
 {
@@ -9564,11 +9564,16 @@ std::map<uint32, std::vector<FollowRankEntry>> const& FollowRankTable()
                 if (!proto || proto->Effect[0] != SPELL_EFFECT_LEARN_SPELL || !proto->EffectTriggerSpell[0] ||
                     !sServerFacade.LookupSpellInfo(proto->EffectTriggerSpell[0]))
                     continue;
-                bool skillStep = false;
+                // The marker sits on the TAUGHT spell (OB-10 review ccc554d7): the grant learns it, and Player::addSpell
+                // casts a taught SKILL_STEP spell and adds the trained skill of a SKILL spell. A teaching spell may carry
+                // LEARN_SPELL only; a taught spell without a step / skill effect for this reqSkill would not raise the cap.
+                SpellEntry const* taught = sServerFacade.LookupSpellInfo(proto->EffectTriggerSpell[0]);
+                bool raisesSkill = false;
                 for (uint32 j = 0; j < MAX_EFFECT_INDEX; ++j)
-                    if (proto->Effect[j] == SPELL_EFFECT_SKILL_STEP)
-                        skillStep = true;
-                if (!skillStep)
+                    if ((taught->Effect[j] == SPELL_EFFECT_SKILL_STEP || taught->Effect[j] == SPELL_EFFECT_SKILL) &&
+                        uint32(taught->EffectMiscValue[j]) == tSpell.reqSkill)
+                        raisesSkill = true;
+                if (!raisesSkill)
                     continue;
                 candidates.push_back({ tSpell.reqSkill, tSpell.reqSkillValue, tSpell.spell });
                 auto const [row, inserted] = rows.emplace(std::make_tuple(tSpell.reqSkill, tSpell.reqSkillValue, uint32(tSpell.spell)), tSpell);
