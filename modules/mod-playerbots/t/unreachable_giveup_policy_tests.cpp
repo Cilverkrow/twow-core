@@ -241,6 +241,35 @@ int main()
             log.Blocked(Path::Assist) == 0 && log.Blocked(Path::GrindAttacker) == 0 && log.defended == 1, "the counts per path");
     }
 
+    // twow-repo#703 item 4, live cadence (Silverpine lock, CLI-Deep 05911ee7, bots 453 / 2290 / 4515, OB-00 05.12.): one [Unreachable]
+    // result about every 320 s (hotfix 8.2 ignores 300 s, then the next pick). The bot rotates over a ring of 1..4 mobs of the camp;
+    // what the existing rule does with each, with the constants as they are (K 3, Window 1800 s):
+    {
+        std::uint32_t const step = 320;
+        std::uint64_t const ringOf[4] = { a, b, c, d };
+        // The time of the first give-up (count K) when the bot rotates over n guids, 0 = none within `results` results (K >= 2, so a
+        // give-up never falls on t = 0).
+        auto const firstGiveUp = [&](std::size_t n, std::uint32_t results) -> std::uint32_t
+        {
+            Ring ring;
+            for (std::uint32_t i = 0; i < results; ++i)
+                if (ring.Note(ringOf[i % n], i * step) >= K)
+                    return i * step;
+            return 0;
+        };
+        // One mob: results at t = 0 / 320 / 640 s, K at 640 s.
+        Require(firstGiveUp(1, 3) == 640, "one mob: give-up at 640 s (the third result)");
+        // Two mobs alternating: A at 0 / 640 / 1280 s, K at 1280 s.
+        Require(firstGiveUp(2, 5) == 1280, "two mobs: give-up at 1280 s");
+        // Three mobs: A at 0 / 960 / 1920 s - the third result is 1920 s after the first, past the window, so the count starts again.
+        // Four mobs: A at 0 / 1280 / 2560 s, the same. Neither reaches K in a day of results (the lock, armed only by a give-up,
+        // never arms either).
+        Require(firstGiveUp(3, 270) == 0, "three mobs at 320 s: no give-up (each guid at most 2 results in 1800 s)");
+        Require(firstGiveUp(4, 270) == 0, "four mobs at 320 s: no give-up");
+        // The bound: a guid seen every n * 320 s reaches K within the window only while 2 * n * 320 < 1800, i.e. n <= 2.
+        Require(2 * 2 * step < WindowSeconds && 2 * 3 * step >= WindowSeconds, "a ring of 3 or more mobs falls out of the window");
+    }
+
     std::cout << "unreachable_giveup_policy_tests: OK\n";
     return 0;
 }
