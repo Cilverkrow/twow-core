@@ -951,6 +951,7 @@ bool PlayerbotAIConfig::Initialize()
         sLog.outError("[EatAtCritical] config key=Food.EatAtCritical value=%u result=off (0 off, 1 all, 2 cohort B, 3 cohort A)", foodEatAtCritical);
         foodEatAtCritical = 0;
     }
+    altBotPlayerListFix = config.GetBoolDefault("AiPlayerbot.AltBot.PlayerListFix", false);
     deathLoopFarEscape = config.GetIntDefault("AiPlayerbot.DeathLoop.FarEscape", 0);
     if (deathLoopFarEscape > 2)
     {
@@ -2693,6 +2694,7 @@ bool PlayerbotAIConfig::Initialize()
             {"ActivityTrace.IdleDetail", Value(activityTraceIdleDetail)},
             {"ActivityTrace.StuckDetail", Value(activityTraceStuckDetail)},
             {"ActivityTrace.StuckReason", Value(activityTraceStuckReason)},
+            {"AltBot.PlayerListFix", Value(altBotPlayerListFix)},
             {"BotCheats", Value(botCheatMask)},
             {"BotCostTrace", Value(botCostTrace)},
             {"BotCostTrace.LoopPerMinute", Value(botCostTraceLoopPerMinute)},

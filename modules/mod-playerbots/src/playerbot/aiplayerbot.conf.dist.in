@@ -1307,6 +1307,11 @@ AiPlayerbot.Death.AcceptResurrectFirst = 0
 # attackers, has_food when a living bot is below the critical threshold out of combat, then state=end with hp_pct_end,
 # dead_within_30s and ate_ms (delay to the first eating, -1 never) after 30 s or at death; one per bot and 30 s.
 AiPlayerbot.Food.EatAtCritical = 0
+# twow-repo#791 (BOT-PLAYERLIST-DANGLING-01, static finding, not reproduced): an alt bot moved to its master's holder was
+# entered into the real-player list, which the bot's own logout never cleans: a dangling pointer afterwards. 1 = the
+# bot is not entered (it then also no longer counts as a player there: nearby checks, activity, level sync).
+# 0 = off (default). Needs a restart.
+AiPlayerbot.AltBot.PlayerListFix = 0
 # Owner order 27.10.2026 (via OB-00, BEHAVIOUR CHANGE, ON by default, 0 = rollback): a bot revived by a spirit healer
 # gets no Resurrection Sickness and comes back at full health and mana (rage 0, energy full). Before: half health and
 # mana and the sickness (none with the repair cheat). Bots only - a real player's spirit healer is the core's and

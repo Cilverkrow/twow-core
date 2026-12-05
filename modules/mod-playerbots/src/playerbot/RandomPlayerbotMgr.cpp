@@ -7072,7 +7072,9 @@ void RandomPlayerbotMgr::MovePlayerBot(uint32 guid, PlayerbotHolder* newHolder)
     if (!sPlayerbotAIConfig.enabled)
         return;
 
-    players[guid] = this->GetPlayerBot(guid);
+    // twow-repo#791: a bot's own logout never removes its entry (no PlayerbotMgr), so the pointer would dangle.
+    if (!sPlayerbotAIConfig.altBotPlayerListFix)
+        players[guid] = this->GetPlayerBot(guid);
     PlayerbotHolder::MovePlayerBot(guid, newHolder);
 }
 
