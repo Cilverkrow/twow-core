@@ -5023,6 +5023,15 @@ AiPlayerbot.Rotation.FeralStealthIdleDrop = 0
 AiPlayerbot.Rotation.ArcanePowerManaGuard = 0
 # The reserve at the start in % of max mana (a value choice for a useful window; the in-aura gate is the safety). 0..60, default 20.
 AiPlayerbot.Rotation.ArcanePowerReservePct = 20
+# twow-repo#602 ROT-01 (HARM-UPSTREAM bug fix, design DESIGN-SPECROT-MAGE-WARLOCK-v0.1 §4): two mage/warlock triggers that never
+# worked. B1: the frost "cold snap" trigger used TBC ids (in vanilla 12472 is Cold Snap itself, 11958 Ice Block), so the bot tried
+# Cold Snap only while it was on cooldown. Fixed: Cold Snap known and ready, and Ice Block on cooldown at low health, or Frost Nova
+# on cooldown with an enemy within 10 yards below medium health. B2: the demonology "soul link" trigger was never registered,
+# so Soul Link was never cast by its rule; it is registered and fires only with the switch on. One line a minute when a count
+# moved:
+# "[MageWarlockTriggerFix] summary mode= cold_snap_ice_block= cold_snap_frost_nova= soul_link=" (trigger checks that fired).
+# 0 = off (default until the acceptance unit), 1 = on; any other value is 0 with an error line.
+AiPlayerbot.Rotation.MageWarlockTriggerFix = 0
 # twow-repo#703 item 4 (endless fight on an unreachable target; A3-PLAN-ZIEL, owner standing approval 09.11.2026): hotfix 8.2 ignores
 # a target the bot comes no nearer to for 300 s, then the bot picks the same mob again (ARB N1 bot 798: 12x [Unreachable] on one
 # entry, about 260 min in combat, freed only by the rescue teleport). With the key a roster bot without a real player master, with

@@ -3115,6 +3115,18 @@ add_test(NAME arcane_power_guard_policy
   COMMAND arcane_power_guard_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
+# twow-repo#602 ROT-01 B1/B2 (design DESIGN-SPECROT-MAGE-WARLOCK-v0.1 §4): mage/warlock trigger fixes, pure parts
+# (MageWarlockTriggerFixPolicy.h); contract in t/contracts.d.
+add_executable(mage_warlock_trigger_fix_policy_tests
+  "${PB_MODULE_DIR}/t/mage_warlock_trigger_fix_policy_tests.cpp")
+target_include_directories(mage_warlock_trigger_fix_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+set_target_properties(mage_warlock_trigger_fix_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+add_test(NAME mage_warlock_trigger_fix_policy
+  COMMAND mage_warlock_trigger_fix_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
 # twow-repo#601 R01 L1 (AiPlayerbot.ActivityTrace, owner decision D1 19.10.2026): [BotActivity] / [BotActivityMin].
 add_executable(bot_activity_policy_tests
   "${PB_MODULE_DIR}/t/bot_activity_policy_tests.cpp")

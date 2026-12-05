@@ -296,11 +296,8 @@ namespace ai
     public:
         ColdSnapTrigger(PlayerbotAI* ai) : Trigger(ai, "cold snap", 2) {}
 
-        virtual bool IsActive() override
-        {
-            return !bot->IsSpellReady(12472)    //icy veins on cooldown
-                && bot->IsSpellReady(11958);    //cold snap not on cooldown
-        }
+        // twow-repo#602 ROT-01 (AiPlayerbot.Rotation.MageWarlockTriggerFix): the old rule used TBC ids; MageTriggers.cpp.
+        virtual bool IsActive() override;
     };
 
     class NoFoodTrigger : public Trigger
