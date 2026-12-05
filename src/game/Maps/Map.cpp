@@ -64,6 +64,7 @@
 #include "Autoscaling/AutoScaler.hpp"
 #include "Logging/DatabaseLogger.hpp"
 #include "PerfStats.h"
+#include "CellsDiffClampPolicy.h"
 
 #ifdef ENABLE_ELUNA
 #include "LuaEngine.h"
@@ -406,6 +407,8 @@ bool Map::EnsureGridLoaded(const Cell &cell)
         grid->setGridObjectDataLoaded(true);
         ObjectGridLoader loader(*grid, this, cell);
         loader.LoadN();
+        if (m_cellsSlowOn.load(std::memory_order_relaxed))   // twow-repo#807: a grid loaded during the cells phase
+            m_cellsSlowGrids.fetch_add(1, std::memory_order_relaxed);
 
         // Add resurrectable corpses to world object list in grid
         sObjectAccessor.AddCorpsesToGrid(GridPair(cell.GridX(), cell.GridY()), (*grid)(cell.CellX(), cell.CellY()), this);
@@ -694,6 +697,11 @@ inline void Map::UpdateCellsAroundObject(uint32 now, uint32 diff, WorldObject co
         return;
 
     MaNGOS::ObjectUpdater updater(diff, now);
+    if (m_cellsSlowOn.load(std::memory_order_relaxed))   // twow-repo#807 (PerformanceLog.CellsSlowMs)
+    {
+        updater.i_creatures = &m_cellsSlowCreatures;
+        updater.i_gameObjects = &m_cellsSlowGos;
+    }
     TypeContainerVisitor<MaNGOS::ObjectUpdater, GridTypeMapContainer  > grid_object_update(updater);
     TypeContainerVisitor<MaNGOS::ObjectUpdater, WorldTypeMapContainer > world_object_update(updater);
 
@@ -741,6 +749,11 @@ inline void Map::MarkCellsAroundObject(WorldObject const* object)
 inline void Map::UpdateActiveCellsCallback(uint32 diff, uint32 now, uint32 threadId, uint32 totalThreads, uint32 step)
 {
     MaNGOS::ObjectUpdater updater(diff, now);
+    if (m_cellsSlowOn.load(std::memory_order_relaxed))   // twow-repo#807 (PerformanceLog.CellsSlowMs)
+    {
+        updater.i_creatures = &m_cellsSlowCreatures;
+        updater.i_gameObjects = &m_cellsSlowGos;
+    }
     TypeContainerVisitor<MaNGOS::ObjectUpdater, GridTypeMapContainer  > grid_object_update(updater);
     TypeContainerVisitor<MaNGOS::ObjectUpdater, WorldTypeMapContainer > world_object_update(updater);
 
@@ -1181,15 +1194,26 @@ inline void Map::UpdateCells(uint32 map_diff)
 {
     uint32 now = WorldTimer::getMSTime();
     uint32 diff = WorldTimer::getMSTimeDiff(_lastCellsUpdate, now);
+    m_cellsSlow.ran = false;   // twow-repo#807: no [CellsSlow] line for a throttled phase
     if (diff < sWorld.getConfig(CONFIG_UINT32_MAPUPDATE_UPDATE_CELLS_DIFF))
         return;
     _lastCellsUpdate = now;
+    // twow-repo#807 (MapUpdate.UpdateCellsMaxDiff, default 0 = unchanged): a region skipped while empty resumes
+    // with its whole idle time as diff; cut it so AI and movement resume instead of replaying it in one pass.
+    diff = cells_diff::Clamp(diff, sWorld.getConfig(CONFIG_UINT32_MAPUPDATE_UPDATE_CELLS_MAX_DIFF));
 
     /// update active cells around players and active objects
-    if (IsContinent() && m_cellThreads->status() == ThreadPool::Status::READY)
+    bool const cellsAsync = IsContinent() && m_cellThreads->status() == ThreadPool::Status::READY;
+    // twow-repo#807 (PerformanceLog.CellsSlowMs): off = one config read, no clock read, no counter.
+    bool const cellsSlow = sWorld.getConfig(CONFIG_UINT32_PERFLOG_CELLS_SLOW_MS) != 0;
+    uint64 const cellsSlowStartUs = cellsSlow ? BeginCellsSlow(diff, cellsAsync) : 0;
+    if (cellsAsync)
         UpdateActiveCellsAsynch(now, diff);
     else
         UpdateActiveCellsSynch(now, diff);
+    uint64 const cellsSlowObjectsUs = cellsSlow ? tick_diag::NowUs() : 0;
+    if (cellsSlow)
+        m_cellsSlow.motionUnits = uint32(unitsMvtUpdate.size());
 
     if (IsContinent() && !unitsMvtUpdate.empty())
     {
@@ -1212,6 +1236,51 @@ inline void Map::UpdateCells(uint32 map_diff)
         }
     }
     unitsMvtUpdate.clear();
+    if (cellsSlow)
+        EndCellsSlow(cellsSlowStartUs, cellsSlowObjectsUs);
+}
+
+// twow-repo#807 (OB30-CELLS-SPIKE-01, PerformanceLog.CellsSlowMs): start of a cells phase with the switch - a fresh
+// sample, the counters at 0, then the cell threads and EnsureGridLoaded count until EndCellsSlow. Map thread only.
+uint64 Map::BeginCellsSlow(uint32 diff, bool async)
+{
+    m_cellsSlow = cells_slow::Sample();
+    m_cellsSlow.diffMs = diff;
+    m_cellsSlow.async = async;
+    m_cellsSlowCreatures.store(0, std::memory_order_relaxed);
+    m_cellsSlowGos.store(0, std::memory_order_relaxed);
+    m_cellsSlowGrids.store(0, std::memory_order_relaxed);
+    m_cellsSlowOn.store(true, std::memory_order_relaxed);
+    return tick_diag::NowUs();
+}
+
+// The end of that phase (the cell threads have finished): the times and counts into the sample, read by Map::Update.
+void Map::EndCellsSlow(uint64 startUs, uint64 objectsEndUs)
+{
+    m_cellsSlowOn.store(false, std::memory_order_relaxed);
+    uint64 const endUs = tick_diag::NowUs();
+    m_cellsSlow.objectsUs = tick_diag::ClampUs(objectsEndUs - startUs);
+    m_cellsSlow.motionUs = tick_diag::ClampUs(endUs - objectsEndUs);
+    m_cellsSlow.creatures = m_cellsSlowCreatures.load(std::memory_order_relaxed);
+    m_cellsSlow.gameObjects = m_cellsSlowGos.load(std::memory_order_relaxed);
+    m_cellsSlow.gridsLoaded = m_cellsSlowGrids.load(std::memory_order_relaxed);
+    m_cellsSlow.markedCells = uint32(marked_cells.count());
+    m_cellsSlow.activeNonPlayers = uint32(m_activeNonPlayers.size());
+    m_cellsSlow.players = m_mapRefManager.getSize();
+    m_cellsSlow.ran = true;
+}
+
+// One [CellsSlow] line when the cells phase of this update took at least PerformanceLog.CellsSlowMs (at most
+// cells_slow::kLinesPerMinute a minute per map, the rest in dropped=). Called by Map::Update after its own lines.
+void Map::LogCellsSlow(uint32 cellsMs)
+{
+    if (!cells_slow::ShouldLog(sWorld.getConfig(CONFIG_UINT32_PERFLOG_CELLS_SLOW_MS), m_cellsSlow, cellsMs))
+        return;
+    if (!m_cellsSlowLimiter.Allow(tick_diag::NowUs() / 1000))
+        return;
+    std::string const line = cells_slow::FormatLine(GetId(), GetInstanceId(), cellsMs, m_cellsSlow,
+        m_cellsSlowLimiter.TakeDropped());
+    sLog.out(LOG_PERFORMANCE, "%s", line.c_str());
 }
 
 
@@ -1444,6 +1513,8 @@ void Map::Update(uint32 t_diff)
                  sessionsUpdateTime, playersUpdateTime, activeCellsUpdateTime, objectsUpdateTime,
                  visibilityUpdateTime, playersUpdateTime2, additionnalUpdateCounts, additionnalWaitTime,
                 packetBroadcastSlow ? "SLOWBCAST" : "");
+    if (m_cellsSlow.ran)   // twow-repo#807 (PerformanceLog.CellsSlowMs): set only with the switch
+        LogCellsSlow(activeCellsUpdateTime);
     // Continent only
     if (IsContinent())
     {

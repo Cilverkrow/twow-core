@@ -34,14 +34,15 @@ inline char const* SourceName(Source s)
     return "-";
 }
 
-// The planner's tier as PlanState::lastTier keeps it (Tier A = 0, B = 1, C = 2); anything else (no plan yet, planner off) is "-".
+// The planner's tier as PlanState::lastTier keeps it since #1259 (tier + 1: A = 1, B = 2, C = 3; 0 = no plan yet); anything else,
+// and the planner off, is "-". The same mapping as ai::death_context::TierText (the policy test checks all 256 values).
 inline char const* TierLabel(std::uint8_t tier)
 {
     switch (tier)
     {
-        case 0: return "A";
-        case 1: return "B";
-        case 2: return "C";
+        case 1: return "A";
+        case 2: return "B";
+        case 3: return "C";
     }
     return "-";
 }
@@ -80,7 +81,7 @@ struct Facts
     std::int64_t xp = -1;           // -1 = unknown
     std::int64_t money = -1;        // copper; packet: the quest's money (negative = required money); direct: the change
     Source source = Source::Packet;
-    std::uint8_t planTier = 0xFF;   // PlanState::lastTier
+    std::uint8_t planTier = 0;      // PlanState::lastTier (tier + 1, 0 = none)
     char const* planKind = nullptr; // the planner's current pick (nullptr = none)
     std::uint32_t planQuest = 0;
 };

@@ -41,7 +41,10 @@ require_order("${walk}" "ProcessTriggers(minimal);" "LogAction(\"TIME:values %ll
 require_order("${walk}" "if (traceUs)\n        LogAction(\"TIME:values" "PushDefaultActions();" "phase entry only with the switch")
 # Off: the old text exactly.
 require_text("${walk}" "else\n            LogAction(\"A:%s - %s\", action->getName().c_str(), outcome);" "old outcome text when off")
-require_text("${walk}" "LogAction(\"A:%s - %s %lluus\", action->getName().c_str(), outcome, (unsigned long long)ai::bot_update::SinceUs(startUs));" "us when on")
+# BOT-COST-01 (twow-repo#808): the action's us is read once (the same clock read as before) and logged with the same text.
+require_text("${walk}" "            std::uint64_t const us = ai::bot_update::SinceUs(startUs);\n" "us read once when on")
+require_text("${walk}" "LogAction(\"A:%s - %s %lluus\", action->getName().c_str(), outcome, (unsigned long long)us);" "us when on")
+require_order("${walk}" "std::uint64_t const us = ai::bot_update::SinceUs(startUs);" "LogAction(\"A:%s - %s %lluus\"" "the same read goes into the trail")
 foreach(outcome PREREQ OK FAILED IMPOSSIBLE USELESS)
   require_text("${walk}" "logOutcome(action, \"${outcome}\", actionStartUs);" "outcome ${outcome} through logOutcome")
   string(FIND "${walk}" "LogAction(\"A:%s - ${outcome}\"" direct)

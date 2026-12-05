@@ -1958,14 +1958,102 @@ TravelNode* TravelNodeMap::getNode(WorldPosition pos, std::vector<WorldPosition>
     return NULL;
 }
 
-TravelNodeRoute TravelNodeMap::getRoute(TravelNode* start, TravelNode* goal, Unit* unit)
+// twow-repo#575 F4-2 (upstream d5fd5877, AiPlayerbot.Path.HearthFromBotNode): may a portal stub (hearthstone, mage teleport)
+// leave the bot node "start" for "target" on the way to "goal"? The gate is path_fail::CheckBotNodeStub; the trace counts why.
+static bool BotNodeStubAllowed(ai::path_fail::HearthTrace& trace, TravelNode* start, TravelNode* target, TravelNode* goal, float unitSpeed)
+{
+    WorldPosition const* const from = start->getPosition();
+    WorldPosition const* const to = target->getPosition();
+    WorldPosition const* const end = goal->getPosition();
+    bool const botGoalSameMap = from->getMapId() == end->getMapId();
+    bool const stubGoalSameMap = to->getMapId() == end->getMapId();
+    ai::path_fail::HearthGate const gate = ai::path_fail::CheckBotNodeStub(target == goal || target->hasRouteTo(goal), botGoalSameMap,
+        botGoalSameMap ? from->distance(*end) : 0.0f, stubGoalSameMap, stubGoalSameMap ? to->distance(*end) : 0.0f, unitSpeed);
+    trace.Note(gate);
+    return gate == ai::path_fail::HearthGate::Allow;
+}
+
+// twow-repo#575 F4-2: the end leg of a fallback route, built like the pair loop's (navmesh path end node -> target within 1 yd,
+// else at the water surface; another map: the two points). False = no end leg, the end path stays empty.
+static bool HearthEndLeg(WorldPosition endNodePosition, WorldPosition endPos, Unit* unit, std::vector<WorldPosition>& endPath)
+{
+    endPath.clear();
+    if (endNodePosition.getMapId() != endPos.getMapId())
+    {
+        endPath = {endNodePosition, endPos};
+        return true;
+    }
+
+    endPath = endNodePosition.getPathTo(endPos, unit);
+    bool hasPath = endPos.isPathTo(endPath, 1.0f);
+    if (!hasPath)
+    {
+        WorldPosition surfaceNode = endNodePosition;
+        WorldPosition surfaceEnd = endPos;
+        if (surfaceNode.setAtWaterSurface() || surfaceEnd.setAtWaterSurface())
+        {
+            endPath = surfaceNode.getPathTo(surfaceEnd, unit);
+            hasPath = surfaceEnd.isPathTo(endPath, 1.0f);
+        }
+    }
+    if (!hasPath)
+        endPath.clear();
+    return hasPath;
+}
+
+// twow-repo#575 F4-2: one [HearthRoute] line per fallback within the minute's budget (30), a summary of the previous minute.
+// route = the found route (null: none). via= the first stub's spell (8690 hearthstone, else a mage teleport), land_* where it
+// lands, transport_legs= ship / zeppelin legs after it - a map change by hearthstone and one by transport stay apart.
+static void LogHearthRoute(Player* bot, WorldPosition const& from, WorldPosition const& to, TravelNodeRoute* route,
+    ai::path_fail::HearthTrace const& trace)
+{
+    ai::path_fail::Counters& counters = ai::path_fail::HearthCounters();
+    uint32 fallbacks = 0, logged = 0, unused = 0;
+    if (counters.Roll(uint64(time(nullptr)), fallbacks, logged, unused))
+        sLog.outBasic("[HearthRoute] summary fallbacks=%u logged=%u", fallbacks, logged);
+    if (!counters.Take(ai::path_fail::DefaultLinesPerMinute))
+        return;
+
+    uint32 spell = 0, transportLegs = 0, landMap = 0;
+    float landDist = -1.0f;
+    if (route)
+    {
+        std::vector<TravelNode*> const nodes = route->getNodes();
+        for (size_t i = 0; i + 1 < nodes.size(); ++i)
+        {
+            auto const link = nodes[i]->getLinks()->find(nodes[i + 1]);
+            if (link == nodes[i]->getLinks()->end())
+                continue;
+            TravelNodePathType const type = link->second->getPathType();
+            if (type == TravelNodePathType::teleportSpell && !spell)
+            {
+                spell = uint32(link->second->getPathObject());
+                WorldPosition const* const land = nodes[i + 1]->getPosition();
+                landMap = land->getMapId();
+                landDist = landMap == to.getMapId() ? land->distance(to) : -1.0f;
+            }
+            else if (type == TravelNodePathType::transport)
+                ++transportLegs;
+        }
+    }
+
+    sLog.outBasic("[HearthRoute] bot=%u level=%u result=%s via=%s spell=%u map=%u to_map=%u dist=%.0f land_map=%u land_dist=%.0f "
+        "transport_legs=%u%s",
+        bot->GetGUIDLow(), uint32(bot->GetLevel()), route ? "route" : "no_route", !route ? "-" : spell == 8690 ? "hearth" : "teleport", spell,
+        from.getMapId(), to.getMapId(), from.getMapId() == to.getMapId() ? from.distance(to) : -1.0f, landMap, landDist, transportLegs,
+        ai::path_fail::FormatHearthTrace(trace).c_str());
+}
+
+TravelNodeRoute TravelNodeMap::getRoute(TravelNode* start, TravelNode* goal, Unit* unit, ai::path_fail::HearthTrace* botNode)
 {
     float unitSpeed = unit ? unit->GetSpeed(MOVE_RUN) : 7.0f;
 
     if (start == goal)
         return TravelNodeRoute();
 
-    if(!start->hasRouteTo(goal))
+    // twow-repo#575 F4-2: the bot node of the hearthstone fallback has no links and so never a precomputed reach; with
+    // AiPlayerbot.Path.HearthFromBotNode (botNode set) it goes on to its portal stubs, each behind the gate. Else as before.
+    if(!botNode && !start->hasRouteTo(goal))
         return TravelNodeRoute();
 
     //Basic A* algoritm
@@ -2019,14 +2107,14 @@ TravelNodeRoute TravelNodeMap::getRoute(TravelNode* start, TravelNode* goal, Uni
             if (AI_VALUE2(bool, "action useful", "hearthstone") && bot->IsAlive())
             {
                 TravelNode* homeNode = sTravelNodeMap.getNode(AI_VALUE(WorldPosition, "home bind"), nullptr, 50.0f);
-                if (homeNode)
+                if (homeNode && (!botNode || BotNodeStubAllowed(*botNode, start, homeNode, goal, unitSpeed)))
                 {
                     PortalNode* portNode = new PortalNode(start);
                     portNode->SetPortal(start, homeNode, 8690);
 
                     childNode = &m_stubs.insert(std::make_pair(portNode, TravelNodeStub(portNode))).first->second;
 
-                    childNode->m_g = std::max((uint32)2, (10 - AI_VALUE(uint32, "death count")) * MINUTE); //If we can walk there in 10 minutes, walk instead.
+                    childNode->m_g = ai::path_fail::UpstreamHearthStubSeconds(AI_VALUE(uint32, "death count")); //If we can walk there in 10 minutes, walk instead.
                     childNode->m_h = childNode->dataNode->fDist(goal) / unitSpeed;
                     childNode->m_f = childNode->m_g + childNode->m_h;
 
@@ -2071,6 +2159,9 @@ TravelNodeRoute TravelNodeMap::getRoute(TravelNode* start, TravelNode* goal, Uni
             TravelNode* homeNode = sTravelNodeMap.getNode(telePos, nullptr, 10.0f);
 
             if (!homeNode)
+                continue;
+
+            if (botNode && !BotNodeStubAllowed(*botNode, start, homeNode, goal, unitSpeed))   // twow-repo#575 F4-2: same gate
                 continue;
 
             PortalNode* portNode = new PortalNode(start);
@@ -2251,6 +2342,12 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
 
     std::vector<TravelNode*> badStartNodes, badEndNodes;
 
+    // twow-repo#575 (live pin 3s, 04.12.2026): why the pairs fail, for [RouteFailDetail]. Counted only with a detail (trace on),
+    // written with the other loop results after the loop; the search itself is unchanged.
+    bool const failDiag = outDetail != nullptr;
+    uint32 astarSame = 0, astarNoRoute = 0, astarExhausted = 0, endLegBestPts = 0;
+    float endLegBestGap = -1.0f, endLegBestDz = 0.0f, startLegBestGap = -1.0f;
+
     // twow-repo#592 (PATH-02, AiPlayerbot.Perf.RoutePrecheck): the target and start checks of this getFullPath build
     // (RoutePrecheckPolicy.h; other callers of getRoute run as before). Level 1 only counts and compares with the
     // result below. From level 2 a check that proves no pair can give a route marks every start node bad: the loop then
@@ -2327,7 +2424,20 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
             }
 
             if (route.isEmpty())
+            {
+                // twow-repo#575: the node A* returns no route for one node, for nodes in separate graph parts (its own
+                // hasRouteTo check, cached on the node), or when the link costs leave no path.
+                if (failDiag)
+                {
+                    if (startNode == endNode)
+                        ++astarSame;
+                    else if (!startNode->hasRouteTo(endNode))
+                        ++astarNoRoute;
+                    else
+                        ++astarExhausted;
+                }
                 continue;
+            }
 
             if (endPath.empty())
             {
@@ -2351,6 +2461,9 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
 
                     if (!hasPath)
                     {
+                        if (failDiag && !endPath.empty())   // twow-repo#575: how close the end leg came to the target
+                            ai::path_fail::NoteLegGap(endPath.back().getX(), endPath.back().getY(), endPath.back().getZ(), endPath.size(),
+                                endPos.getX(), endPos.getY(), endPos.getZ(), endLegBestGap, &endLegBestDz, &endLegBestPts);
                         endPath.clear();
                         badEndNodes.push_back(endNode);
                         // #452 (heap profile 01.10.): a discarded route frees its portal nodes.
@@ -2408,6 +2521,10 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
                 return route;
             }           
 
+            if (failDiag && !newStartPath.empty())   // twow-repo#575: how close the start leg came to its node
+                ai::path_fail::NoteLegGap(newStartPath.back().getX(), newStartPath.back().getY(), newStartPath.back().getZ(),
+                    newStartPath.size(), startNodePosition.getX(), startNodePosition.getY(), startNodePosition.getZ(), startLegBestGap,
+                    nullptr, nullptr);
             badStartNodes.push_back(startNode);
             // #452: a discarded route frees its portal nodes (hearthstone, teleports).
             route.cleanTempNodes();
@@ -2420,6 +2537,13 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
         outDetail->pairs = routePairs;
         outDetail->badStart = uint32(badStartNodes.size());
         outDetail->badEnd = uint32(badEndNodes.size());
+        outDetail->astarSame = astarSame;   // twow-repo#575 (live pin 3s, 04.12.2026): the causes counted in the loop
+        outDetail->astarNoRoute = astarNoRoute;
+        outDetail->astarExhausted = astarExhausted;
+        outDetail->endLegBestGap = endLegBestGap;
+        outDetail->endLegBestDz = endLegBestDz;
+        outDetail->endLegBestPts = endLegBestPts;
+        outDetail->startLegBestGap = startLegBestGap;
     }
 
     
@@ -2443,16 +2567,38 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
         AiObjectContext* context = ai->GetAiObjectContext();
         if (AI_VALUE2(bool, "action useful", "hearthstone"))
         {
+            // twow-repo#575 F4-2 (upstream d5fd5877, AiPlayerbot.Path.HearthFromBotNode, default 0): with the switch the bot node
+            // reaches the node A* (its portal stubs behind the gate), an end node whose end leg failed above is no goal, and a
+            // found route gets its end leg like a pair route (else the next end node). This branch runs only after every node
+            // pair - flight, ship and zeppelin links included - gave no route, and the bot node has no links of its own: a stub
+            // never competes with a transport. One [HearthRoute] line per fallback. Off: the bot node stops at the reach check.
+            bool const hearthFromBot = sPlayerbotAIConfig.pathHearthFromBotNode;
+            ai::path_fail::HearthTrace hearthTrace;
             startPath.clear();
             TravelNode* botNode = new TravelNode(startPos, "Bot Pos", false);
             botNode->setPoint(startPos);
-            
+
             for (auto& endNode : endNodes)
             {
-                TravelNodeRoute route = getRoute(botNode, endNode, bot);
+                if (hearthFromBot && std::find(badEndNodes.begin(), badEndNodes.end(), endNode) != badEndNodes.end())
+                {
+                    ++hearthTrace.badEnd;
+                    continue;
+                }
+
+                TravelNodeRoute route = getRoute(botNode, endNode, bot, hearthFromBot ? &hearthTrace : nullptr);
+
+                if (hearthFromBot && !route.isEmpty() && !HearthEndLeg(*endNode->getPosition(), endPos, unit, endPath))
+                {
+                    ++hearthTrace.badEnd;
+                    route.cleanTempNodes();
+                    continue;
+                }
 
                 if (!route.isEmpty())
                 {
+                    if (hearthFromBot)
+                        LogHearthRoute(bot, startPos, endPos, &route, hearthTrace);
                     route.addTempNodes({botNode});
                     std::vector<WorldPosition> routePoints;
                     for (auto& p : route.getNodes())
@@ -2464,9 +2610,18 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
                 route.cleanTempNodes();
             }
 
+            if (hearthFromBot)   // twow-repo#575 F4-2: the fallback ran and found nothing
+            {
+                LogHearthRoute(bot, startPos, endPos, nullptr, hearthTrace);
+                if (outDetail)
+                    outDetail->hearth = 1;
+            }
+
             // #452: the bot node belongs to no route.
             delete botNode;
         }
+        else if (outDetail && sPlayerbotAIConfig.pathHearthFromBotNode)   // twow-repo#575 F4-2: hearthstone not usable, no fallback
+            outDetail->hearth = 0;
     }
 
     // twow-repo#541 (L1b, AiPlayerbot.Perf.RouteFailCooldownSeconds, default 0): every node pair (and the hearthstone

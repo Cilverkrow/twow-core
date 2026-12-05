@@ -1,6 +1,7 @@
 // AiPlayerbot.ActivityTrace.TurnIn (twow-repo#601, log only): the [QuestTurnIn] line format, the source and tier labels and the
 // XP / money change around a mark (TurnInTracePolicy.h). Hand-rolled Require(), std::exit(1) on failure, no gtest, no game library.
 #include "TurnInTracePolicy.h"
+#include "DeathContextPolicy.h"   // TierLabel = ai::death_context::TierText (the one PlanState::lastTier mapping since #1259)
 
 #include <cstdint>
 #include <cstdlib>
@@ -23,14 +24,16 @@ int main()
 {
     using namespace ai::turnin_trace;
 
-    // 1) Labels: three sources, tiers A/B/C (PlanState::lastTier 0..2), everything else "-".
+    // 1) Labels: three sources, tiers A/B/C (PlanState::lastTier 1..3 = tier + 1), everything else "-".
     {
         Require(std::string(SourceName(Source::Packet)) == "packet", "packet");
         Require(std::string(SourceName(Source::Direct)) == "direct", "direct");
         Require(std::string(SourceName(Source::Unmarked)) == "unmarked", "unmarked");
-        Require(std::string(TierLabel(0)) == "A" && std::string(TierLabel(1)) == "B" && std::string(TierLabel(2)) == "C",
+        Require(std::string(TierLabel(1)) == "A" && std::string(TierLabel(2)) == "B" && std::string(TierLabel(3)) == "C",
             "tiers A/B/C");
-        Require(std::string(TierLabel(0xFF)) == "-" && std::string(TierLabel(3)) == "-", "no tier");
+        Require(std::string(TierLabel(0)) == "-" && std::string(TierLabel(4)) == "-" && std::string(TierLabel(0xFF)) == "-", "no tier");
+        for (unsigned t = 0; t < 256; ++t)
+            Require(std::string(TierLabel(std::uint8_t(t))) == ai::death_context::TierText(std::uint8_t(t)), "same mapping as TierText");
     }
 
     // 2) The change around a mark: only for the marked quest; XP never negative; money may be negative (required money).
@@ -63,7 +66,7 @@ int main()
         Require(FormatLine(f) == "[QuestTurnIn] bot=599 level=2 quest=233 ql=3 choices=0 rep=0 xp=60 money=0 src=direct "
             "plan_tier=- plan_pick=- plan_match=0", "planner off");
 
-        f.planTier = 0;
+        f.planTier = 1;   // Tier A (PlanState::lastTier = tier + 1)
         f.planKind = "quest_turnin";
         f.planQuest = 233;
         Require(FormatLine(f) == "[QuestTurnIn] bot=599 level=2 quest=233 ql=3 choices=0 rep=0 xp=60 money=0 src=direct "

@@ -378,6 +378,15 @@ MapUpdate.UpdatePacketsDiff = 40
 MapUpdate.UpdatePlayersDiff = 30
 MapUpdate.UpdateCellsDiff = 40
 
+# MapUpdate.UpdateCellsMaxDiff (twow-repo#807)
+#     Upper limit (ms) for the time step the cells phase hands to creatures in active cells (AI, spline and
+#     waypoint movement, dynamic objects). A region skipped while empty (MapUpdate.Empty.UpdateTime) otherwise
+#     resumes with its whole idle time as one step. Respawns, corpse decay, summon/totem timers and game objects
+#     run on absolute time or their own clock and are not affected.
+#     Values from 1 to 999 count as 1000.
+#     Default: 0 (off, the step is unchanged)
+MapUpdate.UpdateCellsMaxDiff = 0
+
 # MapUpdate.Continents.MTCells.Threads. Number of different cells to update at the sametime.
 
 MapUpdate.Continents.MTCells.Threads = 1
@@ -849,6 +858,17 @@ PerformanceLog.SlowResultCallbackMs = 0
 #   "[MapTickRegion] regions_over_cap=<n>" follows (n = their dropped samples, one per region and tick).
 #   Default: 0 (off)
 PerformanceLog.MapTickRegion = 0
+
+# PerformanceLog.CellsSlowMs
+#   twow-repo#807 (OB30-CELLS-SPIKE-01): 0 = off; N = one line when the "cells" phase of a map update (the cells
+#   value of the "Update single map" line: cell object updates plus the motion queue) took at least N ms:
+#   "[CellsSlow] map=<id> inst=<instance/region> ms=<cells phase> creatures_updated=<n> gos=<n>
+#   grids_loaded_this_tick=<grids loaded during the phase> diff=<ms since the last cells update>
+#   objects_ms=<marking + cell objects> motion_ms=<motion queue> mvt_units=<units in it> marked_cells=<n>
+#   active_nonplayers=<n> players=<n> path=async|sync dropped=<n>". At most 20 lines a minute per map;
+#   the ones held back are counted in dropped= of the next line. Measurement only. Live suggestion: 500.
+#   Default: 0 (off)
+PerformanceLog.CellsSlowMs = 0
 
 # World.ForcedLogoutOnWorldThread
 #        twow-repo#600 (bug fix): a ban or a failed race change logged the player out on the calling thread (a map thread or the
