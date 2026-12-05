@@ -1134,6 +1134,43 @@ inline bool ValidNoGrindTripDeny(std::uint32_t value)
     return value <= 1;
 }
 
+// twow-repo#776 FixCohort (OB-10 04.12. (a) + five conditions; AiPlayerbot.Planner.FixCohort, default 1): which bots the three planner
+// fix keys reach - Planner.DeadWaitReset (W8), Planner.MaxHoldQuality and Planner.NoGrindTripDeny (BH-1 #1(a)). A cohort mode
+// (CohortPolicy.h): 1 every bot (default: the keys act as before, byte-identical), 2 only cohort B, 3 only cohort A, 0 no bot. Any
+// other value reaches no bot (fail closed, one error line at load). Every per-bot read of the three keys goes through FixValue - the
+// pick (max-hold), the tier / wait (W8) and the expire (#1(a)), so the arm without the fixes is the planner as before, also in its
+// shadow counts. For the joint acceptance unit: Planner = 2, WriteCohort = 1 (both arms write), the fix keys on, FixCohort 2 or 3.
+// The parity rule is CohortPolicy.h Applies (this pure header includes no other file; the unit test compares the two, as for
+// WriteCohort): cohort B = odd low guid.
+constexpr std::uint32_t kFixCohortAll = 1;
+constexpr std::uint32_t kFixCohortB = 2;
+constexpr std::uint32_t kFixCohortA = 3;
+
+inline bool ValidFixCohort(std::uint32_t value)
+{
+    return value <= kFixCohortA;
+}
+
+// The value of a fix key for the bot with this low guid: the key's value in its cohort, else 0 (off).
+inline std::uint32_t FixValue(std::uint32_t fixCohort, std::uint32_t keyValue, std::uint32_t guidLow)
+{
+    bool const inB = (guidLow & 1u) != 0;
+    bool const reaches = fixCohort == kFixCohortAll || (fixCohort == kFixCohortB && inB) || (fixCohort == kFixCohortA && !inB);
+    return reaches ? keyValue : 0u;
+}
+
+// [PlanMin]: " fix_cohort=<v>" after the line, only when FixCohort is not 1 (at 1 the line stays as before). Returns the new length.
+inline std::size_t AppendFixCohort(char* buf, std::size_t n, std::size_t len, std::uint32_t fixCohort)
+{
+    if (!buf || n == 0 || fixCohort == kFixCohortAll || len + 1 >= n)
+        return len;
+    int const w = std::snprintf(buf + len, n - len, " fix_cohort=%u", fixCohort);
+    if (w < 0)
+        return len;
+    len += std::size_t(w);
+    return len < n ? len : n - 1;
+}
+
 struct ExpireFacts
 {
     TravelPhase phase = TravelPhase::None;   // the adapter maps READY to Travel (open, not yet travelling)
