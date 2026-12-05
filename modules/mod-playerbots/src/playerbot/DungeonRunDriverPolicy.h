@@ -197,7 +197,10 @@ inline HoldStep NextHoldStep(bool hookRegistered, bool holdVisible, uint32_t sta
 // v1.1 A1 handshake (OB-10): B posts RunEnd only once every member is confirmed outside (fresh reports); A disbands and
 // answers Disbanded; only then B resets. No ack within DisbandAckSeconds = disband_timeout, no reset.
 // "Inside" is the conservative reading: a member with a missing or stale report counts as inside.
-enum class ExitStep : uint8_t { Stop, Revive, Leave, Wait, Forced, Incomplete, Release, AwaitDisband, Reset, DisbandTimeout };
+// #751 follow-up r1 (OB-10): an exit before A's hold was seen (gather aborts, started_post_failed, hold_timeout,
+// no_hold_hook) is a hand-back: Stop, Release (RunEnd: A takes the group back and moves it itself), HandedBack = done.
+// B then never revives, teleports or resets - it wrote no movement for this group and writes none now.
+enum class ExitStep : uint8_t { Stop, Revive, Leave, Wait, Forced, Incomplete, Release, AwaitDisband, Reset, DisbandTimeout, HandedBack };
 
 inline char const* ExitStepName(ExitStep step)
 {
@@ -212,6 +215,7 @@ inline char const* ExitStepName(ExitStep step)
         case ExitStep::Release: return "release";
         case ExitStep::AwaitDisband: return "await_disband";
         case ExitStep::Reset: return "reset";
+        case ExitStep::HandedBack: return "handed_back";
         default: return "disband_timeout";
     }
 }
@@ -223,6 +227,7 @@ struct ExitState
     bool forced = false;
     bool released = false;   // RunEnd posted to A
     bool disbanded = false;  // A's Disbanded ack received
+    bool handBack = false;   // r1: exit before A's hold was seen - no movement writes, no reset
     uint32_t since = 0;      // exit started
     uint32_t forcedAt = 0;
     uint32_t releasedAt = 0;
@@ -230,6 +235,14 @@ struct ExitState
 
 inline ExitStep NextExitStep(ExitState const& state, uint32_t deadInside, bool anyInside, uint32_t now)
 {
+    if (state.handBack)
+    {
+        if (!state.stopped)
+            return ExitStep::Stop;
+        if (!state.released)
+            return ExitStep::Release;
+        return ExitStep::HandedBack;
+    }
     if (!state.stopped)
         return ExitStep::Stop;
     if (anyInside)

@@ -969,11 +969,12 @@ AiPlayerbot.StrangerReply.Seconds = 60
 # dungeon, starts the dungeon clear run, and ends it on the run end, a wipe (all dead, or more than 3 dead for 120 s), a
 # changed group, or the time limits (gather 15 min, run 90 min). End: stop the run, revive the dead, leave the instance
 # (homebind after 120 s: forced_exit), hand the group back for disbanding, then reset the instance after the manager's ack.
-# [DungeonRun] state=<ready|start|hold|running|exit|stop|revive|leave|forced_exit|exit_incomplete|released|disband_timeout|done>
+# [DungeonRun] state=<ready|start|hold|running|exit|stop|revive|leave|forced_exit|exit_incomplete|released|disband_timeout|handed_back|done>
 #   group=<id> serial=<n> leader=<guid> map=<id> phase=<...> phase_s=<s> reason=<...>; also state=reset (reset=<n> kept=<n>),
 #   state=refused (no_dungeon_clear_hook, no_hold_hook) and state=dropped (switch off). Exit reasons include started_post_failed
 #   (the start notice to the group manager could not be posted) and hold_timeout (the manager did not hold the group within
-#   30 s of the start; the driver moves nobody before that hold).
+#   30 s of the start; the driver moves nobody before that hold). An exit before that hold hands the group back (stop, released, handed_back):
+#   no revive, no teleport, no reset - the group manager takes the members back and moves them itself.
 # 0 = off (default): nothing is tracked, read or reported.
 AiPlayerbot.DungeonRun.Enable = 0
 

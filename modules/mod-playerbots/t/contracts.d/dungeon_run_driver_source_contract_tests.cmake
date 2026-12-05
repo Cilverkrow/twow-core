@@ -140,8 +140,15 @@ function(check_all drv pol bridge ai rnd config_h config_cpp conf_dist out)
 
   # 6. Log tag.
   need("${drv}" "[DungeonRun] state=%s group=%u serial=%u leader=%u map=%u phase=%s phase_s=%u reason=%s" "log line")
-  need("${conf_dist}" "|exit|stop|revive|leave|forced_exit|exit_incomplete|released|disband_timeout|done>" "dist state list (n1)")
+  need("${conf_dist}" "|exit|stop|revive|leave|forced_exit|exit_incomplete|released|disband_timeout|handed_back|done>" "dist state list (n1)")
   never("${drv}" "abort_or_end" "state outside the dist list (n1)")
+
+  # r1 (OB-10): an exit before A's hold hands the group back - Stop, Release, HandedBack; checked before any revive,
+  # teleport or reset step.
+  need("${drv}" "    run.exit.handBack = !run.holdSeen;" "hand-back before the hold")
+  need("${pol}" "    if (state.handBack)\n    {\n        if (!state.stopped)\n            return ExitStep::Stop;\n        if (!state.released)\n            return ExitStep::Release;\n        return ExitStep::HandedBack;\n    }" "hand-back steps")
+  order("${pol}" "    if (state.handBack)\n" "    if (anyInside)\n" "hand-back before the inside steps")
+  need("${drv}" "        case ExitStep::HandedBack:\n            Log(\"handed_back\", run, run.reason.c_str());\n            EnterPhase(run, Phase::Done, now);" "handed back = done, no reset")
 
   # 7. #751 follow-up (OB-10 conditions 1-3). Started posted before the start log; a refused post ends the run.
   need("${bridge}" "inline BoundedBox<Started>& StartedMailbox()" "started box")
@@ -200,7 +207,9 @@ probe("StartRun without hold" drv "dungeon_run::InRunHold(run.ready.groupId, run
 probe("extra RunEnd post" drv "    run.exit.since = now;" "    run.exit.since = now; dungeon_run::RunEndMailbox().Post({ run.ready.groupId, run.ready.serial, run.reason });")
 probe("call outside UpdateAIInternal" rnd "    // map threads idle (after sMapMgr.Update): StopRun, revive, teleport out and the reset act on members of any map.\n" "")
 probe("state outside the list" drv "    Log(\"exit\", run, run.reason.c_str());" "    Log(\"abort_or_end\", run, run.reason.c_str());")
-if(NOT caught EQUAL 12)
-  message(FATAL_ERROR "${TAG}: ${caught} negative probes caught, 12 expected")
+probe("exit before hold moves members" drv "    run.exit.handBack = !run.holdSeen;" "    run.exit.handBack = false;")
+probe("hand-back revives" pol "        if (!state.released)\n            return ExitStep::Release;\n        return ExitStep::HandedBack;" "        if (deadInside)\n            return ExitStep::Revive;\n        return ExitStep::HandedBack;")
+if(NOT caught EQUAL 14)
+  message(FATAL_ERROR "${TAG}: ${caught} negative probes caught, 14 expected")
 endif()
-message(STATUS "${TAG}: all checks passed, 12 negative probes caught")
+message(STATUS "${TAG}: all checks passed, 14 negative probes caught")
