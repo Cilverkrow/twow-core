@@ -1,4 +1,4 @@
-// Arcane Power mana guard (twow-repo#602 ROT-01, HARM-UPSTREAM bug fix; design v0.3 c204fefe, OB-10 OK 05.12.2026):
+// Arcane Power mana guard (twow-repo#602 ROT-01, HARM-UPSTREAM bug fix; design v0.4 after the OB-10 review 05.12.2026):
 // AiPlayerbot.Rotation.ArcanePowerManaGuard. The bot side of ArcanePowerGuardPolicy.h: the own aura sample and the window line (every
 // mage, switch on or off), the start rule shared by the trigger and CanCastSpell, the guard called from every
 // PlayerbotAI::CanCastSpell overload (switch on), and the minute summary. Own file: the cost of a cast is computed here too, and
@@ -85,12 +85,13 @@ bool PlayerbotAI::ArcanePowerStartReady()
 void PlayerbotAI::LogArcanePowerWindow(bool died)
 {
     uint32 const windowMs = apSample.seenMs - apSample.startMs;
-    unsigned long long const ticks = ai::ap_guard::WindowTicks(windowMs, apSample.amplitudeMs);
+    unsigned long long const ticks = ai::ap_guard::WindowTicks(apSample.durStart, apSample.durEnd, apSample.amplitudeMs);
     unsigned long long const tick = ai::ap_guard::TickMana(apSample.maxMana, apSample.amount);
-    sLog.outBasic("[ArcanePowerGuard] window guid=%u mode=%u mana_start=%u mana_end=%u max_mana=%u window_ms=%u ticks=%llu amount=%d "
-        "tick_formula=%llu allowed_checks=%u died=%u",
+    sLog.outBasic("[ArcanePowerGuard] window guid=%u mode=%u mana_start=%u mana_end=%u max_mana=%u window_ms=%u dur_start=%d dur_end=%d "
+        "ticks=%llu amount=%d tick_formula=%llu shield_max=%llu allowed_checks=%u died=%u",
         bot->GetGUIDLow(), sPlayerbotAIConfig.rotationArcanePowerManaGuard, apSample.startMana, apSample.lastMana, apSample.maxMana,
-        windowMs, ticks, apSample.amount, tick, apSample.casts, died ? 1u : 0u);
+        windowMs, apSample.durStart, apSample.durEnd, ticks, apSample.amount, tick, (unsigned long long)apSample.shieldMax,
+        apSample.casts, died ? 1u : 0u);
 }
 
 // The bot's own Arcane Power sample, on its own map thread, with the guard on or off (OB-10 05.12. (a)). The aura is gone once the
@@ -133,6 +134,7 @@ void PlayerbotAI::UpdateArcanePowerSample()
     uint32 const mana = bot->GetPower(POWER_MANA);
     uint32 const maxMana = bot->GetMaxPower(POWER_MANA);
     int32 const amount = LiveAmount(holder);
+    uint64 const shieldDrain = ManaShieldDrain(bot);
     if (!apSample.open)
     {
         c.apSeen.fetch_add(1, std::memory_order_relaxed);
@@ -143,10 +145,14 @@ void PlayerbotAI::UpdateArcanePowerSample()
         apSample.maxMana = maxMana;
         apSample.amount = amount;
         apSample.amplitudeMs = holder->GetSpellProto()->EffectAmplitude[EFFECT_INDEX_1];
+        apSample.durStart = holder->GetAuraDuration();
     }
     apSample.seenMs = nowMs ? nowMs : 1;
     apSample.lastMana = mana;
-    apSample.nearKill = ai::ap_guard::NearKill(mana, maxMana, ai::ap_guard::TickMana(maxMana, amount));
+    apSample.durEnd = holder->GetAuraDuration();
+    if (shieldDrain > apSample.shieldMax)
+        apSample.shieldMax = shieldDrain;
+    apSample.nearKill = ai::ap_guard::NearKill(mana, maxMana, ai::ap_guard::TickMana(maxMana, amount), shieldDrain);
 }
 
 // AiPlayerbot.Rotation.ArcanePowerManaGuard = 1, every CanCastSpell overload: true = the cast is blocked. Gate 1 (the spell is Arcane
@@ -192,11 +198,12 @@ bool PlayerbotAI::ArcanePowerGuardBlocks(SpellEntry const* spellInfo, Spell* spe
     SpellEntry const* const apInfo = holder->GetSpellProto();
     uint64 const tick = ai::ap_guard::TickMana(maxMana, LiveAmount(holder));
     uint64 const ticksLeft = ai::ap_guard::Ticks(holder->GetAuraDuration(), apInfo->EffectAmplitude[EFFECT_INDEX_1]);
-    if (ai::ap_guard::LowBeforeCast(mana, maxMana, tick, ticksLeft))
+    uint64 const shieldDrain = ManaShieldDrain(bot);
+    if (ai::ap_guard::LowBeforeCast(mana, maxMana, tick, ticksLeft, shieldDrain))
         c.lowManaSeen.fetch_add(1, std::memory_order_relaxed);
 
     bool const isManaShield = spellInfo->IsAuraAddedBySpell(SPELL_AURA_MANA_SHIELD);
-    if (ai::ap_guard::CastAllowed(mana, maxMana, cost, tick, ticksLeft, isManaShield))
+    if (ai::ap_guard::CastAllowed(mana, maxMana, cost, tick, ticksLeft, isManaShield, shieldDrain))
     {
         if (cost)
             ++apSample.casts;

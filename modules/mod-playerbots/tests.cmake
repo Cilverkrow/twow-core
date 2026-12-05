@@ -3088,7 +3088,7 @@ add_test(NAME feral_stealth_idle_policy
   COMMAND feral_stealth_idle_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
-# twow-repo#602 ROT-01 (OB-10 OK 05.12.2026, design v0.3 c204fefe): Arcane Power mana guard, pure parts (ArcanePowerGuardPolicy.h);
+# twow-repo#602 ROT-01 (design v0.4 after the OB-10 review 05.12.2026): Arcane Power mana guard, pure parts (ArcanePowerGuardPolicy.h);
 # contract in t/contracts.d.
 add_executable(arcane_power_guard_policy_tests
   "${PB_MODULE_DIR}/t/arcane_power_guard_policy_tests.cpp")

@@ -1,4 +1,4 @@
-// Arcane Power mana guard (twow-repo#602 ROT-01; design v0.3 c204fefe, OB-10 OK 05.12.2026): AiPlayerbot.Rotation.ArcanePowerManaGuard,
+// Arcane Power mana guard (twow-repo#602 ROT-01; design v0.4 after the OB-10 review 05.12.2026): AiPlayerbot.Rotation.ArcanePowerManaGuard,
 // pure parts (ArcanePowerGuardPolicy.h). The key clamps (0/1 only, reserve 0..60), the script's arithmetic (drain per tick, kill
 // floor at mana * 10 < max, ticks left), gate 1 (start) and gate 2 (casts while the aura is up) at their exact edges, the mana
 // shield rule both ways, the fail-closed spell data check, the death window (wrap-safe) and the counters.
@@ -82,16 +82,21 @@ int main()
     Require(!StartAllowed(f, 0, 0, 0, 0, 0), "no mana pool: no start");
 
     // 5. Gate 2 while the aura is up, 10 ticks left: keep = 500 + 10 * 50 + 50 = 1050.
-    Require(CastAllowed(2000, 5000, 950, 50, 10, false), "cast leaves exactly keep: allowed");
-    Require(!CastAllowed(2000, 5000, 951, 50, 10, false), "cast leaves one below keep: blocked");
-    Require(CastAllowed(100, 5000, 0, 50, 10, false), "no mana cost (potion, gem, drink, Evocation): never blocked (OB-10 (2))");
-    Require(!CastAllowed(100, 5000, 200, 50, 10, false), "cost above the mana: blocked");
-    Require(!CastAllowed(5000, 5000, 0, 50, 10, true), "mana shield: always blocked while the aura is up (OB-10 (b))");
-    Require(CastAllowed(1100, 5000, 50, 50, 0, false) && !CastAllowed(1100, 5000, 551, 50, 0, false), "last tick done: floor + margin");
+    Require(CastAllowed(2000, 5000, 950, 50, 10, false, 0), "cast leaves exactly keep: allowed");
+    Require(!CastAllowed(2000, 5000, 951, 50, 10, false, 0), "cast leaves one below keep: blocked");
+    Require(CastAllowed(100, 5000, 0, 50, 10, false, 0), "no mana cost (potion, gem, drink, Evocation): never blocked (OB-10 (2))");
+    Require(!CastAllowed(100, 5000, 200, 50, 10, false, 0), "cost above the mana: blocked");
+    Require(!CastAllowed(5000, 5000, 0, 50, 10, true, 0), "mana shield: always blocked while the aura is up (OB-10 (b))");
+    Require(CastAllowed(1100, 5000, 50, 50, 0, false, 0) && !CastAllowed(1100, 5000, 551, 50, 0, false, 0), "last tick done: floor + margin");
+    // A shield already up keeps what it can still drain (the reserve gate 1 added for it is not spent on casts).
+    Require(CastAllowed(2300, 5000, 950, 50, 10, false, 300) && !CastAllowed(2300, 5000, 951, 50, 10, false, 300),
+        "shield drain kept like the ticks");
+    Require(CastAllowed(2000, 5000, 950, 50, 10, false, 0) && !CastAllowed(2000, 5000, 950, 50, 10, false, 1), "same cast, shield up: blocked");
 
     // 6. External loss and the near-kill sample.
-    Require(LowBeforeCast(999, 5000, 50, 10) && !LowBeforeCast(1000, 5000, 50, 10), "low before the cast: floor + ticks left");
-    Require(NearKill(549, 5000, 50) && !NearKill(550, 5000, 50), "near kill: within one tick of the floor");
+    Require(LowBeforeCast(999, 5000, 50, 10, 0) && !LowBeforeCast(1000, 5000, 50, 10, 0), "low before the cast: floor + ticks left");
+    Require(NearKill(549, 5000, 50, 0) && !NearKill(550, 5000, 50, 0), "near kill: within one tick of the floor");
+    Require(LowBeforeCast(1099, 5000, 50, 10, 100) && NearKill(649, 5000, 50, 100) && !NearKill(650, 5000, 50, 100), "shield drain counts as near");
 
     // 7. The death window (OB-10 (4)): the aura seen at most DeathWindowMs before the first dead tick; wrap-safe.
     Sample s;
@@ -105,9 +110,11 @@ int main()
     // 8. No line without a count, and the counters are increments.
     Require(!AnyCount(0, 0, 0, 0) && AnyCount(1, 0, 0, 0) && AnyCount(0, 1, 0, 0) && AnyCount(0, 0, 1, 0) && AnyCount(0, 0, 0, 1),
         "line only with a count");
-    Require(WindowTicks(20000, 1000) == 20 && WindowTicks(19999, 1000) == 19 && WindowTicks(5000, 0) == 0, "window ticks");
+    Require(WindowTicks(19990, 990, 1000) == 19 && WindowTicks(19990, 1000, 1000) == 19 && WindowTicks(19990, 1001, 1000) == 18,
+        "window ticks from the remaining duration");
+    Require(WindowTicks(19990, 19500, 1000) == 0 && WindowTicks(5000, 0, 0) == 0 && WindowTicks(990, 0, 1000) == 1, "window ticks: edges");
     Sample fresh;
-    Require(!fresh.open && fresh.seenMs == 0 && fresh.casts == 0 && fresh.amplitudeMs == 0, "a fresh sample is closed and empty");
+    Require(!fresh.open && fresh.seenMs == 0 && fresh.casts == 0 && fresh.amplitudeMs == 0 && fresh.shieldMax == 0 && fresh.durStart == 0, "a fresh sample is closed and empty");
     Counters& c = Global();
     Require(c.checks.load() == 0 && c.blockedStart.load() == 0 && c.deathsApWindow.load() == 0, "counters start at 0");
     c.blockedCast.fetch_add(3);

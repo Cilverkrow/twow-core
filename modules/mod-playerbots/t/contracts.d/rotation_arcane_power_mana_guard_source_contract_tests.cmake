@@ -1,5 +1,5 @@
-# Arcane Power mana guard (twow-repo#602 ROT-01, HARM-UPSTREAM bug fix; design v0.3 c204fefe, OB-10 OK 05.12.2026, default 0 until
-# the acceptance unit): AiPlayerbot.Rotation.ArcanePowerManaGuard (0/1, other values 0 + error line) and
+# Arcane Power mana guard (twow-repo#602 ROT-01, HARM-UPSTREAM bug fix; design v0.4 after the OB-10 review 05.12.2026,
+# default 0 until the acceptance unit): AiPlayerbot.Rotation.ArcanePowerManaGuard (0/1, other values 0 + error line) and
 # AiPlayerbot.Rotation.ArcanePowerReservePct (0..60, default 20). The Turtle Arcane Power (core spell_mage_arcane_power) drains
 # maxMana * amount / 100 per effect-1 tick and kills its caster at a tick end when mana * 10 < maxMana.
 # Pins: the core script's two rules (OB-10 05.12.: the drain per tick from the same expression as the script; a change of the script
@@ -84,7 +84,7 @@ function(check script policy guard_cpp ai_cpp ai_h rpm trig_h config_h config_cp
   need("${policy}" "    std::uint64_t const need = Keep(maxMana, tick, Ticks(f.durationMs, f.amplitudeMs)) + shieldDrain +\n        std::uint64_t(maxMana) * ClampReservePct(std::int32_t(reservePct)) / 100;\n    return std::uint64_t(mana - cost) >= need;" "gate 1: all ticks + shield drain + reserve after the cost")
   need("${policy}" "    if (remainingAbsorb <= 0 || !(manaPerDamage > 0.0f))\n        return 0;\n    double const drain = double(remainingAbsorb) * double(manaPerDamage);" "shield drain = remaining absorb x mana per damage")
   need("${policy}" "    if (isManaShield)\n        return false;\n    if (cost == 0)\n        return true;" "gate 2: shield always, free spells never")
-  need("${policy}" "    return std::uint64_t(mana - cost) >= Keep(maxMana, tick, ticksLeft);" "gate 2: remaining ticks after the cost")
+  need("${policy}" "    return std::uint64_t(mana - cost) >= Keep(maxMana, tick, ticksLeft) + shieldDrain;" "gate 2: remaining ticks and the shield drain after the cost")
   need("${policy}" "    return s.seenMs != 0 && std::uint32_t(nowMs - s.seenMs) <= DeathWindowMs;" "death window, wrap-safe")
   need("${policy}" "    return checks != 0 || apSeen != 0 || deathsApWindow != 0 || startHeld != 0;" "line only with a count")
 
@@ -110,11 +110,15 @@ function(check script policy guard_cpp ai_cpp ai_h rpm trig_h config_h config_cp
     ban("${sampler_body}" "rotationArcanePowerManaGuard" "switch read in the sampler")
     need("${sampler_body}" "    if (!bot->IsAlive())\n    {\n        if (apSample.seenMs)\n        {\n            if (ai::ap_guard::DeathInWindow(apSample, nowMs))" "death counted on the first dead tick")
     need("${sampler_body}" "    int32 const amount = LiveAmount(holder);" "sampler: the live aura amount")
-    need("${sampler_body}" "ai::ap_guard::NearKill(mana, maxMana, ai::ap_guard::TickMana(maxMana, amount));" "near kill from the script expression")
-    need("${sampler_body}" "            if (apSample.open)\n                LogArcanePowerWindow(true);" "window line at death")
-    need("${sampler_body}" "        if (apSample.open)\n        {\n            LogArcanePowerWindow(false);" "window line at the aura's end")
+    need("${sampler_body}" "ai::ap_guard::NearKill(mana, maxMana, ai::ap_guard::TickMana(maxMana, amount), shieldDrain);" "near kill from the script expression and the shield drain")
+    need("${sampler_body}" "    uint64 const shieldDrain = ManaShieldDrain(bot);\n    if (!apSample.open)" "sampler: the shield drain")
   endif()
-  need("${guard_cpp}" "    sLog.outBasic(\"[ArcanePowerGuard] window guid=%u mode=%u mana_start=%u mana_end=%u max_mana=%u window_ms=%u ticks=%llu amount=%d \"" "window line fields (smoke: measured drop per tick)")
+  # The window line per aura (in the sampler; pinned on the whole file, these needles exist only there).
+  need("${guard_cpp}" "            if (apSample.open)\n                LogArcanePowerWindow(true);" "window line at death")
+  need("${guard_cpp}" "        if (apSample.open)\n        {\n            LogArcanePowerWindow(false);" "window line at the aura's end")
+  need("${guard_cpp}" "        apSample.durStart = holder->GetAuraDuration();" "window: remaining duration at the first sample")
+  need("${guard_cpp}" "    apSample.durEnd = holder->GetAuraDuration();\n    if (shieldDrain > apSample.shieldMax)\n        apSample.shieldMax = shieldDrain;" "window: remaining duration and shield drain at the last sample")
+  need("${guard_cpp}" "    sLog.outBasic(\"[ArcanePowerGuard] window guid=%u mode=%u mana_start=%u mana_end=%u max_mana=%u window_ms=%u dur_start=%d dur_end=%d \"" "window line fields (smoke: measured drop per tick)")
 
   # 5. The guard in all three CanCastSpell overloads, behind the switch.
   need("${ai_cpp}" "${UNIT_VERDICT}" "unit overload: verdict before the #541 block")
@@ -132,6 +136,9 @@ function(check script policy guard_cpp ai_cpp ai_h rpm trig_h config_h config_cp
   need("${guard_cpp}" "    for (Aura* aura : bot->GetAurasByType(SPELL_AURA_MANA_SHIELD))\n    {\n        if (aura)\n            drain += ai::ap_guard::ShieldDrain(aura->GetModifier()->m_amount, aura->GetSpellProto()->EffectMultipleValue[aura->GetEffIndex()]);" "shield drain from each own mana shield")
   need("${guard_cpp}" "    if (Aura* leech = holder->GetAuraByEffectIndex(EFFECT_INDEX_1))\n        return leech->GetModifier()->m_amount;" "live amount = what the core hands the script")
   need("${guard_cpp}" "        bool badData = false;\n        if (ArcanePowerStartCheck(spellInfo, cost, badData))\n            return false;" "CanCastSpell gate 1 = the trigger's rule with the real cost")
+  need("${guard_cpp}" "    uint64 const shieldDrain = ManaShieldDrain(bot);
+    if (ai::ap_guard::LowBeforeCast(mana, maxMana, tick, ticksLeft, shieldDrain))" "gate 2: the shield drain up")
+  need("${guard_cpp}" "    if (ai::ap_guard::CastAllowed(mana, maxMana, cost, tick, ticksLeft, isManaShield, shieldDrain))" "gate 2 keeps the shield drain")
   need("${guard_cpp}" "    uint64 const tick = ai::ap_guard::TickMana(maxMana, LiveAmount(holder));\n    uint64 const ticksLeft = ai::ap_guard::Ticks(holder->GetAuraDuration(), apInfo->EffectAmplitude[EFFECT_INDEX_1]);" "gate 2 drain from the live aura, ticks from its spell")
   # The trigger holds Arcane Power back while gate 1 would block it (no node failing every tick); guard off: always true.
   need("${guard_cpp}" "bool PlayerbotAI::ArcanePowerStartReady()\n{\n    if (!sPlayerbotAIConfig.rotationArcanePowerManaGuard)\n        return true;" "trigger gate inert with the guard off")
@@ -178,6 +185,11 @@ probe("shield drain ignored" policy "Ticks(f.durationMs, f.amplitudeMs)) + shiel
 probe("shield drain not passed" guard_cpp "        sPlayerbotAIConfig.rotationArcanePowerReservePct, ManaShieldDrain(bot));" "        sPlayerbotAIConfig.rotationArcanePowerReservePct, 0);")
 probe("start amount without dice and level" guard_cpp "    facts.amount = bot->CalculateSpellDamage(bot, spellInfo, EFFECT_INDEX_1);" "    facts.amount = spellInfo->CalculateSimpleValue(EFFECT_INDEX_1);")
 probe("gate 2 base amount" guard_cpp "TickMana(maxMana, LiveAmount(holder));" "TickMana(maxMana, apInfo->CalculateSimpleValue(EFFECT_INDEX_1));")
+probe("gate 2 spends the shield reserve" policy "Keep(maxMana, tick, ticksLeft) + shieldDrain;" "Keep(maxMana, tick, ticksLeft);")
+probe("gate 2 shield drain not passed" guard_cpp "isManaShield, shieldDrain))" "isManaShield, 0))")
+probe("no window shield field" guard_cpp "        apSample.shieldMax = shieldDrain;" "")
+probe("window ticks from elapsed ms" guard_cpp "        apSample.durStart = holder->GetAuraDuration();
+" "")
 probe("trigger not gated" trig_h "            if (!ai->ArcanePowerStartReady())\n                return false;\n" "")
 probe("trigger gate on with the guard off" guard_cpp "    if (!sPlayerbotAIConfig.rotationArcanePowerManaGuard)\n        return true;\n    // Unknown" "    // Unknown")
 probe("no window line at death" guard_cpp "            if (apSample.open)\n                LogArcanePowerWindow(true);" "")
