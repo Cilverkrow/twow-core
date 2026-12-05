@@ -50,7 +50,7 @@ read_source("Talentspec.h" talentspec_h)
 require_text("${dist}" "\nAiPlayerbot.Rotation.TankKitFromLevel = 0\n" "dist key, default 0")
 require_text("${config_h}" "uint32 rotationTankKitFromLevel = 0;" "config member, default 0")
 require_text("${config_cpp}" "rotationTankKitFromLevel = config.GetIntDefault(\"AiPlayerbot.Rotation.TankKitFromLevel\", 0);   // twow-repo#602 tank count\n    // twow-repo#602 tank3 crossover (OB-00 31.10.2026): 3 = only cohort A (CohortPolicy ModeOnlyA; unit 1 = 2, unit 2 = 3).\n    if (rotationTankKitFromLevel > 3)\n        rotationTankKitFromLevel = 0;" "config read, > 3 = off (3 = cohort A, crossover)")
-require_text("${config_cpp}" "            {\"Rotation.SpecFromPath\", Value(rotationSpecFromPath)},\n            {\"Rotation.TankKitFromLevel\", Value(rotationTankKitFromLevel)},\n" "parsed mode in [ConfigEcho], sorted (owner rule #615, #710)")
+require_text("${config_cpp}" "\n            {\"Rotation.TankKitFromLevel\", Value(rotationTankKitFromLevel)},\n" "parsed mode in [ConfigEcho], sorted (owner rule #615, #710); the key before it is not pinned (Rotation.SpecMage / Rotation.SpecWarlock sit there since twow-repo#602 P1)")
 
 # 2. Pure policy (std + the cohort rule only) and its levels.
 string(REGEX MATCHALL "#include [<\"][^>\"]+[>\"]" incs "${policy}")

@@ -387,4 +387,20 @@ namespace ai
         std::string GetTargetName() override { return "party member to soulstone"; }
         uint32 GetItemId() override;
     };
+
+    // twow-repo#602 ROT-01 W2/W3 (AiPlayerbot.Rotation.SpecWarlock): demonology Health Funnel and affliction Drain Life; both are quiet
+    // with the key off (SpecRotation.cpp).
+    class HealthFunnelTrigger : public Trigger
+    {
+    public:
+        HealthFunnelTrigger(PlayerbotAI* ai) : Trigger(ai, "health funnel", 2) {}
+        virtual bool IsActive() override;
+    };
+
+    class AfflictionDrainLifeTrigger : public Trigger
+    {
+    public:
+        AfflictionDrainLifeTrigger(PlayerbotAI* ai) : Trigger(ai, "affliction drain life", 2) {}
+        virtual bool IsActive() override;
+    };
 }

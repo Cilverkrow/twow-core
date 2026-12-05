@@ -25,6 +25,15 @@ void AfflictionWarlockStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
     triggers.push_back(new TriggerNode(
         "siphon life",
         NextAction::array(0, new NextAction("siphon life", ACTION_NORMAL), NULL)));
+
+    // twow-repo#602 ROT-01 W3 (AiPlayerbot.Rotation.SpecWarlock): affliction drains life below medium health while its own
+    // Corruption and Curse of Agony are on the target (OB-10 Q2 (a); SpecRotationPolicy.h DrainLifeWanted).
+    if (sPlayerbotAIConfig.rotationSpecWarlock)
+    {
+        triggers.push_back(new TriggerNode(
+            "affliction drain life",
+            NextAction::array(0, new NextAction("drain life", ACTION_HIGH + 1), NULL)));
+    }
 }
 
 void AfflictionWarlockStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

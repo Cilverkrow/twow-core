@@ -826,4 +826,12 @@ namespace ai
             strategiesToUpdate.emplace_back(BotState::BOT_STATE_NON_COMBAT, "curse affliction raid", strategiesRequired);
         }
     };
+
+    // twow-repo#602 ROT-01 W2 (AiPlayerbot.Rotation.SpecWarlock): Health Funnel on the bot's own pet (a channel).
+    class CastHealthFunnelAction : public CastSpellAction
+    {
+    public:
+        CastHealthFunnelAction(PlayerbotAI* ai) : CastSpellAction(ai, "health funnel") {}
+        virtual std::string GetTargetName() override { return "pet target"; }
+    };
 }
