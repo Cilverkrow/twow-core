@@ -4254,6 +4254,28 @@ AiPlayerbot.BotUpdateTraceTick = 0
 # (even low guid) and B (odd), as increments of that minute. over10ms / over20ms are exact (>= 10 / >= 20 ms), p99_us is a
 # bucket upper edge. Needs BotUpdateTrace = 1 (no clock, no line otherwise). Log only. 0 = off (default).
 AiPlayerbot.BotUpdateTraceCohort = 0
+# BOT-COST-01 (twow-repo#808): 1 (with AiPlayerbot.BotUpdateTrace = 1) = who and what costs bot-AI time, once per minute after
+# [BotUpdate]. It reuses the BotUpdateTrace times (no clock read of its own); without BotUpdateTrace = 1 it is inert (logged at
+# load, echoed 0). Per bot it sums the UpdateAI wall time and splits it into exclusive buckets: values / triggers (the engine
+# phases), combat (every action of the combat engine), move / travel / other_action (the other engines, by a name table set
+# once per action) and rest (UpdateAI outside the timed phases), so the buckets add up to the total (an action that logs
+# PREREQ and then its outcome is counted once). planner_of is an "of which" value
+# (the planner's plan time, inside the total, not a bucket). Lines:
+# "[BotCostTop] rank= bot= name= sum_us= calls= avg_us= max_us= map= region=<map>.<inst> goal=<supervisor mode|-> values_us=
+# triggers_us= combat_us= move_us= travel_us= other_action_us= rest_us= planner_of_us= sampled= top_action= top_action_us=" for
+# the 15 most expensive bots, "[BotCostTop] rest_bots= rest_sum_us= bots= total_us= calls=" (total_us compares with [BotUpdate]
+# calls * avg_us over whole hours - the two minute windows start at their own switch-on; missing here: bots that logged out during
+# the minute and bots held by a player's bot manager, which only the random-bot roster walk would show), "[BotCostSplit] bots= total_us= values= triggers=
+# combat= move= travel= other_action= rest= planner_of= sampled_bots=" (realm sums), and for sampled bots whose one action ran
+# LoopPerMinute times or more "[BotCostLoop] bot= name= action= n_min= n_max= k=" (at most 20 a minute, n_min a lower bound)
+# plus "[BotCostLoop] summary flagged= logged= k= sampled_bots=". Log only, no behaviour change. 0 = off (default); any value
+# other than 0 and 1 is off and logged at load.
+AiPlayerbot.BotCostTrace = 0
+# BOT-COST-01: the per-action name work (top_action, the loop counter) for 1 in N bots per minute, rotating over odd and even
+# guids alike, so every bot is sampled once in N minutes. 0 or 1 = every bot. The buckets cover every bot. Default 8.
+AiPlayerbot.BotCostTrace.SampleMod = 8
+# BOT-COST-01: K of the [BotCostLoop] flag - one action executed K times or more in a minute by a sampled bot. Default 30.
+AiPlayerbot.BotCostTrace.LoopPerMinute = 30
 # twow-repo#597 (TICK-01): 1 = the [WorldBots] minute line ends with " hook_ms=<x> remote_ms=<x>
 # ahbot_ms=<x> dungeonclear_ms=<x>": the whole bot WorldScript update hook per minute and its parts
 # (remote admin commands, AhBot update, dungeon-clear reaper hook) in ms. Only with
