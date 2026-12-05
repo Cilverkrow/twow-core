@@ -36,6 +36,8 @@
 #include "playerbot/GroupManagerPolicy.h"   // A3-GERUEST-L60 7.2.11: the manager's cohort rule for the status post
 #include "playerbot/ManagerInbox.h"         // A3-GERUEST-L60 7.2.11: the manager inbox (Status post)
 #include "playerbot/ManagerFacts.h"         // A3 step 6 T30-0: the bot's own facts for the status, edge and wish posts
+#include "playerbot/DungeonRunBridge.h"     // twow-repo#751 v1.1 A3: member reports for the dungeon run driver
+#include "playerbot/LockoutGuard.h"         // twow-repo#751: SplitToward in the member report (own binds)
 #include "playerbot/GroupManagerView.h"     // A3 step 6 T30-1: IsManaged (status gate), QuestRoleOf (PosStuck mark)
 #include "Maps/PathFinder.h"
 #include <stdarg.h>
@@ -481,6 +483,35 @@ void PlayerbotAI::BackoffOutOfMana(bool yieldSetDelay, bool minimal)
     aiInternalUpdateDelay = sPlayerbotAIConfig.rotationOomBackoffDelayMs;
     oomBackoffPending = true;
     ai::oom_backoff::backoffs.fetch_add(1, std::memory_order_relaxed);
+}
+
+// twow-repo#751 v1.1 A3 (AiPlayerbot.DungeonRun.Enable): the bot's own map thread writes its report for the run driver, only
+// while the driver tracks the bot's group (own group header only) and at most every ReportEverySeconds.
+static void PostDungeonRunReport(Player* bot)
+{
+    if (!bot || !bot->IsInWorld())
+        return;
+    Group* const group = bot->GetGroup();
+    uint32 const groupId = group ? group->GetId() : 0;
+    ai::dungeon_run::ReportStore& store = ai::dungeon_run::Reports();
+    uint32 const dungeonMap = store.Tracked(groupId);
+    if (!dungeonMap)
+        return;
+    uint32 const now = uint32(time(nullptr));
+    if (!store.Due(bot->GetGUIDLow(), now))
+        return;
+    ai::dungeon_run::MemberReport report;
+    report.reportedAt = now;
+    report.groupId = groupId;
+    report.mapId = bot->GetMapId();
+    report.instanceId = bot->GetInstanceId();
+    report.level = bot->GetLevel();
+    report.alive = bot->IsAlive();
+    report.teleporting = bot->IsBeingTeleported();
+    report.inBattleground = bot->InBattleGround();
+    report.lockoutSplit = report.mapId == dungeonMap &&
+        ai::lockout_guard::SplitToward(bot, dungeonMap, report.instanceId);   // own binds, own thread
+    store.Write(bot->GetGUIDLow(), report);
 }
 
 // A3-GERUEST-L60 7.2.11 (AiPlayerbot.BotGroups.Manager.StatusSeconds, default 0; measurement only): the bot reads its own
@@ -3755,6 +3786,11 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
                     return;
             }
         }
+
+        // twow-repo#751 (AiPlayerbot.DungeonRun.Enable, default 0): a member of a DUNGEON group the run driver tracks writes its
+        // own report (alive, map, instance, teleport, level, BG) on its own map thread; the driver never reads the Player.
+        if (sPlayerbotAIConfig.dungeonRunEnable)
+            PostDungeonRunReport(bot);
 
         // A3-GERUEST-L60 7.2.11 (AiPlayerbot.BotGroups.Manager.StatusSeconds, default 0; measurement only): once per engine pass
         // the bot checks whether its status snapshot for the group manager's inbox is due; only while the manager applies to
