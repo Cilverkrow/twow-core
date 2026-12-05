@@ -215,8 +215,9 @@ void EmitMinute(MinuteOut const& out)
             continue;
         // P-3a: the P-3a fields only at Planner = 2 (section 7.5: the key value, never the cohort); Planner 0 / 1 byte-identical.
         char buf[kPlanMinBuf];
-        FormatPlanMin(buf, sizeof(buf), i ? 'B' : 'A', out.minute, out.sums[i], sPlayerbotAIConfig.planner == 2,
+        std::size_t const len = FormatPlanMin(buf, sizeof(buf), i ? 'B' : 'A', out.minute, out.sums[i], sPlayerbotAIConfig.planner == 2,
             sPlayerbotAIConfig.plannerNoGrindTripDeny != 0);   // BH-1 #1(a): expire_denied_no_grind only with the key on
+        AppendFixCohort(buf, sizeof(buf), len, sPlayerbotAIConfig.plannerFixCohort);   // twow-repo#776: only when FixCohort != 1
         sLog.outBasic("%s", buf);
     }
 }
@@ -579,7 +580,8 @@ void NoteChoiceImpl(PlayerbotAI* ai, char const* purpose, ai::TravelDestination 
                 p.y = band->hubY;
                 p.forced = true;
                 st.pick = p;
-                ClearDeadWait(sPlayerbotAIConfig.plannerDeadWaitReset != 0, st.deadWaitSinceMs, st.deadKey);
+                ClearDeadWait(FixValue(sPlayerbotAIConfig.plannerFixCohort, sPlayerbotAIConfig.plannerDeadWaitReset,
+                    bot->GetGUIDLow()) != 0, st.deadWaitSinceMs, st.deadKey);
                 st.expirePending = 0;
                 st.evNext |= EvMode;
             }
@@ -1553,7 +1555,8 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
             {
                 s.c.blockedReason = std::uint8_t(a.reason);
                 // held back by a close with an end: tier B grinds while it runs (Planner.DeadWaitReset: only in the plan zone)
-                if (ClosedHoldsTierA(sPlayerbotAIConfig.plannerDeadWaitReset != 0, f.closed, s.tierA))
+                if (ClosedHoldsTierA(FixValue(sPlayerbotAIConfig.plannerFixCohort, sPlayerbotAIConfig.plannerDeadWaitReset, guid) != 0,
+                        f.closed, s.tierA))
                     ++waitingA;
             }
             if (!addSlot(std::move(s)))
@@ -1708,8 +1711,8 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
     TierInput tin;
     tin.eligibleA = eligibleA;
     // Planner.DeadWaitReset: the W8 wait counts only for the objective pick it was started at.
-    tin.waitingA = waitingA + DeadWaitCounts(sPlayerbotAIConfig.plannerDeadWaitReset != 0, st.deadWaitSinceMs, st.deadKey,
-        st.pick.key, st.pick.has && st.pick.kind == Kind::QuestObjective);
+    tin.waitingA = waitingA + DeadWaitCounts(FixValue(sPlayerbotAIConfig.plannerFixCohort, sPlayerbotAIConfig.plannerDeadWaitReset,
+        guid) != 0, st.deadWaitSinceMs, st.deadKey, st.pick.key, st.pick.has && st.pick.kind == Kind::QuestObjective);
     tin.bandTable = table != nullptr;
     tin.r1Allows = !ai::zone_keep::StartZoneGated(startZoneMin, cur.level);
     ai::band_table::Row const* const nextRow = NextRow(table, key, band, cur.level);
@@ -1804,7 +1807,7 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
     if (tier.tier == Tier::A)
     {
         // twow-repo#776 max-hold quality (Planner.MaxHoldQuality, default 0 = the first due turn-in, as before).
-        std::uint32_t const mhq = sPlayerbotAIConfig.plannerMaxHoldQuality;
+        std::uint32_t const mhq = FixValue(sPlayerbotAIConfig.plannerFixCohort, sPlayerbotAIConfig.plannerMaxHoldQuality, guid);
         if ((mhq & kMaxHoldNotParked) != 0
             && (!sPlayerbotAIConfig.questFirstProgressionEnabled || !sPlayerbotAIConfig.questFirstProgressionTurnInParkFailures))
         {
@@ -1973,7 +1976,8 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
                 p.x = cand->x;
                 p.y = cand->y;
                 p.forced = forced;
-                ClearDeadWait(sPlayerbotAIConfig.plannerDeadWaitReset != 0, st.deadWaitSinceMs, st.deadKey);
+                ClearDeadWait(FixValue(sPlayerbotAIConfig.plannerFixCohort, sPlayerbotAIConfig.plannerDeadWaitReset, guid) != 0,
+                    st.deadWaitSinceMs, st.deadKey);
                 st.pick = p;
                 // twow-repo#776: the M2 rate of every bot, writing or not (both arms): an over-budget plan's pick change onto a
                 // grind pick of tier C (the pick that asks for GRIND); it needs no mode and does not depend on ModeGuard.

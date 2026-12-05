@@ -1250,6 +1250,15 @@ bool PlayerbotAIConfig::Initialize()
         sLog.outError("[Planner] config key=Planner.DeadWaitReset value=%u result=0 (0 off, 1 on)", plannerDeadWaitReset);
         plannerDeadWaitReset = 0;
     }
+    // twow-repo#776 FixCohort (PlannerShadowPolicy.h FixValue): which bots DeadWaitReset, MaxHoldQuality and NoGrindTripDeny reach;
+    // 1 all (default), 2 cohort B, 3 cohort A, 0 none; any other value reaches no bot (0) with one error line.
+    plannerFixCohort = uint32(config.GetIntDefault("AiPlayerbot.Planner.FixCohort", 1));
+    if (!ai::planner::ValidFixCohort(plannerFixCohort))
+    {
+        sLog.outError("[Planner] config key=Planner.FixCohort value=%u result=0 (no bot; 0 none, 1 all, 2 cohort B, 3 cohort A)",
+            plannerFixCohort);
+        plannerFixCohort = 0;
+    }
     plannerDeadProbeYards = config.GetFloatDefault("AiPlayerbot.Planner.DeadProbeYards", 40.0f);
     plannerRouteFactor = config.GetFloatDefault("AiPlayerbot.Planner.RouteFactor", 1.3f);
     plannerDangerCells = uint32(config.GetIntDefault("AiPlayerbot.Planner.DangerCells", 8));
@@ -2779,6 +2788,7 @@ bool PlayerbotAIConfig::Initialize()
             {"Planner.DeadProbeYards", Value(plannerDeadProbeYards)},
             {"Planner.DeadWaitMaxSec", Value(plannerDeadWaitMaxSec)},
             {"Planner.DeadWaitReset", Value(plannerDeadWaitReset)},
+            {"Planner.FixCohort", Value(plannerFixCohort)},
             {"Planner.GiverIndex", Value(plannerGiverIndex)},
             {"Planner.GiverIndexVerify", Value(plannerGiverIndexVerify)},
             {"Planner.GiverPrefilter", Value(plannerGiverPrefilter)},

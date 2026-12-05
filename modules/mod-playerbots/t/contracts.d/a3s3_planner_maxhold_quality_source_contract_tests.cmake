@@ -121,7 +121,7 @@ endfunction()
 
 # ---- (c) the wiring in PlannerShadow.cpp -------------------------------------------------------------------------------------
 function(check_wiring shadow out)
-  set(w1 "        std::uint32_t const mhq = sPlayerbotAIConfig.plannerMaxHoldQuality;\n")
+  set(w1 "        std::uint32_t const mhq = FixValue(sPlayerbotAIConfig.plannerFixCohort, sPlayerbotAIConfig.plannerMaxHoldQuality, guid);\n")
   set(w2 "        if ((mhq & kMaxHoldNotParked) != 0\n            && (!sPlayerbotAIConfig.questFirstProgressionEnabled || !sPlayerbotAIConfig.questFirstProgressionTurnInParkFailures))\n")
   set(w3 "            if (mhq)\n            {\n                MaxHoldFacts mf;\n                mf.sameMap = cand->mapId == cur.map;\n")
   set(w4 "                mf.instanceMap = mapEntry && mapEntry->Instanceable();\n                mf.parked = (mhq & kMaxHoldNotParked) != 0 && target && target->IsTurnInParked(cand->questId);\n")

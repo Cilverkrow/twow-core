@@ -1048,6 +1048,9 @@ public:
     // twow-repo#776 (CLI-ROT review 282711fa #2; AiPlayerbot.Planner.DeadWaitReset, default 0): 1 = the W8 wait counts only for its
     // own objective pick, a pick switch / back_to_band clears it, a close outside the plan zone does not hold tier A back.
     uint32 plannerDeadWaitReset = 0;
+    // twow-repo#776 FixCohort (OB-10 04.12. (a); AiPlayerbot.Planner.FixCohort, default 1): the cohort the three planner fix keys reach
+    // (DeadWaitReset, MaxHoldQuality, NoGrindTripDeny; PlannerShadowPolicy.h FixValue). 1 all, 2 B, 3 A, 0 none.
+    uint32 plannerFixCohort = 1;
     float plannerDeadProbeYards = 40.0f;
     float plannerRouteFactor = 1.3f;
     uint32 plannerDangerCells = 8;
