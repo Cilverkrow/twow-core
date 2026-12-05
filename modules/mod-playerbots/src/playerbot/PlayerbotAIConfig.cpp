@@ -571,6 +571,7 @@ bool PlayerbotAIConfig::Initialize()
     parkQuietIdleEmoteSeconds = uint32(std::max<int32>(0, config.GetIntDefault("AiPlayerbot.Park.QuietIdleEmoteSeconds", 600)));
     parkPersist = config.GetBoolDefault("AiPlayerbot.Park.Persist", false);
     parkSeats = config.GetBoolDefault("AiPlayerbot.Park.Seats", true);
+    parkPlayerCommand = config.GetBoolDefault("AiPlayerbot.Park.PlayerCommand.Enable", false);
     worldBotsTrace = config.GetBoolDefault("AiPlayerbot.WorldBotsTrace", false);
     activityTrace = config.GetBoolDefault("AiPlayerbot.ActivityTrace", false);   // twow-repo#601 R01 L1
     // P2 review 282711fa section 3 (OB-10 e8ed76b9; log only, default 0): fail closed, 1 = on, every other value = off.

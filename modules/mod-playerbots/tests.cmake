@@ -478,6 +478,21 @@ add_test(NAME stranger_reply_policy
   COMMAND stranger_reply_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
+# twow-repo#561 OB15-PARK-MENU-01: player park commands, log names and reply texts (PlayerParkPolicy.h); the call sites
+# are pinned by t/contracts.d/player_park_source_contract_tests.cmake.
+add_executable(player_park_policy_tests
+  "${PB_MODULE_DIR}/t/player_park_policy_tests.cpp")
+
+target_include_directories(player_park_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(player_park_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME player_park_policy
+  COMMAND player_park_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
 add_test(NAME roster_list_source_contract
   COMMAND "${CMAKE_COMMAND}"
     "-DPB_SOURCE_DIR=${PB_MODULE_DIR}/src/playerbot"
