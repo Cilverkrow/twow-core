@@ -348,4 +348,21 @@ namespace ai
             return false;
         }
     };
+
+    // twow-repo#602 ROT-01 M4 (AiPlayerbot.Rotation.SpecMage): Turtle arcane rules; both are quiet with the key off (MageTriggers.cpp).
+    class ArcaneRuptureTrigger : public Trigger
+    {
+    public:
+        ArcaneRuptureTrigger(PlayerbotAI* ai) : Trigger(ai, "arcane rupture", 1) {}
+        virtual bool IsActive() override;
+    };
+
+    // Arcane Surge only when the cast check passes (it needs a state the bot cannot see in advance), so a failed check is not
+    // retried as a cast (OB-10: no retry spam).
+    class ArcaneSurgeTrigger : public Trigger
+    {
+    public:
+        ArcaneSurgeTrigger(PlayerbotAI* ai) : Trigger(ai, "arcane surge", 1) {}
+        virtual bool IsActive() override;
+    };
 }

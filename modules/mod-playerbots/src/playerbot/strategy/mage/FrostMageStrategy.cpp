@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/PlayerbotAIConfig.h"
 #include "MageMultipliers.h"
 #include "FrostMageStrategy.h"
 
@@ -112,9 +113,20 @@ void FrostMageAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         "ranged medium aoe",
         NextAction::array(0, new NextAction("blizzard", ACTION_HIGH + 1), NULL)));
 
-    triggers.push_back(new TriggerNode(
-        "ranged medium aoe",
-        NextAction::array(0, new NextAction("flamestrike", ACTION_HIGH), NULL)));
+    // twow-repo#602 ROT-01 M1 / G7 (AiPlayerbot.Rotation.SpecMage): with the key on frost does without Flamestrike and covers
+    // enemies too close for spells with Cone of Cold, then Arcane Explosion (frost AoE by level: Nova 10, AE 14, Blizzard 20, CoC 26).
+    if (!sPlayerbotAIConfig.rotationSpecMage)
+    {
+        triggers.push_back(new TriggerNode(
+            "ranged medium aoe",
+            NextAction::array(0, new NextAction("flamestrike", ACTION_HIGH), NULL)));
+    }
+    else
+    {
+        triggers.push_back(new TriggerNode(
+            "enemy too close for spell",
+            NextAction::array(0, new NextAction("cone of cold", ACTION_HIGH), new NextAction("arcane explosion", ACTION_HIGH - 1), NULL)));
+    }
 }
 
 void FrostMageAoeStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

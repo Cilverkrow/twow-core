@@ -252,6 +252,8 @@ namespace ai
                 creators["seed of corruption on attacker"] = [](PlayerbotAI* ai) { return new SeedOfCorruptionOnAttackerTrigger(ai); };
                 creators["soulstone"] = [](PlayerbotAI* ai) { return new SoulstoneTrigger(ai); };
                 creators["shadow ward"] = [](PlayerbotAI* ai) { return new ShadowWardTrigger(ai); };
+                creators["health funnel"] = [](PlayerbotAI* ai) { return new HealthFunnelTrigger(ai); };  // twow-repo#602 ROT-01 W2 (Rotation.SpecWarlock)
+                creators["affliction drain life"] = [](PlayerbotAI* ai) { return new AfflictionDrainLifeTrigger(ai); };  // twow-repo#602 ROT-01 W3
             }
         };
 
@@ -332,6 +334,7 @@ namespace ai
                 creators["update raid strats"] = [](PlayerbotAI* ai) { return new UpdateWarlockRaidStrategiesAction(ai); };
                 creators["soulstone"] = [](PlayerbotAI* ai) { return new CastSoulstoneAction(ai); };
                 creators["shadow ward"] = [](PlayerbotAI* ai) { return new CastShadowWardAction(ai); };
+                creators["health funnel"] = [](PlayerbotAI* ai) { return new CastHealthFunnelAction(ai); };  // twow-repo#602 ROT-01 W2
             }
         };
     };

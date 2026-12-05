@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/PlayerbotAIConfig.h"
 #include "MageMultipliers.h"
 #include "ArcaneMageStrategy.h"
 
@@ -38,6 +39,23 @@ NextAction** ArcaneMageStrategy::GetDefaultCombatActions()
 void ArcaneMageStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     MageStrategy::InitCombatTriggers(triggers);
+
+    // twow-repo#602 ROT-01 M2/M4 (AiPlayerbot.Rotation.SpecMage): the Fire Blast finisher the base strategy leaves out with the key
+    // on, Arcane Rupture when its buff is missing, Arcane Surge only when its cast check passes (Turtle, OB-50 v3).
+    if (sPlayerbotAIConfig.rotationSpecMage)
+    {
+        triggers.push_back(new TriggerNode(
+            "target critical health",
+            NextAction::array(0, new NextAction("fire blast", ACTION_HIGH + 2), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "arcane surge",
+            NextAction::array(0, new NextAction("arcane surge", ACTION_NORMAL + 3), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "arcane rupture",
+            NextAction::array(0, new NextAction("arcane rupture", ACTION_NORMAL + 2), NULL)));
+    }
 }
 
 void ArcaneMageStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
