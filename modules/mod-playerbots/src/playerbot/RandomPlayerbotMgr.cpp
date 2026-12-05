@@ -41,6 +41,9 @@
 #include "Objects/Player.h"
 #include "playerbot/AiFactory.h"
 #include "playerbot/StartZonePolicy.h"
+#include "playerbot/PlayerParkPolicy.h"      // twow-repo#561 Park.PlayerCommand.Enable
+#include "playerbot/StrangerReplyPolicy.h"   // twow-repo#561: RateGate for the player park cooldown
+#include "SocialMgr.h"                       // twow-repo#561: friend list = ownership (PlayerSocial::HasFriend)
 #include "playerbot/ZoneKeepPolicy.h"   // twow-repo#601 owner rule R1 (StartZoneMinLevel rescue gate)
 #include "playerbot/LevelGuardPolicy.h" // twow-repo#575 LevelGuard.SkipHarmless: RefreshActiveEvents
 #include "playerbot/RescueHubPolicy.h"   // twow-repo#575 RG-a (QuestRescue.HomeHubs): the anchor table
@@ -11495,6 +11498,80 @@ void RandomPlayerbotMgr::UnparkBot(Player* bot)
     sLog.outBasic("[Park] state=unparked bot=%u level=%u", bot->GetGUIDLow(), bot->GetLevel());
 }
 
+// twow-repo#561 (AiPlayerbot.Park.PlayerCommand.Enable): queued from PlayerbotMgr::HandleCommand (session thread).
+void RandomPlayerbotMgr::QueuePlayerPark(uint32 botGuid, uint32 playerGuid, uint8 command)
+{
+    std::lock_guard<std::mutex> lock(playerParkMutex);
+    if (playerParkRequests.size() < 1024)
+        playerParkRequests.push_back({ botGuid, playerGuid, command });
+}
+
+// twow-repo#561: world thread. Ownership = the bot is on the player's friend list (owner 08.10.2026); only persistent
+// roster bots; park needs the bot out of combat and out of any group, then ParkBot's own checks; the player text never
+// reaches ParkBot (inn or "here" only). Every request gets one [Park] state=player_cmd line and one whispered answer.
+void RandomPlayerbotMgr::ProcessPlayerParkRequests()
+{
+    std::vector<PlayerParkRequest> requests;
+    {
+        std::lock_guard<std::mutex> lock(playerParkMutex);
+        requests.swap(playerParkRequests);
+    }
+    if (requests.empty() || !sPlayerbotAIConfig.parkPlayerCommand)
+        return;
+
+    static ai::stranger_reply::RateGate gate;
+    uint64 const nowMs = uint64(std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count());
+
+    for (PlayerParkRequest const& request : requests)
+    {
+        ai::player_park::Command const command = ai::player_park::Command(request.command);
+        if (command == ai::player_park::Command::None)
+            continue;
+        Player* const player = sObjectMgr.GetPlayer(ObjectGuid(HIGHGUID_PLAYER, request.player));
+        Player* const bot = GetPlayerBot(request.bot);
+        if (!player || !player->GetSession() || !bot || !bot->IsInWorld() || player == bot)
+            continue;
+        if (!IsPersistentRosterMember(request.bot))
+            continue;
+        if (!gate.Allow(request.bot, request.player, nowMs, ai::player_park::CooldownMs))
+            continue;
+
+        std::string result;
+        bool ok = false;
+        if (!player->GetSocial() || !player->GetSocial()->HasFriend(bot->GetObjectGuid()))
+            result = "not_friend";
+        else if (command == ai::player_park::Command::Unpark)
+        {
+            if (!IsParkedBot(request.bot))
+                result = "not_parked";
+            else
+            {
+                UnparkBot(bot);
+                ok = true;
+                result = "unparked";
+            }
+        }
+        else if (bot->IsInCombat())
+            result = "combat";
+        else if (bot->GetGroup())
+            result = "group";
+        else if (ParkBot(bot, command == ai::player_park::Command::ParkHere ? "here" : "", result))
+        {
+            ok = true;
+            result = "parked";
+        }
+
+        sLog.outBasic("[Park] state=player_cmd cmd=%s bot=%u by=player:%u result=%s reason=%s",
+            ai::player_park::Name(command), request.bot, request.player, ok ? "ok" : "deny", result.c_str());
+
+        WorldPacket data;
+        ChatHandler::BuildChatPacket(data, CHAT_MSG_WHISPER, ai::player_park::ReplyText(result), LANG_UNIVERSAL,
+            CHAT_TAG_NONE, bot->GetObjectGuid(), bot->GetName());
+        player->GetSession()->SendPacket(&data);
+    }
+}
+
 // twow-repo#541 P2 D0/D5 (AiPlayerbot.Park.CellSourceStats / CellSourceKinds): hands the switches to the core every pass (cheap, follows a
 // config reload) and writes the [CellSource] / [CellSourceKinds] / [CellSourceTop] lines once a minute. (The name is from the removed
 // grid sleep switch, twow-repo#679.)
@@ -11591,6 +11668,8 @@ void RandomPlayerbotMgr::ReportParkSleep()
 
 void RandomPlayerbotMgr::ProcessParkedBots()
 {
+    ProcessPlayerParkRequests();   // twow-repo#561 (Park.PlayerCommand.Enable), no-op without requests
+
     uint32 const now = uint32(time(nullptr));
 
     // twow-repo#551: once a minute while bots were parked - how many went to an inn, a capital spot or
