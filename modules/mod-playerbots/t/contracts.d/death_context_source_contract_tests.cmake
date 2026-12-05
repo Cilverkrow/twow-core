@@ -225,7 +225,7 @@ function(run_checks config_h config_cpp conf_dist policy ai_cpp ai_h shadow_cpp 
   add_fail("${r}")
   check_count("${shadow_h}" "    std::uint8_t lastTier = 0;" 1 "PlanState member" r)
   add_fail("${r}")
-  check_count("${ai_cpp}" "lastTier" 1 "one tier read in PlayerbotAI.cpp" r)
+  check_count("${ai_cpp}" "lastTier" 2 "two tier reads in PlayerbotAI.cpp ([DeathContext] and [QuestTurnIn], log only)" r)
   add_fail("${r}")
 
   # 7. The unit test is registered.

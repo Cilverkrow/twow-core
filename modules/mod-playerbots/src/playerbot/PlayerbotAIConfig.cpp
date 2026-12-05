@@ -579,6 +579,7 @@ bool PlayerbotAIConfig::Initialize()
     activityTraceStuckReason = config.GetBoolDefault("AiPlayerbot.ActivityTrace.StuckReason", false);   // A3-HARM-UPSTREAM T40 follow-up (OB-00 (a) 16.11.; log only, default 0)
     activityTraceIdleDetail = config.GetBoolDefault("AiPlayerbot.ActivityTrace.IdleDetail", false);   // twow-repo#601 (OB-00 28.10.2026)
     activityTraceGrindIdleDetail = config.GetBoolDefault("AiPlayerbot.ActivityTrace.GrindIdleDetail", false);   // twow-repo#601 (OB-00 20.11.2026)
+    activityTraceTurnIn = config.GetBoolDefault("AiPlayerbot.ActivityTrace.TurnIn", false);   // twow-repo#601 (OB-00 04.12.2026; log only)
     // twow-repo#640 TELE-01 Stage B (OB-00 28.11.2026): 1 = on; 0 and every other value = off (TeleHourPolicy.h Enabled)
     telemetryEnable = ai::tele_hour::Enabled(config.GetIntDefault("AiPlayerbot.Telemetry.Enable", 0));
     botUpdateTrace = config.GetBoolDefault("AiPlayerbot.BotUpdateTrace", false);
@@ -2694,6 +2695,7 @@ bool PlayerbotAIConfig::Initialize()
             {"ActivityTrace.IdleDetail", Value(activityTraceIdleDetail)},
             {"ActivityTrace.StuckDetail", Value(activityTraceStuckDetail)},
             {"ActivityTrace.StuckReason", Value(activityTraceStuckReason)},
+            {"ActivityTrace.TurnIn", Value(activityTraceTurnIn)},
             {"BotCheats", Value(botCheatMask)},
             {"BotCostTrace", Value(botCostTrace)},
             {"BotCostTrace.LoopPerMinute", Value(botCostTraceLoopPerMinute)},
