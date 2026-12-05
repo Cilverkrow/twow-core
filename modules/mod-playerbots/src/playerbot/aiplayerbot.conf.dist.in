@@ -1293,6 +1293,11 @@ AiPlayerbot.DeathLoop.FarEscape = 0
 # hostile-area death (Wailing Caverns lies in Horde territory: every Alliance death there was a loop and the bot
 # was evacuated out of the instance). The window and short-life rules still apply. 0 = off (A39 as before).
 AiPlayerbot.DeathLoop.HostileAreaOutsideDungeons = 0
+# U1 "deaths / revive" (upstream idea a2ae599e, BUG FIX, A/B first): a resurrection offered to a dead bot has the same
+# priority as its auto release and a lower one than repop, self resurrect and spirit healer, so the offer runs out. On, the
+# bot accepts it first. [ResOffer] state=offered / accepted (applied=0|1, waited_ms) lines in every mode but 0.
+# 0 = off (default), 1 = all bots, 2 = cohort B (odd guids), 3 = cohort A. Needs a restart.
+AiPlayerbot.Death.AcceptResurrectFirst = 0
 # Owner order 27.10.2026 (via OB-00, BEHAVIOUR CHANGE, ON by default, 0 = rollback): a bot revived by a spirit healer
 # gets no Resurrection Sickness and comes back at full health and mana (rage 0, energy full). Before: half health and
 # mana and the sickness (none with the repair cheat). Bots only - a real player's spirit healer is the core's and
