@@ -1225,7 +1225,7 @@ public:
     // master (0 = no limit); beyond it the bot waits and asks to be summoned.
     float farFollowMaxWalkDistance = 400.0f;
     // twow-repo#779: a following bot within TaxiStartReach of its real master's start node takes the master's flight.
-    bool followTaxiEnable = false;
+    bool followTaxiEnable = true;
     // #389 formations v2: slot spacing and caps (owner 2026-09-27).
     float formationSpacing = 2.0f;
     float formationCircleMaxRadius = 15.0f;
