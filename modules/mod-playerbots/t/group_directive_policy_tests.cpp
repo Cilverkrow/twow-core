@@ -1938,6 +1938,42 @@ void TestLeadCheckMinute2()
         " probe_rej_mob=0 probe_rej_quest_type=0 probe_rej_no_dest=1", "the H-NP0 tail");
 }
 
+// twow-repo#627 H-NP1 (QuestGroups.Manager.LeadReach, OB-10 a4981514): the H-NP0 tail keeps its end (no H-NP1 stage in it), the
+// H-NP1 stages follow only through AppendLeadReach; the rule and the range at their edges.
+void TestLeadReach()
+{
+    namespace lp = ai::lead_probe;
+    MinuteCounts m;
+    m.probeRej[std::size_t(lp::Reject::NoDest)] = 1;
+    m.probeRej[std::size_t(lp::Reject::NoEnemy)] = 2;
+    m.probeRej[std::size_t(lp::Reject::NoEnemyGo)] = 3;
+    m.probeRej[std::size_t(lp::Reject::Far)] = 4;
+    m.probeRej[std::size_t(lp::Reject::Color)] = 5;
+    char buf[4096];
+    int const n = FormatMinute2(buf, sizeof(buf), m);
+    int const n2 = AppendLeadCheck(buf, sizeof(buf), n, m);
+    std::string const lead(buf);
+    Require(EndsWith(buf, " probe_rej_quest_type=0 probe_rej_no_dest=1"), "LeadCheck alone: the H-NP0 tail ends at no_dest");
+    int const n3 = AppendLeadReach(buf, sizeof(buf), n2, m);
+    std::string const all(buf);
+    Require(n3 > n2 && all.compare(0, lead.size(), lead) == 0, "the H-NP1 stages only appended");
+    Require(all.substr(lead.size()) == " probe_rej_no_enemy=2 probe_rej_no_enemy_go=3 probe_rej_far=4 probe_rej_color=5",
+        "the H-NP1 tail: gameobject targets and color each on their own");
+
+    Require(lp::kRejectsLeadCheck == std::size_t(lp::Reject::NoDest) + 1 && lp::kRejects == lp::kRejectsLeadCheck + 4,
+        "four stages after no_dest");
+    Require(lp::ReachRule(-5, 10.0f, 1000, 20, 25) == lp::Reject::NoEnemyGo, "a gameobject target (kill credit or loot)");
+    Require(lp::ReachRule(0, 10.0f, 1000, 20, 25) == lp::Reject::NoEnemy, "no target entry");
+    Require(lp::ReachRule(42, 1000.0f, 1000, 20, 25) == lp::Reject::None, "at the radius: counts");
+    Require(lp::ReachRule(42, 1000.5f, 1000, 20, 25) == lp::Reject::Far, "just beyond the radius: far");
+    Require(lp::ReachRule(42, 3.4e38f, 5000, 20, 25) == lp::Reject::Far, "no point on the bot's map (FLT_MAX): far");
+    Require(lp::ReachRule(42, 10.0f, 1000, 27, 25) == lp::Reject::None, "level + 2 (yellow): counts");
+    Require(lp::ReachRule(42, 10.0f, 1000, 28, 25) == lp::Reject::Color, "level + 3 (orange): color");
+    Require(lp::ReachRule(42, 2000.0f, 1000, 40, 25) == lp::Reject::Far, "far is judged before color");
+    Require(lp::ReachValid(0) && lp::ReachValid(100) && lp::ReachValid(1000) && lp::ReachValid(5000), "0 and 100-5000 valid");
+    Require(!lp::ReachValid(99) && !lp::ReachValid(5001) && !lp::ReachValid(-1) && !lp::ReachValid(1), "outside: invalid (0 + error)");
+}
+
 // The state word: b0-7 the state, b16-31 the serial; an old-style ack (state 2, upper bits 0) reads and matches as before.
 void TestAckWord()
 {
@@ -3005,6 +3041,7 @@ int main()
     TestLeftReasons();
     TestLeadCheckForm();
     TestLeadCheckMinute2();
+    TestLeadReach();
     TestAckWord();
     TestSelfLeft();
     TestEliteFormFloor();
