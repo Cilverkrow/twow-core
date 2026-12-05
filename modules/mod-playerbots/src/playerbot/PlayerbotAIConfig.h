@@ -1232,6 +1232,8 @@ public:
     // out of line in PlayerbotAIConfig.cpp: the cohort headers stay out of the botpch chain (rot_cast_trace contract)
     bool S1For(uint32 guidLow) const;
     bool S3For(uint32 guidLow) const;
+    // QFEAS-C (OB-10 05.12.2026): QuestFeasibility.Cohort, for which bots the feasibility rule acts, on top of S3For
+    bool FeasibilityFor(uint32 guidLow) const;
     // twow-repo#601 S5a (OB-00 D9 19.10.2026, restart-only for the ladder): band step to the next quest hub of
     // hub-ladder.tsv. 0 = off (default), 1 = all bots, 2 = only odd low guids (cohort B), 3 = only even low guids
     // (cohort A); any other value acts like 0. QuestBandPolicy.h.
@@ -1307,6 +1309,10 @@ public:
     // twow-repo#601 S3a (feasibility at accept time, OB-10 / OB-00 18.10.2026; QuestFeasibilityPolicy.h), all off = today's
     // behaviour, restart-only: master switch, the two quest id lists (parsed, max 512 ids each) and the solo group rule.
     bool questFeasibilityEnable = false;
+    // QFEAS-C (OB-10 Nachtrag 2, 05.12.2026): which bots the Enable group (the two lists and the solo rules) acts for, ANDed
+    // with S3Cohort, so a cohort unit leaves the other S3 levers on for every bot. r01 rule: 0 or 1 = all (default), 2 = only
+    // cohort B, 3 = only cohort A, other values = no bot (an error line). CraftOnlySkip is not gated. Restart-only.
+    uint32 questFeasibilityCohort = 0;
     // twow-repo#750 (QuestCraftOnlyPolicy.h; OB-10 840bcbdf / be58c794): its own key, outside Enable / S3Cohort. 0 off, 1 all,
     // 2 cohort B, 3 cohort A; > 3 = 0 with an error line. Restart-only (the craft-only data is built at start only with it on).
     uint32 questFeasibilityCraftOnlySkip = 1;
