@@ -16,6 +16,8 @@ Stamina is included only where it matters for that spec. It is not weighted high
 |---|---|---|---|---|---|
 | Weight per unit | 100 | 80 | 60 | 40 | 20 |
 
+A slot may name two stats joined by `+` (both score with the slot's weight); `-` is an empty slot.
+
 **Units** (so that one "unit" is comparable across stats):
 
 | Stat | 1 unit = |
@@ -32,6 +34,8 @@ Stamina is included only where it matters for that spec. It is not weighted high
 - Protection (sta rank 4, str rank 5): 10×20 + 3×40 = 320 vs 3×20 + 15×40 = **660** → takes **stamina**.
 
 **Weapons** (`weapon_dps` = melee/ranged): for this slot, weapon DPS comes first, and the stat score only decides between weapons of similar DPS (threshold is set during implementation). Casters (`none`) and feral forms ignore weapon DPS.
+
+**Survival hunter** is melee (owner 2026-12-05): its old weight scale only has a ranged DPS weight, which `LootRoleV2Weights.h` applies as melee DPS.
 
 ## Consequences of the bear/cat split (owner decision 2026-09-26)
 1. **Talent path:** the new premade path `11.3 = bear` must be created in `tools/build_premade_specs.py`:

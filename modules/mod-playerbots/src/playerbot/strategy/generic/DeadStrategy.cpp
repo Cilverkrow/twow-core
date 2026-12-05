@@ -3,6 +3,8 @@
 #include "playerbot/strategy/Strategy.h"
 #include "playerbot/strategy/values/DeadValues.h"
 #include "DeadStrategy.h"
+#include "playerbot/CohortPolicy.h"
+#include "playerbot/PlayerbotAIConfig.h"
 
 using namespace ai;
 
@@ -39,9 +41,12 @@ void DeadStrategy::InitDeadTriggers(std::list<TriggerNode*>& triggers)
         "corpse near",
         NextAction::array(0, new NextAction("revive from corpse", relevance-1.0f), NULL)));
 
+    // U1 (AiPlayerbot.Death.AcceptResurrectFirst, default 0): at plain relevance the offer loses the tick to repop (+4 / +5),
+    // self resurrect (+3) and spirit healer (+2) and runs out. On, it ranks above all of them. Read when the strategy is built.
+    bool const acceptFirst = ai::cohort::Applies(sPlayerbotAIConfig.deathAcceptResurrectFirst, ai->GetBot()->GetGUIDLow());
     triggers.push_back(new TriggerNode(
         "resurrect request",
-        NextAction::array(0, new NextAction("accept resurrect", relevance), NULL)));
+        NextAction::array(0, new NextAction("accept resurrect", acceptFirst ? relevance + 10.0f : relevance), NULL)));
 
     triggers.push_back(new TriggerNode(
         "falling far",

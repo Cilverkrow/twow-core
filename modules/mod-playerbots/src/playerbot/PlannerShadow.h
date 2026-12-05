@@ -17,11 +17,17 @@
 // the planner state (PlanState::replan), made only while the meter applies to the bot. The relocation source is
 // ai::replan::RelocSource (ReplanPolicy.h); the latch rules are in ReplanWirePolicy.h.
 class PlayerbotAI;
+class Player;
 
 namespace ai
 {
 class TravelDestination;
 class WorldPosition;
+}
+
+namespace ai::band_table
+{
+struct Row;
 }
 
 namespace ai::planner
@@ -187,7 +193,6 @@ struct PlanState
 {
     Snapshot prev;
     std::uint32_t lastPlanMs = 0;
-    std::uint8_t lastTier = 0xFF;      // twow-repo#601 (ActivityTrace.TurnIn): the tier of the last plan (Tier; 0xFF = none yet)
     CompleteMark complete[kQuestSlots];
     RepeatEntry repeat[kRepeatSlots];
     MemorySlot memory[kMemorySlots];
@@ -197,6 +202,8 @@ struct PlanState
     std::uint32_t deadWaitSinceMs = 0; // W8: the wait at the pick began (0 = no wait)
     std::uint32_t deadKey = 0;         // W8: the pick the wait belongs to
     std::uint32_t lastProbeMs = 0;     // W8: the last probe at the pick (at most one per kProbeEveryMs)
+    MaxHoldMark maxHoldMarks[kMaxHoldMarks];   // Planner.MaxHoldQuality: the last logged bits per quest ([PlanMaxHold] per change)
+    std::uint32_t maxHoldMarkNext = 0;         // the next mark slot to reuse
     std::uint32_t passiveTicks = 0;    // ticks in PASSIVE since the last flush (PlanMin passive_ticks)
     std::uint32_t passiveMinute = 0;   // the minute of passiveTicks
     // ---- P-3a (P3-ENTWURF-v0.2; AiPlayerbot.Planner = 2 with Planner.WriteCohort, default 0): the write path ----------------
@@ -240,6 +247,7 @@ struct PlanState
     std::uint32_t fbCohortTicks = 0;
     std::uint32_t fbMinute = 0;
     std::uint32_t evNext = 0;          // events for the next tick (back_to_band: EvMode, section 2.5)
+    std::uint8_t lastTier = 0;         // the last plan's tier + 1 (0 = no plan yet); read only by [DeathContext] and [QuestTurnIn] (log only)
     std::unique_ptr<ReplanState> replan;   // R9-2: nullptr while AiPlayerbot.Replan and AiPlayerbot.Replan.Shadow are 0
 };
 }
@@ -261,4 +269,8 @@ std::uint32_t ZoneOf(ai::WorldPosition const* point);
 
 // P-3a: adds counts of the write path (PlannerWrite.cpp: the feed and its outcome) to the bot's cohort minute of [PlanMin].
 void Count(std::uint32_t guidLow, ai::planner::PlanMinCounts const& c);
+
+// P2 review 282711fa section 3 ([DeathContext], ActivityTrace.DeathContext): the bot's band row by the planner's key and level
+// rule, read for the log line only; nullptr without a table or a row. The planner stays the one band table reader (band_table contract (d)).
+ai::band_table::Row const* BandRowOf(Player const* bot);
 }

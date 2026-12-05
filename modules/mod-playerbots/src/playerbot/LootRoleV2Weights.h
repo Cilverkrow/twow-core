@@ -7,6 +7,7 @@
 // weapon DPS weight of the old scale is kept (README: weapon DPS first). The contract checks every row against the TSV.
 
 #include <cstdint>
+#include <algorithm>
 #include <string>
 #include <utility>
 #include <vector>
@@ -20,25 +21,29 @@ namespace ai::loot_v2
         char const* prio[5];
         char const* school;        // spell school for spell power, "-" = none
         char const* scale;         // ai_playerbot_weightscales name it replaces
+        // Melee spec on an old ranged scale (survival hunter, owner 05.12.2026): the old ranged DPS weight counts as
+        // melee DPS (TSV weapon_dps = melee).
+        bool rangedDpsIsMelee = false;
     };
 
     // stat-priorities-v2.tsv, 28 specs (shaman tank 7.3 / rogue tank 4.3 stay out: "weight 0 until owner sign-off").
+    // A slot "a+b" scores both stats with the slot's weight, "-" is an empty slot.
     inline constexpr Row Rows[] = {
         { 1, "fury", { "str", "crit_pct", "hit_pct", "agi", "sta" }, "-", "fury" },
-        { 1, "protection", { "defense", "block_pct", "dodge_pct", "sta", "str" }, "-", "prot" },
+        { 1, "protection", { "defense", "block_pct", "dodge_pct+parry_pct", "sta", "str" }, "-", "prot" },
         { 1, "arms", { "str", "crit_pct", "agi", "hit_pct", "sta" }, "-", "arms" },
         { 2, "holy", { "int", "healing", "spell_crit_pct", "mp5", "spi" }, "holy", "holy" },
-        { 2, "protection", { "defense", "block_pct", "dodge_pct", "sta", "str" }, "holy", "prot" },
+        { 2, "protection", { "defense", "block_pct", "dodge_pct+parry_pct", "sta", "str" }, "holy", "prot" },
         { 2, "retribution", { "str", "crit_pct", "agi", "sta", "hit_pct" }, "-", "retrib" },
         { 3, "beastmastery", { "agi", "rap", "crit_pct", "hit_pct", "int" }, "-", "beast" },
         { 3, "marksmanship", { "agi", "crit_pct", "rap", "hit_pct", "int" }, "-", "marks" },
-        { 3, "survival", { "agi", "crit_pct", "rap", "hit_pct", "sta" }, "-", "surv" },
+        { 3, "survival", { "agi", "crit_pct", "ap", "hit_pct", "sta" }, "-", "surv", true },
         { 4, "combat", { "agi", "hit_pct", "crit_pct", "str", "ap" }, "-", "combat" },
         { 4, "assassination", { "agi", "crit_pct", "hit_pct", "ap", "str" }, "-", "assas" },
         { 4, "subtlety", { "agi", "crit_pct", "ap", "hit_pct", "str" }, "-", "subtle" },
         { 5, "holy", { "int", "spi", "healing", "mp5", "spell_crit_pct" }, "holy", "holy" },
         { 5, "shadow", { "spell_power", "int", "spi", "spell_hit_pct", "sta" }, "shadow", "shadow" },
-        { 5, "discipline", { "int", "spi", "healing", "mp5", "spell_power" }, "holy", "disc" },
+        { 5, "discipline", { "int", "spi", "healing+spell_power", "mp5", "spell_hit_pct+spell_crit_pct" }, "holy", "disc" },
         { 7, "restoration", { "int", "healing", "mp5", "spell_crit_pct", "spi" }, "nature", "resto" },
         { 7, "enhancement", { "str", "agi", "crit_pct", "hit_pct", "int" }, "-", "enhance" },
         { 7, "elemental", { "spell_power", "int", "spell_crit_pct", "spell_hit_pct", "mp5" }, "nature", "elem" },
@@ -109,7 +114,16 @@ namespace ai::loot_v2
         std::vector<std::pair<std::string, std::uint32_t>> out;
         for (std::size_t i = 0; i < 5; ++i)
         {
-            for (auto const& [field, weight] : Fields(row.prio[i], PrioWeight[i], row.school))
+            std::string const slot = row.prio[i];
+            std::vector<std::pair<std::string, std::uint32_t>> fields;
+            for (std::size_t from = 0; from <= slot.size();)
+            {
+                std::size_t const plus = std::min(slot.find('+', from), slot.size());
+                for (auto const& entry : Fields(slot.substr(from, plus - from), PrioWeight[i], row.school))
+                    fields.push_back(entry);
+                from = plus + 1;
+            }
+            for (auto const& [field, weight] : fields)
             {
                 bool merged = false;
                 for (auto& entry : out)
@@ -132,5 +146,16 @@ namespace ai::loot_v2
     inline bool KeepFromOldScale(std::string const& field)
     {
         return field == "mledps" || field == "rgddps";
+    }
+
+    // The field a kept old-scale weapon DPS entry scores through for this row, "" = dropped. A melee spec on an old
+    // ranged scale takes its ranged DPS weight as melee DPS and drops an old melee entry, so it is not counted twice.
+    inline std::string KeptDpsField(Row const& row, std::string const& field)
+    {
+        if (!KeepFromOldScale(field))
+            return "";
+        if (!row.rangedDpsIsMelee)
+            return field;
+        return field == "rgddps" ? "mledps" : "";
     }
 }

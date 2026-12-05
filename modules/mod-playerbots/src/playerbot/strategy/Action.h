@@ -109,6 +109,12 @@ namespace ai
 
         uint32 GetDuration() const { return duration; }
 
+        // BOT-COST-01 (twow-repo#808, AiPlayerbot.BotCostTrace): this action's cost bucket, name key and cut name, set once at
+        // its first timed evaluation with the trace on (Engine.cpp NoteActionCost), so the hot path compares no strings.
+        uint8 costBucket = 0xFF;   // ai::bot_cost::Unset until set
+        uint32 costKey = 0;
+        char costName[32] = {};
+
     protected:
         void SetDuration(uint32 inDuration) { duration = inDuration; }
 

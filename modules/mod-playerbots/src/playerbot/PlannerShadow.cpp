@@ -215,7 +215,9 @@ void EmitMinute(MinuteOut const& out)
             continue;
         // P-3a: the P-3a fields only at Planner = 2 (section 7.5: the key value, never the cohort); Planner 0 / 1 byte-identical.
         char buf[kPlanMinBuf];
-        FormatPlanMin(buf, sizeof(buf), i ? 'B' : 'A', out.minute, out.sums[i], sPlayerbotAIConfig.planner == 2);
+        std::size_t const len = FormatPlanMin(buf, sizeof(buf), i ? 'B' : 'A', out.minute, out.sums[i], sPlayerbotAIConfig.planner == 2,
+            sPlayerbotAIConfig.plannerNoGrindTripDeny != 0);   // BH-1 #1(a): expire_denied_no_grind only with the key on
+        AppendFixCohort(buf, sizeof(buf), len, sPlayerbotAIConfig.plannerFixCohort);   // twow-repo#776: only when FixCohort != 1
         sLog.outBasic("%s", buf);
     }
 }
@@ -578,6 +580,8 @@ void NoteChoiceImpl(PlayerbotAI* ai, char const* purpose, ai::TravelDestination 
                 p.y = band->hubY;
                 p.forced = true;
                 st.pick = p;
+                ClearDeadWait(FixValue(sPlayerbotAIConfig.plannerFixCohort, sPlayerbotAIConfig.plannerDeadWaitReset,
+                    bot->GetGUIDLow()) != 0, st.deadWaitSinceMs, st.deadKey);
                 st.expirePending = 0;
                 st.evNext |= EvMode;
             }
@@ -651,6 +655,7 @@ void CountExpireStep(PlanMinCounts& c, ExpireStep step, ExpireGate gate, bool gr
         case ExpireStep::DeniedThread: ++c.expireDenied; ++c.expireDeniedThread; break;
         case ExpireStep::Repeat: ++c.expireRepeat; break;
         case ExpireStep::BlockedFb: ++c.expireBlockedFb; break;
+        case ExpireStep::DeniedNoGrind: ++c.expireDeniedNoGrind; break;   // BH-1 #1(a): on its own, not in expire_denied
         case ExpireStep::Go:
         case ExpireStep::NotOpen:
             break;
@@ -1219,7 +1224,15 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
                 dirty = dirty || c.expirePending != before;
             }
             else
+            {
+                // BH-1 #1(a): a pending expire (started before the bot lost its grind trips) ends here, counted as the denial
+                if (step == ExpireStep::DeniedNoGrind)
+                {
+                    ++c.expireDeniedNoGrind;
+                    dirty = true;
+                }
                 st.expirePending = 0;
+            }
         }
     }
 
@@ -1537,13 +1550,15 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
             std::uint32_t const k = TargetKey(std::uint8_t(Kind::QuestObjective), questId, s.c.destId);
             f.closed = IsClosed(st.memory, memSlots, k, nowMs);
             ai::questbook::Answer const a = ai::questbook::CanTarget(f, ai::questbook::Purpose::Objective, qbParams);
+            s.tierA = !s.zone || s.zone == planZone;
             if (a.IsNo())
             {
                 s.c.blockedReason = std::uint8_t(a.reason);
-                if (f.closed)
-                    ++waitingA;   // held back by a close with an end: tier B grinds while it runs
+                // held back by a close with an end: tier B grinds while it runs (Planner.DeadWaitReset: only in the plan zone)
+                if (ClosedHoldsTierA(FixValue(sPlayerbotAIConfig.plannerFixCohort, sPlayerbotAIConfig.plannerDeadWaitReset, guid) != 0,
+                        f.closed, s.tierA))
+                    ++waitingA;
             }
-            s.tierA = !s.zone || s.zone == planZone;
             if (!addSlot(std::move(s)))
                 break;
         }
@@ -1695,13 +1710,14 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
             ++eligibleA;
     TierInput tin;
     tin.eligibleA = eligibleA;
-    tin.waitingA = waitingA + (st.deadWaitSinceMs ? 1u : 0u);
+    // Planner.DeadWaitReset: the W8 wait counts only for the objective pick it was started at.
+    tin.waitingA = waitingA + DeadWaitCounts(FixValue(sPlayerbotAIConfig.plannerFixCohort, sPlayerbotAIConfig.plannerDeadWaitReset,
+        guid) != 0, st.deadWaitSinceMs, st.deadKey, st.pick.key, st.pick.has && st.pick.kind == Kind::QuestObjective);
     tin.bandTable = table != nullptr;
     tin.r1Allows = !ai::zone_keep::StartZoneGated(startZoneMin, cur.level);
     ai::band_table::Row const* const nextRow = NextRow(table, key, band, cur.level);
     tin.nextZoneKnown = nextRow != nullptr;
     TierPick const tier = PickTier(tin);
-    st.lastTier = static_cast<std::uint8_t>(tier.tier);   // twow-repo#601 (ActivityTrace.TurnIn): plan_tier of [QuestTurnIn]
 
     // Only the tier's candidates are ranked; B and C rank their one grind candidate.
     std::vector<Candidate> pool;
@@ -1789,22 +1805,71 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
     Reason reason = top ? (top->c->kind == Kind::QuestTurnIn ? Reason::TurnInFirst : (nRanked == 1 ? Reason::OnlyCandidate : Reason::BestValue)) : Reason::Alternative;
     bool forced = false;
     if (tier.tier == Tier::A)
+    {
+        // twow-repo#776 max-hold quality (Planner.MaxHoldQuality, default 0 = the first due turn-in, as before).
+        std::uint32_t const mhq = FixValue(sPlayerbotAIConfig.plannerFixCohort, sPlayerbotAIConfig.plannerMaxHoldQuality, guid);
+        if ((mhq & kMaxHoldNotParked) != 0
+            && (!sPlayerbotAIConfig.questFirstProgressionEnabled || !sPlayerbotAIConfig.questFirstProgressionTurnInParkFailures))
+        {
+            // OB-10 04.12. (1): without quest-first or its turn-in parking bit 2 is a no-op - said once.
+            static std::once_flag noParkOnce;
+            std::call_once(noParkOnce, []()
+            {
+                sLog.outError("[Planner] config key=Planner.MaxHoldQuality bit 2 is a no-op: QuestFirstProgression.Enabled = %u, "
+                    "TurnInParkFailures = %u (both needed to park a turn-in)", sPlayerbotAIConfig.questFirstProgressionEnabled ? 1u : 0u,
+                    sPlayerbotAIConfig.questFirstProgressionTurnInParkFailures);
+            });
+        }
+        int firstDue = -1, incumbentDue = -1;
         for (std::size_t i = 0; i < nRanked; ++i)
         {
             Candidate const* const cand = ranked[i].c;
             if (cand->kind != Kind::QuestTurnIn)
                 continue;
             Slot const& s = slots[poolSlot[std::size_t(cand - pool.data())]];
-            if (MaxHoldDue(CompleteSince(st.complete, cand->questId), nowMs, sPlayerbotAIConfig.plannerMaxHoldSec * 1000u,
+            if (!MaxHoldDue(CompleteSince(st.complete, cand->questId), nowMs, sPlayerbotAIConfig.plannerMaxHoldSec * 1000u,
                     s.canRewardTurnIn))
+                continue;
+            if (mhq)
             {
-                top = &ranked[i];
-                reason = Reason::MaxHold;
-                forced = true;
-                ++c.maxHold;
-                break;
+                MaxHoldFacts mf;
+                mf.sameMap = cand->mapId == cur.map;
+                MapEntry const* const mapEntry = sMapStore.LookupEntry(cand->mapId);
+                mf.instanceMap = mapEntry && mapEntry->Instanceable();
+                mf.parked = (mhq & kMaxHoldNotParked) != 0 && target && target->IsTurnInParked(cand->questId);
+                mf.value = ranked[i].value;
+                std::uint32_t const refused = MaxHoldRefused(mhq, mf);
+                if (refused)
+                {
+                    // one line per refused quest and change (OB-10 04.12. (2)): the acceptance counts these per quest
+                    if (MaxHoldLineNew(st.maxHoldMarks, kMaxHoldMarks, st.maxHoldMarkNext, cand->questId, refused))
+                        sLog.outBasic("[PlanMaxHold] bot=%u level=%u quest=%u bits=%u reason=%s map=%u bot_map=%u instance=%u "
+                            "parked=%u value=%.2f", guid, cur.level, cand->questId, refused, MaxHoldRefusedName(refused),
+                            cand->mapId, cur.map, mf.instanceMap ? 1u : 0u, mf.parked ? 1u : 0u, ranked[i].value);
+                    continue;
+                }
             }
+            if (firstDue < 0)
+                firstDue = int(i);
+            if (inc.has && TargetKey(std::uint8_t(cand->kind), cand->questId, cand->destId) == inc.key)
+                incumbentDue = int(i);
+            if ((mhq & kMaxHoldIncumbent) == 0 || incumbentDue >= 0)
+                break;
         }
+        int const choice = MaxHoldChoice(mhq, firstDue, incumbentDue);
+        if (choice >= 0)
+        {
+            top = &ranked[std::size_t(choice)];
+            reason = Reason::MaxHold;
+            forced = true;
+            ++c.maxHold;
+            // bit 8 kept the due incumbent over the first due turn-in (order only); one line per quest and change, as the refusals
+            if (choice != firstDue && MaxHoldLineNew(st.maxHoldMarks, kMaxHoldMarks, st.maxHoldMarkNext,
+                    ranked[std::size_t(choice)].c->questId, kMaxHoldIncumbent))
+                sLog.outBasic("[PlanMaxHold] bot=%u level=%u quest=%u bits=%u reason=incumbent_kept first_quest=%u", guid,
+                    cur.level, ranked[std::size_t(choice)].c->questId, kMaxHoldIncumbent, ranked[std::size_t(firstDue)].c->questId);
+        }
+    }
     if (tier.fb == Fallback::R1Hold)
         reason = Reason::R1Hold;
     else if (tier.fb == Fallback::BandTableOff && !top)
@@ -1821,6 +1886,8 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
         ++c.questCandsBackLt60;
     if (p3)
         RollModeHour(st.modeHour, guid);
+    // P2 review 282711fa section 3 (OB-10): the tier of this plan for the [DeathContext] line; a store only, no decision reads it.
+    st.lastTier = std::uint8_t(std::uint8_t(tier.tier) + 1u);
 
     // ---- the hysteresis (section 4) ----
     Hold hold = Hold::Switch;
@@ -1911,6 +1978,8 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
                 p.x = cand->x;
                 p.y = cand->y;
                 p.forced = forced;
+                ClearDeadWait(FixValue(sPlayerbotAIConfig.plannerFixCohort, sPlayerbotAIConfig.plannerDeadWaitReset, guid) != 0,
+                    st.deadWaitSinceMs, st.deadKey);
                 st.pick = p;
                 // twow-repo#776: the M2 rate of every bot, writing or not (both arms): an over-budget plan's pick change onto a
                 // grind pick of tier C (the pick that asks for GRIND); it needs no mode and does not depend on ModeGuard.
@@ -2195,6 +2264,10 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
     }
 
     Flush(guid, c, int(ms));
+    // BOT-COST-01 (twow-repo#808, AiPlayerbot.BotCostTrace): this plan's measured ms as the bot's planner_of value (an "of which"
+    // part of its UpdateAI total, not a bucket); bot thread, the bot's own record, no clock read of its own.
+    if (sPlayerbotAIConfig.botCostTrace)
+        ai_->CostRecord().plannerUs += std::uint64_t(ms) * 1000u;
 }
 }
 
@@ -2223,6 +2296,12 @@ std::uint32_t ZoneOf(ai::WorldPosition const* point)
 void Count(std::uint32_t guidLow, PlanMinCounts const& c)
 {
     Flush(guidLow, c, -1);
+}
+
+ai::band_table::Row const* BandRowOf(Player const* bot)
+{
+    ai::band_table::Table const* const table = ai::band_table::Get();
+    return table && bot ? ai::band_table::Find(*table, BandKey(bot), bot->GetLevel()) : nullptr;
 }
 }
 

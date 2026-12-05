@@ -1499,6 +1499,8 @@ void World::LoadConfigSettingsFromFile(bool reload)
     setConfigMinMax(CONFIG_UINT32_MAPUPDATE_UPDATE_PACKETS_DIFF, "MapUpdate.UpdatePacketsDiff", 100, 1, 10000);
     setConfigMinMax(CONFIG_UINT32_MAPUPDATE_UPDATE_PLAYERS_DIFF, "MapUpdate.UpdatePlayersDiff", 100, 1, 10000);
     setConfigMinMax(CONFIG_UINT32_MAPUPDATE_UPDATE_CELLS_DIFF, "MapUpdate.UpdateCellsDiff", 100, 1, 10000);
+    // twow-repo#807: limit of the cells step after an empty-region skip; 0 = off (Map::UpdateCells unchanged).
+    setConfig(CONFIG_UINT32_MAPUPDATE_UPDATE_CELLS_MAX_DIFF, "MapUpdate.UpdateCellsMaxDiff", 0);
     setConfigMinMax(CONFIG_UINT32_INACTIVE_PLAYERS_SKIP_UPDATES, "Continents.InactivePlayers.SkipUpdates", 0, 0, 100);
     setConfig(CONFIG_UINT32_MAPUPDATE_TICK_LOWER_GRID_ACTIVATION_DISTANCE, "MapUpdate.ReduceGridActivationDist.Tick", 0);
     setConfig(CONFIG_UINT32_MAPUPDATE_TICK_INCREASE_GRID_ACTIVATION_DISTANCE, "MapUpdate.IncreaseGridActivationDist.Tick", 0);
@@ -1550,6 +1552,8 @@ void World::LoadConfigSettingsFromFile(bool reload)
     setConfig(CONFIG_BOOL_PERFLOG_LOG_WRITE_TRACE, "PerformanceLog.LogWriteTrace", false);
     setConfig(CONFIG_UINT32_PERFLOG_SLOW_RESULT_CALLBACK_MS, "PerformanceLog.SlowResultCallbackMs", 0);
     setConfig(CONFIG_BOOL_PERFLOG_MAP_TICK_REGION, "PerformanceLog.MapTickRegion", false);
+    // twow-repo#807 (OB30-CELLS-SPIKE-01): [CellsSlow] - one line per cells phase of at least N ms, 0 = off.
+    setConfig(CONFIG_UINT32_PERFLOG_CELLS_SLOW_MS, "PerformanceLog.CellsSlowMs", 0);
     // Log.cpp, SqlOperations.cpp and the watchdog thread cannot read the world config: hand the
     // switches over (also on a reload).
     sLog.SetLogWriteTrace(getConfig(CONFIG_BOOL_PERFLOG_LOG_WRITE_TRACE));

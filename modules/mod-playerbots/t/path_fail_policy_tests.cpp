@@ -129,6 +129,91 @@ int main()
         Require(book.FirstTime(2590700), "the oldest key left the book: reported again");
     }
 
+    // twow-repo#575 (live pin 3s, 04.12.2026): the closest failed leg is kept; an empty leg is no leg.
+    {
+        float gap = -1.0f, dz = 0.0f;
+        std::uint32_t pts = 0;
+        NoteLegGap(0.0f, 0.0f, 0.0f, 0, 3.0f, 4.0f, 0.0f, gap, &dz, &pts);
+        Require(gap == -1.0f && pts == 0, "an empty leg is not noted");
+        NoteLegGap(0.0f, 0.0f, 10.0f, 7, 3.0f, 4.0f, 2.0f, gap, &dz, &pts);
+        Require(gap == 5.0f && dz == 8.0f && pts == 7, "first leg noted: 2D gap 5, dz end - goal");
+        NoteLegGap(30.0f, 40.0f, 0.0f, 3, 0.0f, 0.0f, 0.0f, gap, &dz, &pts);
+        Require(gap == 5.0f && dz == 8.0f && pts == 7, "a farther leg does not replace the closest");
+        NoteLegGap(1.0f, 0.0f, -1.0f, 4, 0.0f, 0.0f, 0.0f, gap, nullptr, nullptr);
+        Require(gap == 1.0f && dz == 8.0f && pts == 7, "a closer leg replaces the gap; dz / pts only when asked");
+    }
+
+    // The appendix: every field, the defaults for no leg and no travel target.
+    {
+        RouteFailDetail d;
+        Require(FormatDiag(d, "-", 0, -1.0f) == " astar_same=0 astar_noroute=0 astar_exhausted=0 endleg_best_gap=-1.0 endleg_best_dz=0.0 "
+            "endleg_best_pts=0 startleg_best_gap=-1.0 dest_kind=- dest_entry=0 dest_d=-1", "defaults");
+        d.astarSame = 1;
+        d.astarNoRoute = 2;
+        d.astarExhausted = 3;
+        d.endLegBestGap = 4.3f;
+        d.endLegBestDz = -1.5f;
+        d.endLegBestPts = 12;
+        d.startLegBestGap = 0.5f;
+        Require(FormatDiag(d, "QuestObjective1", -11713, 2.4f) == " astar_same=1 astar_noroute=2 astar_exhausted=3 endleg_best_gap=4.3 "
+            "endleg_best_dz=-1.5 endleg_best_pts=12 startleg_best_gap=0.5 dest_kind=QuestObjective1 dest_entry=-11713 dest_d=2",
+            "filled fields");
+        Require(FormatDiag(d, "", 0, -1.0f).find(" dest_kind=- ") != std::string::npos, "an empty kind prints -");
+    }
+
+    // twow-repo#575 F4-2 (upstream d5fd5877, AiPlayerbot.Path.HearthFromBotNode): the gate of a stub from the bot node.
+    {
+        float const run = 7.0f;
+        // Live pin 3s (04.12.2026): a 97 yd hop next to a flight master, all start legs failed - never a hearthstone.
+        Require(CheckBotNodeStub(true, true, 97.0f, true, 40.0f, run) == HearthGate::ShortWalk, "97 yd hop: walk");
+        Require(CheckBotNodeStub(true, true, 299.0f, true, 10.0f, run) == HearthGate::ShortWalk, "299 yd hop: walk");
+        // The floor: 600 s at run speed 7 = 4200 yd; at or below walks, above may hearth.
+        Require(CheckBotNodeStub(true, true, 4200.0f, true, 10.0f, run) == HearthGate::ShortWalk, "4200 yd = 600 s: walk");
+        Require(CheckBotNodeStub(true, true, 4300.0f, true, 10.0f, run) == HearthGate::Allow, "4300 yd, landing near the goal: hearth");
+        // A faster unit walks farther within the floor; no speed falls back to the run speed default.
+        Require(CheckBotNodeStub(true, true, 6000.0f, true, 10.0f, 14.0f) == HearthGate::ShortWalk, "mounted 6000 yd: walk");
+        Require(CheckBotNodeStub(true, true, 4300.0f, true, 10.0f, 0.0f) == HearthGate::Allow, "speed 0 = default 7");
+        // Progress: the landing node must lie nearer the goal than the bot.
+        Require(CheckBotNodeStub(true, true, 5000.0f, true, 5000.0f, run) == HearthGate::NoProgress, "landing as far: no");
+        Require(CheckBotNodeStub(true, true, 5000.0f, true, 8000.0f, run) == HearthGate::NoProgress, "landing farther: no");
+        // The landing node must reach the goal (cost guard: no A* over a whole home part that cannot reach it).
+        Require(CheckBotNodeStub(false, true, 9000.0f, true, 10.0f, run) == HearthGate::NoRoute, "landing without reach: no");
+        Require(CheckBotNodeStub(false, false, 0.0f, true, 10.0f, run) == HearthGate::NoRoute, "reach first, also on a map change");
+        // Map change (Eastern Kingdoms <-> Kalimdor): the fallback only runs after ships and zeppelins gave no route; the stub
+        // must land on the goal's map, the distance gates do not apply.
+        Require(CheckBotNodeStub(true, false, 0.0f, true, 300.0f, run) == HearthGate::Allow, "map change, landing on the goal map: hearth");
+        Require(CheckBotNodeStub(true, false, 0.0f, false, 0.0f, run) == HearthGate::OtherMap, "map change, landing elsewhere: no");
+        Require(CheckBotNodeStub(true, true, 9000.0f, false, 0.0f, run) == HearthGate::OtherMap, "same map, landing on another: no");
+
+        // Why the gate has its own floor: the stub cost (unchanged, it orders the A*) falls with deaths and wraps above 10.
+        Require(UpstreamHearthStubSeconds(0) == 600u, "0 deaths: 600 s");
+        Require(UpstreamHearthStubSeconds(9) == 60u, "9 deaths: 60 s (420 yd at run speed)");
+        Require(UpstreamHearthStubSeconds(10) == 2u, "10 deaths: 2 s (14 yd)");
+        Require(UpstreamHearthStubSeconds(11) == 4294967236u, "11 deaths: uint32 wrap");
+        // The gate has no death input: the 97 yd hop walks whatever the stub costs.
+        for (std::uint32_t deaths : {0u, 9u, 10u, 11u})
+            Require(UpstreamHearthStubSeconds(deaths) > 0u && CheckBotNodeStub(true, true, 97.0f, true, 40.0f, run) == HearthGate::ShortWalk,
+                "gate independent of deaths");
+
+        HearthTrace t;
+        t.Note(HearthGate::Allow);
+        t.Note(HearthGate::ShortWalk);
+        t.Note(HearthGate::ShortWalk);
+        t.Note(HearthGate::NoRoute);
+        t.Note(HearthGate::NoProgress);
+        t.Note(HearthGate::OtherMap);
+        t.badEnd = 3;
+        Require(FormatHearthTrace(t) == " allow=1 gate_no_route=1 gate_short_walk=2 gate_no_progress=1 gate_other_map=1 bad_end=3",
+            "trace fields");
+
+        RouteFailDetail d;
+        Require(FormatHearthField(d).empty(), "switch off: no field, the line as before");
+        d.hearth = 0;
+        Require(FormatHearthField(d) == " hearth=0", "hearthstone not usable");
+        d.hearth = 1;
+        Require(FormatHearthField(d) == " hearth=1", "fallback ran without a route");
+    }
+
     std::cout << "path_fail_policy_tests passed\n";
     return 0;
 }

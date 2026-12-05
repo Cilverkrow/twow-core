@@ -227,6 +227,20 @@ add_test(NAME quest_turnin_defer_policy
   COMMAND quest_turnin_defer_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
+# U1 (Food.EatAtCritical): EatCriticalPolicy.h, the [EatCritical] counting episode.
+add_executable(eat_critical_policy_tests
+  "${PB_MODULE_DIR}/t/eat_critical_policy_tests.cpp")
+
+target_include_directories(eat_critical_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(eat_critical_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME eat_critical_policy
+  COMMAND eat_critical_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
 # twow-repo#485: turn-ins that keep failing are parked - the park book (policy) and the
 # hooks that count failures, skip parked turn-ins and refuse a parked taker (contract).
 add_executable(quest_turnin_park_policy_tests
@@ -2870,6 +2884,21 @@ add_test(NAME bot_update_trace_source_contract
     "-DPB_SOURCE_DIR=${PB_MODULE_DIR}/src/playerbot"
     -P "${PB_MODULE_DIR}/t/bot_update_trace_source_contract_tests.cmake")
 
+# BOT-COST-01 (twow-repo#808, AiPlayerbot.BotCostTrace, default 0): the per-bot cost record, the bucket table, the loop counter,
+# the sampling rotation, the bounded top list and the lines (BotCostPolicy.h). The source contract self-registers (contracts.d).
+add_executable(bot_cost_policy_tests
+  "${PB_MODULE_DIR}/t/bot_cost_policy_tests.cpp")
+
+target_include_directories(bot_cost_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(bot_cost_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME bot_cost_policy
+  COMMAND bot_cost_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
 # twow-repo#697 (BOT-05b, HARM): another bot's AI is read only on the same Map object; negative probe inside.
 add_test(NAME same_map_guard_source_contract
   COMMAND "${CMAKE_COMMAND}"
@@ -3061,6 +3090,29 @@ set_target_properties(combat_rule_policy_tests PROPERTIES
 
 add_test(NAME combat_rule_policy
   COMMAND combat_rule_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+# CLI-Deep 05911ee7 (OB-10 go 05.12.2026): feral stealth idle drop, pure parts (FeralStealthIdlePolicy.h); contract in t/contracts.d.
+add_executable(feral_stealth_idle_policy_tests
+  "${PB_MODULE_DIR}/t/feral_stealth_idle_policy_tests.cpp")
+target_include_directories(feral_stealth_idle_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+set_target_properties(feral_stealth_idle_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+add_test(NAME feral_stealth_idle_policy
+  COMMAND feral_stealth_idle_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+# twow-repo#602 ROT-01 (design v0.4 after the OB-10 review 05.12.2026): Arcane Power mana guard, pure parts (ArcanePowerGuardPolicy.h);
+# contract in t/contracts.d.
+add_executable(arcane_power_guard_policy_tests
+  "${PB_MODULE_DIR}/t/arcane_power_guard_policy_tests.cpp")
+target_include_directories(arcane_power_guard_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+set_target_properties(arcane_power_guard_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+add_test(NAME arcane_power_guard_policy
+  COMMAND arcane_power_guard_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
 # twow-repo#601 R01 L1 (AiPlayerbot.ActivityTrace, owner decision D1 19.10.2026): [BotActivity] / [BotActivityMin].
@@ -4661,6 +4713,21 @@ add_test(NAME death_adds_source_contract
   COMMAND "${CMAKE_COMMAND}"
     "-DPB_SOURCE_DIR=${PB_MODULE_DIR}/src/playerbot"
     -P "${PB_MODULE_DIR}/t/death_adds_source_contract_tests.cmake")
+
+# P2 planner review 282711fa section 3 (OB-10 e8ed76b9; AiPlayerbot.ActivityTrace.DeathContext, default 0): the killer rule and the
+# [DeathContext] line format, no truncation at the widest values (DeathContextPolicy.h). The source contract self-registers (contracts.d).
+add_executable(death_context_policy_tests
+  "${PB_MODULE_DIR}/t/death_context_policy_tests.cpp")
+
+target_include_directories(death_context_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(death_context_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME death_context_policy
+  COMMAND death_context_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
 # twow-repo#342 (S1, AiPlayerbot.Path.TransportEdgeTrace, default 0): [TransportWait] state= lines per transport edge
 # episode (attempt / board / arrive / fail) and a summary; measurement only, the old [TransportWait] bot= line unchanged.

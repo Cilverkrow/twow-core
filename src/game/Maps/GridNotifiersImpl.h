@@ -49,6 +49,8 @@ inline void MaNGOS::ObjectUpdater::Visit(CreatureMapType &m)
     std::vector<Creature*> creaturesToUpdate;
     for (const auto& iter : m)
         creaturesToUpdate.push_back(iter.getSource());
+    if (i_creatures)   // twow-repo#807 (PerformanceLog.CellsSlowMs)
+        i_creatures->fetch_add(uint32(creaturesToUpdate.size()), std::memory_order_relaxed);
 
     for (const auto& it : creaturesToUpdate)
     {

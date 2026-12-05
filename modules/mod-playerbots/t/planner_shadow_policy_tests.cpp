@@ -201,6 +201,84 @@ void TestMaxHold()
     Require(!MaxHoldDue(1000, 9000000, 0, true), "0 is off");
 }
 
+// twow-repo#776 max-hold quality pair (OB-10 938aa77b + design answer 04.12.; AiPlayerbot.Planner.MaxHoldQuality): the cases of P1
+// arm S and CLI-Deep 05911ee7 as facts. Quality 0 refuses nothing (the old rule); each bit refuses only its own case.
+void TestMaxHoldQuality()
+{
+    Require(ValidMaxHoldQuality(0) && ValidMaxHoldQuality(15) && ValidMaxHoldQuality(2) && !ValidMaxHoldQuality(16)
+            && !ValidMaxHoldQuality(31), "MaxHoldQuality: bits 1/2/4/8 only");
+
+    MaxHoldFacts ok;          // an ordinary due turn-in: same map, open world, not parked, value > 0
+    ok.sameMap = true;
+    ok.value = 120.0f;
+    MaxHoldFacts otherMap = ok;   // 50000 (cross_map park, route 3600): the ender on another continent, not an instance
+    otherMap.sameMap = false;
+    otherMap.parked = true;
+    otherMap.value = 0.0f;
+    MaxHoldFacts instance = ok;   // 5722: the ender only in Ragefire Chasm (an instance map, so not the bot's map)
+    instance.sameMap = false;
+    instance.instanceMap = true;
+    MaxHoldFacts instanceSame = ok;   // a bot inside the instance: same map, but an instanceable one
+    instanceSame.instanceMap = true;
+    MaxHoldFacts parked = ok;     // 55002 / 41169: same map, routable, quest-first parked it (structural_zone_level)
+    parked.parked = true;
+    MaxHoldFacts zero = ok;       // 5042: a forced turn-in at value 0
+    zero.value = 0.0f;
+
+    // quality 0: the old rule forces all of them
+    Require(MaxHoldRefused(0, otherMap) == 0 && MaxHoldRefused(0, instance) == 0 && MaxHoldRefused(0, parked) == 0
+            && MaxHoldRefused(0, zero) == 0 && MaxHoldRefused(0, ok) == 0, "quality 0 refuses nothing");
+    // bit 1 (OB-10 (4)): another continent AND an instance map are both refused; the same open-world map is not
+    Require(MaxHoldRefused(kMaxHoldReachable, otherMap) == kMaxHoldReachable, "bit 1: the ender on another continent (50000)");
+    Require(MaxHoldRefused(kMaxHoldReachable, instance) == kMaxHoldReachable, "bit 1: the ender in an instance (5722)");
+    Require(MaxHoldRefused(kMaxHoldReachable, instanceSame) == kMaxHoldReachable, "bit 1: an instanceable map even when it is the bot's");
+    Require(MaxHoldRefused(kMaxHoldReachable, ok) == 0 && MaxHoldRefused(kMaxHoldReachable, parked) == 0
+            && MaxHoldRefused(kMaxHoldReachable, zero) == 0, "bit 1 refuses only the unreachable ender");
+    // bit 2: only the parked one
+    Require(MaxHoldRefused(kMaxHoldNotParked, parked) == kMaxHoldNotParked && MaxHoldRefused(kMaxHoldNotParked, ok) == 0
+            && MaxHoldRefused(kMaxHoldNotParked, instance) == 0, "bit 2 refuses only a parked turn-in (55002)");
+    // bit 4: value <= 0 only
+    MaxHoldFacts negative = ok;
+    negative.value = -1.0f;
+    Require(MaxHoldRefused(kMaxHoldValue, zero) == kMaxHoldValue && MaxHoldRefused(kMaxHoldValue, negative) == kMaxHoldValue
+            && MaxHoldRefused(kMaxHoldValue, ok) == 0, "bit 4 refuses value <= 0 (5042)");
+    // all bits: 50000 is refused by 1, 2 and 4; the name reports the first
+    Require(MaxHoldRefused(15, otherMap) == (kMaxHoldReachable | kMaxHoldNotParked | kMaxHoldValue), "50000: bits 1, 2 and 4");
+    Require(std::string(MaxHoldRefusedName(MaxHoldRefused(15, otherMap))) == "not_reachable"
+            && std::string(MaxHoldRefusedName(kMaxHoldNotParked)) == "parked"
+            && std::string(MaxHoldRefusedName(kMaxHoldValue)) == "value0", "refusal names");
+    // bit 8 refuses nothing (order only)
+    Require(MaxHoldRefused(kMaxHoldIncumbent, otherMap) == 0 && MaxHoldRefused(kMaxHoldIncumbent, zero) == 0,
+        "bit 8 never refuses a force");
+
+    // bit 8 (#16): the order, not the force
+    Require(MaxHoldChoice(0, 0, 2) == 0, "without bit 8 the first due turn-in in value order");
+    Require(MaxHoldChoice(kMaxHoldIncumbent, 0, 2) == 2, "with bit 8 the due incumbent");
+    Require(MaxHoldChoice(kMaxHoldIncumbent, 0, -1) == 0, "bit 8, incumbent not due: the first due one");
+    Require(MaxHoldChoice(kMaxHoldIncumbent, -1, -1) == -1 && MaxHoldChoice(0, -1, -1) == -1, "none due: no force");
+
+    // one [PlanMaxHold] line per quest and change
+    MaxHoldMark marks[kMaxHoldMarks];
+    std::uint32_t next = 0;
+    Require(MaxHoldLineNew(marks, kMaxHoldMarks, next, 55002, kMaxHoldNotParked), "the first refusal is logged");
+    Require(!MaxHoldLineNew(marks, kMaxHoldMarks, next, 55002, kMaxHoldNotParked), "the same refusal again: no line");
+    Require(MaxHoldLineNew(marks, kMaxHoldMarks, next, 55002, kMaxHoldNotParked | kMaxHoldReachable), "other bits: a line");
+    Require(MaxHoldLineNew(marks, kMaxHoldMarks, next, 41169, kMaxHoldNotParked), "another quest: a line");
+    // two refused quests in one plan, every plan, in swapping order: one line each, then quiet (advisor finding 04.12.)
+    Require(!MaxHoldLineNew(marks, kMaxHoldMarks, next, 41169, kMaxHoldNotParked)
+            && !MaxHoldLineNew(marks, kMaxHoldMarks, next, 55002, kMaxHoldNotParked | kMaxHoldReachable)
+            && !MaxHoldLineNew(marks, kMaxHoldMarks, next, 41169, kMaxHoldNotParked), "two refused quests: no flood");
+    // a refused quest X and a kept incumbent Y do not overwrite each other
+    Require(MaxHoldLineNew(marks, kMaxHoldMarks, next, 111, kMaxHoldIncumbent), "incumbent_kept: a line");
+    Require(!MaxHoldLineNew(marks, kMaxHoldMarks, next, 55002, kMaxHoldNotParked | kMaxHoldReachable)
+            && !MaxHoldLineNew(marks, kMaxHoldMarks, next, 111, kMaxHoldIncumbent), "refused X and kept Y: no flood");
+    // more quests than marks: the oldest slot is reused, its quest logs again
+    for (std::uint32_t q = 1; q <= kMaxHoldMarks; ++q)
+        Require(MaxHoldLineNew(marks, kMaxHoldMarks, next, 90000 + q, kMaxHoldValue), "a new quest per slot");
+    Require(MaxHoldLineNew(marks, kMaxHoldMarks, next, 55002, kMaxHoldNotParked | kMaxHoldReachable), "a reused slot logs again");
+    Require(next < kMaxHoldMarks, "the slot index stays in range");
+}
+
 void TestRepeatable()
 {
     RepeatEntry log[kRepeatSlots];
@@ -496,6 +574,140 @@ void TestPendingExpire()
     Require(s == ExpireStep::NotOpen && !PendingKeeps(7, 7, s), "the end of the target ends it");
     // F8 (i): only while its key is the pick.
     Require(!PendingKeeps(7, 8, ExpireStep::DeniedWork) && !PendingKeeps(0, 0, ExpireStep::DeniedWork), "F8 (i): a new pick ends it");
+}
+
+// BH-1 #1(a) (AiPlayerbot.Planner.NoGrindTripDeny): the grind-pick expire of a bot without grind trips is denied, never pending,
+// before the WORK / cooldown gates; quest picks, the live zone being the pick and the key off are unchanged.
+void TestNoGrindTripDeny()
+{
+    Require(ValidNoGrindTripDeny(0) && ValidNoGrindTripDeny(1) && !ValidNoGrindTripDeny(2), "NoGrindTripDeny: 0 or 1");
+
+    ExpireFacts g = QuestFacts(TravelPhase::Travel);   // a live quest target in zone 12, a grind pick for zone 40
+    g.pickGrind = true;
+    g.pickDestKey = 0;
+    g.pickQuest = 0;
+    g.liveZone = 12;
+    g.pickZone = 40;
+    Require(Decide2to5(g, false) == ExpireStep::Go, "key off (fact false): the grind pick expires the quest target, as before");
+    g.noGrindTrip = true;
+    ExpireStep s = Decide2to5(g, false);
+    Require(s == ExpireStep::DeniedNoGrind, "BH-1: a bot without grind trips: denied");
+    Require(!PendingStarts(s) && !PendingKeeps(7, 7, s), "BH-1: never pending (no tick makes the trip possible)");
+    // before the gates: WORK (forced or not) and COOLDOWN give the BH-1 denial, so no pending expire starts by WORK
+    g.phase = TravelPhase::Work;
+    Require(Decide2to5(g, false) == ExpireStep::DeniedNoGrind && Decide2to5(g, true) == ExpireStep::DeniedNoGrind,
+        "BH-1 before the WORK gate");
+    g.phase = TravelPhase::Cooldown;
+    Require(Decide2to5(g, false) == ExpireStep::DeniedNoGrind, "BH-1 before the cooldown gate");
+    // after: nothing open, the zone unknown, the live zone being the pick
+    g.phase = TravelPhase::None;
+    Require(Decide2to5(g, false) == ExpireStep::NotOpen, "nothing open stays NotOpen");
+    g.phase = TravelPhase::Travel;
+    g.liveZone = 0;
+    Require(Decide2to5(g, false) == ExpireStep::ZoneUnknown, "zone unknown stays ZoneUnknown");
+    g.liveZone = 40;
+    Require(Decide2to5(g, false) == ExpireStep::AppliedLive, "the live zone is the pick: applied_live_grind");
+    // a quest pick ignores the fact (the adapter sets it only for grind picks, the policy checks only there)
+    ExpireFacts q = QuestFacts(TravelPhase::Travel);
+    q.noGrindTrip = true;
+    Require(Decide2to5(q, false) == ExpireStep::Go, "a quest pick: unchanged");
+
+    // counted on its own: expire_denied_no_grind, printed only with the key on, not in expire_denied
+    PlanMinCounts c;
+    c.expireDenied = 3;
+    c.expireDeniedNoGrind = 5;
+    PlanMinCounts sum;
+    Add(sum, c);
+    Add(sum, c);
+    Require(sum.expireDeniedNoGrind == 10 && sum.expireDenied == 6, "Add sums expire_denied_no_grind on its own");
+    char on[kPlanMinBuf];
+    char off[kPlanMinBuf];
+    char p2[kPlanMinBuf];
+    std::size_t const nOn = FormatPlanMin(on, sizeof(on), 'B', 9, sum, true, true);
+    std::size_t const nOff = FormatPlanMin(off, sizeof(off), 'B', 9, sum, true);
+    FormatPlanMin(p2, sizeof(p2), 'B', 9, sum, false, true);
+    std::string const tail = " expire_denied_no_grind=10";
+    Require(nOn == nOff + tail.size() && std::string(on) == std::string(off) + tail, "key on: the field at the end, else identical");
+    Require(std::string(off).find("no_grind") == std::string::npos, "key off: the P-3a line as before");
+    Require(std::string(p2).find("no_grind") == std::string::npos && std::string(p2).find(" expired=") == std::string::npos,
+        "without p3 (Planner != 2) neither the P-3a fields nor the BH-1 field");
+    Require(std::string(off).find(" expire_denied=6 ") != std::string::npos, "expire_denied stays the sum of the five");
+
+    // the longest line with the field still fits kPlanMinBuf
+    PlanMinCounts full;
+    std::uint32_t fields[sizeof(PlanMinCounts) / sizeof(std::uint32_t)];
+    for (std::uint32_t& v : fields)
+        v = 4294967295u;
+    std::memcpy(&full, fields, sizeof(full));
+    char big[kPlanMinBuf];
+    std::size_t const nb = FormatPlanMin(big, sizeof(big), 'B', 4294967295u, full, true, true);
+    std::string const maxTail = " mode_hold_ended_switch=4294967295 expire_denied_no_grind=4294967295";
+    Require(nb == std::strlen(big) && nb + 1 < sizeof(big) && std::string(big).compare(nb - maxTail.size(), maxTail.size(), maxTail) == 0,
+        "the longest [PlanMin] line with expire_denied_no_grind fits kPlanMinBuf, not cut");
+}
+
+// twow-repo#776 FixCohort (OB-10 04.12. (a), conditions 1-3; AiPlayerbot.Planner.FixCohort): which bots the three fix keys reach.
+// Default 1 is byte-identical (every key value passes for every bot, the [PlanMin] line unchanged); 2 / 3 split by the cohort rule of
+// CohortPolicy.h; 0 and invalid values reach no bot.
+void TestFixCohort()
+{
+    Require(ValidFixCohort(0) && ValidFixCohort(1) && ValidFixCohort(2) && ValidFixCohort(3) && !ValidFixCohort(4)
+            && !ValidFixCohort(4294967295u), "FixCohort: 0..3 only");
+    Require(kFixCohortAll == ai::cohort::ModeAll && kFixCohortB == ai::cohort::ModeOnlyB && kFixCohortA == ai::cohort::ModeOnlyA,
+        "the FixCohort values are the cohort modes");
+
+    // default 1: every key value passes through for every bot (byte-identical to the keys without FixCohort)
+    for (std::uint32_t guid : {0u, 1u, 2u, 3u, 370u, 371u, 4294967294u, 4294967295u})
+        for (std::uint32_t v : {0u, 1u, 2u, 8u, 15u, 4294967295u})
+            Require(FixValue(1, v, guid) == v, "FixCohort 1: the key value for every bot");
+
+    // the same parity rule as CohortPolicy.h Applies, for every mode 0..5 (4 and 5 are not valid: no bot, as Applies)
+    for (std::uint32_t mode = 0; mode <= 5; ++mode)
+        for (std::uint32_t guid = 0; guid < 64; ++guid)
+            Require((FixValue(mode, 15, guid) == 15) == ai::cohort::Applies(mode, guid)
+                    && (FixValue(mode, 15, guid) == 0 || FixValue(mode, 15, guid) == 15), "FixValue follows cohort::Applies");
+    Require(FixValue(2, 15, 371) == 15 && FixValue(2, 15, 370) == 0, "2: cohort B (odd guid) only");
+    Require(FixValue(3, 1, 370) == 1 && FixValue(3, 1, 371) == 0, "3: cohort A (even guid) only");
+    Require(FixValue(0, 1, 370) == 0 && FixValue(0, 1, 371) == 0, "0: no bot");
+
+    // what a bot outside the cohort sees is exactly key = 0 in each of the three rules
+    std::uint32_t const outside = FixValue(kFixCohortB, 1, 370);   // an even bot with FixCohort 2
+    Require(DeadWaitCounts(outside != 0, 1000, 7, 8, true) == DeadWaitCounts(false, 1000, 7, 8, true)
+            && ClosedHoldsTierA(outside != 0, true, false) == ClosedHoldsTierA(false, true, false),
+        "W8 outside the cohort: the old rules");
+    MaxHoldFacts parked;
+    parked.sameMap = true;
+    parked.parked = true;
+    parked.value = 50.0f;
+    Require(MaxHoldRefused(FixValue(kFixCohortB, 15, 370), parked) == 0 && MaxHoldRefused(FixValue(kFixCohortB, 15, 371), parked) != 0,
+        "max-hold outside the cohort: the old rule (quality 0)");
+
+    // [PlanMin]: fix_cohort only when not 1
+    PlanMinCounts c;
+    char base[kPlanMinBuf];
+    std::size_t const n0 = FormatPlanMin(base, sizeof(base), 'A', 3, c, true);
+    char buf[kPlanMinBuf];
+    std::memcpy(buf, base, n0 + 1);
+    Require(AppendFixCohort(buf, sizeof(buf), n0, 1) == n0 && std::string(buf) == std::string(base), "FixCohort 1: the line as before");
+    std::size_t const n2 = AppendFixCohort(buf, sizeof(buf), n0, 2);
+    Require(std::string(buf) == std::string(base) + " fix_cohort=2" && n2 == std::strlen(buf), "FixCohort 2: fix_cohort=2 at the end");
+    std::memcpy(buf, base, n0 + 1);
+    AppendFixCohort(buf, sizeof(buf), n0, 0);
+    Require(std::string(buf) == std::string(base) + " fix_cohort=0", "FixCohort 0: fix_cohort=0");
+    // the longest line (every field max, P-3a and expire_denied_no_grind on) with fix_cohort still fits kPlanMinBuf, not cut
+    PlanMinCounts full;
+    std::uint32_t fields[sizeof(PlanMinCounts) / sizeof(std::uint32_t)];
+    for (std::uint32_t& v : fields)
+        v = 4294967295u;
+    std::memcpy(&full, fields, sizeof(full));
+    char big[kPlanMinBuf];
+    std::size_t const nb = FormatPlanMin(big, sizeof(big), 'B', 4294967295u, full, true, true);
+    std::size_t const nf = AppendFixCohort(big, sizeof(big), nb, 3);
+    Require(nf == nb + std::strlen(" fix_cohort=3") && nf == std::strlen(big) && nf + 1 < sizeof(big)
+            && std::string(big).compare(nb, std::string::npos, " fix_cohort=3") == 0,
+        "the longest [PlanMin] line with fix_cohort fits kPlanMinBuf, not cut");
+    char tiny[8] = "abcdefg";
+    Require(AppendFixCohort(tiny, sizeof(tiny), 7, 2) == 7 && std::string(tiny) == "abcdefg", "a full buffer is not overrun");
 }
 
 // P3-3 and the feed check (section 2.4).
@@ -1029,6 +1241,82 @@ void TestModeGuard()
     Require(nb == std::strlen(buf) && nb + 1 < sizeof(buf), "the longest [PlanModeHour] line fits its buffer, not cut");
 }
 
+// twow-repo#776 (CLI-ROT planner review 282711fa #2, F1-1/F2-04; AiPlayerbot.Planner.DeadWaitReset): the W8 wait belongs to one
+// objective pick. Off keeps the old rules bit for bit; on, a stale wait start and a close outside the plan zone no longer hold
+// tier A back, so tier C is reachable again.
+void TestDeadWaitReset()
+{
+    Require(ValidDeadWaitReset(0) && ValidDeadWaitReset(1) && !ValidDeadWaitReset(2) && !ValidDeadWaitReset(4294967295u),
+        "DeadWaitReset is 0 or 1");
+
+    // off: every wait start counts, whatever the pick (the old line 1698)
+    Require(DeadWaitCounts(false, 0, 7, 7, true) == 0, "off: no wait, nothing counts");
+    Require(DeadWaitCounts(false, 1000, 7, 7, true) == 1, "off: the own wait counts");
+    Require(DeadWaitCounts(false, 1000, 7, 9, true) == 1 && DeadWaitCounts(false, 1000, 7, 9, false) == 1,
+        "off: a stale wait of another pick still counts (the bug, unchanged at 0)");
+    // on: only the wait of the current objective pick counts
+    Require(DeadWaitCounts(true, 0, 7, 7, true) == 0, "on: no wait, nothing counts");
+    Require(DeadWaitCounts(true, 1000, 7, 7, true) == 1, "on: the own objective wait counts");
+    Require(DeadWaitCounts(true, 1000, 7, 9, true) == 0, "on: a wait of an earlier objective pick does not count");
+    Require(DeadWaitCounts(true, 1000, 7, 7, false) == 0, "on: a wait under a non-objective pick does not count");
+
+    // the close rule (sibling at the objective loop)
+    Require(!ClosedHoldsTierA(false, false, true) && !ClosedHoldsTierA(true, false, true), "no close, no hold");
+    Require(ClosedHoldsTierA(false, true, true) && ClosedHoldsTierA(false, true, false), "off: every close holds tier A back");
+    Require(ClosedHoldsTierA(true, true, true) && !ClosedHoldsTierA(true, true, false),
+        "on: only a close in the plan zone holds tier A back");
+
+    // the clear on a pick switch / back_to_band
+    std::uint32_t since = 5000, key = 7;
+    ClearDeadWait(false, since, key);
+    Require(since == 5000 && key == 7, "off: a pick switch clears nothing");
+    ClearDeadWait(true, since, key);
+    Require(since == 0 && key == 0, "on: a pick switch clears the wait and its pick");
+    Require(DeadWaitCounts(true, since, key, 9, true) == 0, "on: after the clear the new pick starts without a wait");
+
+    // the tier effect: zone done, band table, R1 lets go, next zone known
+    TierInput in;
+    in.eligibleA = 0;
+    in.bandTable = true;
+    in.r1Allows = true;
+    in.nextZoneKnown = true;
+    in.waitingA = 0 + DeadWaitCounts(false, 1000, 7, 9, true);
+    Require(PickTier(in).tier == Tier::B, "off: the stale wait keeps the bot in tier B (tier C blocked)");
+    in.waitingA = 0 + DeadWaitCounts(true, 1000, 7, 9, true);
+    Require(PickTier(in).tier == Tier::C, "on: the stale wait no longer blocks tier C");
+    in.waitingA = 0 + DeadWaitCounts(true, 1000, 9, 9, true);
+    Require(PickTier(in).tier == Tier::B, "on: the bot's own running wait still holds tier B");
+    in.waitingA = ClosedHoldsTierA(true, true, false) ? 1u : 0u;
+    Require(PickTier(in).tier == Tier::C, "on: a close outside the plan zone does not block tier C");
+
+    // The wait cycle in sequence (key on). Objective X (key 7) is the pick; the probe starts the wait at 1000.
+    std::uint32_t waitSince = 1000, waitKey = 7, pickKey = 7;
+    bool pickObjective = true;
+    // (1) X is still an eligible tier-A candidate: tier A, X stays the pick, the wait runs on to its close.
+    in.eligibleA = 1;
+    in.waitingA = DeadWaitCounts(true, waitSince, waitKey, pickKey, pickObjective);
+    Require(PickTier(in).tier == Tier::A && in.waitingA == 1, "on: while X is eligible the wait runs under tier A");
+    Require(DeadProbe(0, waitSince, 1000 + 599999, 600000) == DeadStep::Wait
+            && DeadProbe(0, waitSince, 1000 + 600000, 600000) == DeadStep::Close,
+        "on: the wait closes X after waitMs while X stays the pick");
+    // (2) Nothing in tier A is eligible: the own wait holds tier B (the grind candidate) for this plan.
+    in.eligibleA = 0;
+    in.waitingA = DeadWaitCounts(true, waitSince, waitKey, pickKey, pickObjective);
+    Require(PickTier(in).tier == Tier::B, "on: the own running wait holds tier B");
+    // (3) The tier-B grind pick replaces X: the switch clears the wait (the probe only runs on an objective pick, so it could
+    //     never close it). The next plan no longer counts it: tier C if the zone is done - the ordered behaviour of
+    //     review 282711fa #2 (with the key off the bot stays in tier B for good, the stale wait).
+    pickKey = 99;
+    pickObjective = false;
+    ClearDeadWait(true, waitSince, waitKey);
+    in.waitingA = DeadWaitCounts(true, waitSince, waitKey, pickKey, pickObjective);
+    Require(waitSince == 0 && PickTier(in).tier == Tier::C, "on: after the switch to grind the next plan may go to tier C");
+    std::uint32_t oldSince = 1000, oldKey = 7;
+    ClearDeadWait(false, oldSince, oldKey);
+    in.waitingA = DeadWaitCounts(false, oldSince, oldKey, pickKey, pickObjective);
+    Require(oldSince == 1000 && PickTier(in).tier == Tier::B, "off: the stale wait keeps tier B after the switch (the bug)");
+}
+
 int main()
 {
     TestDiff();
@@ -1037,6 +1325,7 @@ int main()
     TestTiers();
     TestHysteresis();
     TestMaxHold();
+    TestMaxHoldQuality();
     TestRepeatable();
     TestFloor();
     TestExpireAndCompare();
@@ -1046,6 +1335,8 @@ int main()
     TestWriteCohort();
     TestExpireRules();
     TestPendingExpire();
+    TestNoGrindTripDeny();
+    TestFixCohort();
     TestModeAndFeed();
     TestAttemptClasses();
     TestMemoryP3();
@@ -1054,6 +1345,7 @@ int main()
     TestRule5V3();
     TestFeedFixes726();
     TestModeGuard();
+    TestDeadWaitReset();
     std::cout << "planner_shadow_policy_tests: OK\n";
     return 0;
 }

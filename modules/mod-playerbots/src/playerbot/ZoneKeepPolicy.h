@@ -168,6 +168,16 @@ inline std::uint32_t ClampAboveLevels(std::int32_t above)
         above > std::int32_t(ObjectiveWindowAboveMax) ? ObjectiveWindowAboveMax : std::uint32_t(above);
 }
 
+// twow-repo#601 Q233 (AiPlayerbot.QuestFirstProgression.StartZoneMinLevel.TakerCheck, OB-10 05.12.2026): the taker pre-check
+// (PreValidateTurnIns) gives a taker point that the main loop defers by the start-zone gate (StartZoneDefers, owner rule R1, takers
+// too) the main loop's answer "not now" - never routable, never parked. Before, such a quest counted as routable: every request
+// became turn-in-only (no giver, no objective, no grind) until the release (q233, live pin 3s: humans at L1-2 for 24 h). Mode: 0 off
+// (default), 1 all, 2 cohort B, 3 cohort A (CohortPolicy.h); any other value acts like 0.
+inline std::uint32_t ClampTakerCheckMode(std::int32_t mode)
+{
+    return mode >= 0 && mode <= 3 ? std::uint32_t(mode) : 0u;
+}
+
 // The highest level above the bot that the objective check accepts. baseAbove = the rule without the window (1, or the quest
 // book's AboveLevels on the book path). The window widens it only for a held bot and a quest in its log that is not complete; it
 // never narrows it.
