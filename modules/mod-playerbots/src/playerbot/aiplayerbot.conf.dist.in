@@ -1830,6 +1830,11 @@ AiPlayerbot.Planner.MaxIdleSec = 300
 AiPlayerbot.Planner.MaxCandidates = 32
 AiPlayerbot.Planner.BudgetMs = 2
 AiPlayerbot.Planner.DeadWaitMaxSec = 600
+# twow-repo#776 (planner review 282711fa #2): the W8 dead-target wait belongs to one objective pick. 1 = its start holds tier A
+# back only while the pick is still that objective, a pick switch or back_to_band clears it, and a closed objective holds tier A
+# back only in the plan zone (tier C is no longer blocked by a stale wait; [Plan] wait= ends with the pick). 0 = off (old rules).
+# Anything but 0 or 1 is 0 with one error line at load.
+AiPlayerbot.Planner.DeadWaitReset = 0
 AiPlayerbot.Planner.DeadProbeYards = 40
 AiPlayerbot.Planner.RouteFactor = 1.3
 AiPlayerbot.Planner.DangerCells = 8
@@ -2655,6 +2660,10 @@ AiPlayerbot.Shortcut.GroupLoopFix = 0
 # them a minute are logged as [RouteFailDetail]: bot, level, alive, action, start and target (map x y z), distance,
 # pairs, bad start / end nodes, nearest start / end node with distance, how far the direct navmesh attempt got,
 # cooldown / budget / no-node / transport cases. [RouteFailDetail] summary failed= logged= honest= once a minute.
+# At the end of the line (live pin 3s analysis 04.12.2026): the node A* causes (astar_same= one node, astar_noroute=
+# separate graph parts, astar_exhausted= link costs), the closest failed end leg (endleg_best_gap/_dz/_pts) and start
+# leg (startleg_best_gap), and the bot's travel target (dest_kind= dest_entry= dest_d=). With the switch on,
+# [Unreachable] also ends with the target's guid= and dz=.
 # LinesPerMinute 0..600 (0 = summary only). 0 = off (default).
 AiPlayerbot.Path.RouteFailDetail = 0
 AiPlayerbot.Path.RouteFailDetail.LinesPerMinute = 10
@@ -4257,6 +4266,28 @@ AiPlayerbot.BotUpdateTraceTick = 0
 # (even low guid) and B (odd), as increments of that minute. over10ms / over20ms are exact (>= 10 / >= 20 ms), p99_us is a
 # bucket upper edge. Needs BotUpdateTrace = 1 (no clock, no line otherwise). Log only. 0 = off (default).
 AiPlayerbot.BotUpdateTraceCohort = 0
+# BOT-COST-01 (twow-repo#808): 1 (with AiPlayerbot.BotUpdateTrace = 1) = who and what costs bot-AI time, once per minute after
+# [BotUpdate]. It reuses the BotUpdateTrace times (no clock read of its own); without BotUpdateTrace = 1 it is inert (logged at
+# load, echoed 0). Per bot it sums the UpdateAI wall time and splits it into exclusive buckets: values / triggers (the engine
+# phases), combat (every action of the combat engine), move / travel / other_action (the other engines, by a name table set
+# once per action) and rest (UpdateAI outside the timed phases), so the buckets add up to the total (an action that logs
+# PREREQ and then its outcome is counted once). planner_of is an "of which" value
+# (the planner's plan time, inside the total, not a bucket). Lines:
+# "[BotCostTop] rank= bot= name= sum_us= calls= avg_us= max_us= map= region=<map>.<inst> goal=<supervisor mode|-> values_us=
+# triggers_us= combat_us= move_us= travel_us= other_action_us= rest_us= planner_of_us= sampled= top_action= top_action_us=" for
+# the 15 most expensive bots, "[BotCostTop] rest_bots= rest_sum_us= bots= total_us= calls=" (total_us compares with [BotUpdate]
+# calls * avg_us over whole hours - the two minute windows start at their own switch-on; missing here: bots that logged out during
+# the minute and bots held by a player's bot manager, which only the random-bot roster walk would show), "[BotCostSplit] bots= total_us= values= triggers=
+# combat= move= travel= other_action= rest= planner_of= sampled_bots=" (realm sums), and for sampled bots whose one action ran
+# LoopPerMinute times or more "[BotCostLoop] bot= name= action= n_min= n_max= k=" (at most 20 a minute, n_min a lower bound)
+# plus "[BotCostLoop] summary flagged= logged= k= sampled_bots=". Log only, no behaviour change. 0 = off (default); any value
+# other than 0 and 1 is off and logged at load.
+AiPlayerbot.BotCostTrace = 0
+# BOT-COST-01: the per-action name work (top_action, the loop counter) for 1 in N bots per minute, rotating over odd and even
+# guids alike, so every bot is sampled once in N minutes. 0 or 1 = every bot. The buckets cover every bot. Default 8.
+AiPlayerbot.BotCostTrace.SampleMod = 8
+# BOT-COST-01: K of the [BotCostLoop] flag - one action executed K times or more in a minute by a sampled bot. Default 30.
+AiPlayerbot.BotCostTrace.LoopPerMinute = 30
 # twow-repo#597 (TICK-01): 1 = the [WorldBots] minute line ends with " hook_ms=<x> remote_ms=<x>
 # ahbot_ms=<x> dungeonclear_ms=<x>": the whole bot WorldScript update hook per minute and its parts
 # (remote admin commands, AhBot update, dungeon-clear reaper hook) in ms. Only with

@@ -33,6 +33,8 @@
 #include "PlayerBroadcaster.h"
 #include "World.h"
 
+#include <type_traits>
+
 using namespace MaNGOS;
 
 void
@@ -210,6 +212,10 @@ ObjectMessageDistDeliverer::Visit(CameraMapType &m)
 template<class T> void
 ObjectUpdater::Visit(GridRefManager<T> &m)
 {
+    // twow-repo#807 (PerformanceLog.CellsSlowMs): gameobjects of this cell, counted before their update.
+    if constexpr (std::is_same<T, GameObject>::value)
+        if (i_gameObjects)
+            i_gameObjects->fetch_add(m.getSize(), std::memory_order_relaxed);
     for (typename GridRefManager<T>::iterator iter = m.begin(); iter != m.end(); ++iter)
     {
         WorldObject::UpdateHelper helper(iter->getSource());
