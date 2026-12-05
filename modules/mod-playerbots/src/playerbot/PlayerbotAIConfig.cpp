@@ -4,6 +4,7 @@
 #include "playerbot/PathFailPolicy.h"
 #include "playerbot/StrangerReplyPolicy.h"   // twow-repo#778: StrangerReply.Seconds loader clamp
 #include "playerbot/IslandGuardPolicy.h"   // twow-repo#575 A3 step 4 M-c: Path.IslandGuard loader clamps
+#include "playerbot/MoveFailSuppressPolicy.h"   // twow-repo#575 F4-3: Path.MoveFailSuppress loader clamps
 #include "playerbot/CorpseRunFirstPolicy.h"   // twow-repo#575 A3 step 4 S4-1: Revive.CorpseRunFirst loader clamps
 #include "playerbot/LootHoldPolicy.h"   // twow-repo#575 H1: Loot.HoldTravelWhileLootable.MaxSeconds clamp
 #include "playerbot/GroupDeadQuestPolicy.h"   // twow-repo#627 GRP2030: QuestGroups.Manager.DeadQuestHours clamp
@@ -1778,6 +1779,8 @@ bool PlayerbotAIConfig::Initialize()
     pathPosStuckProgress = std::min(50.0f, std::max(1.0f, config.GetFloatDefault("AiPlayerbot.Path.PosStuck.Progress", ai::pos_stuck::DefaultProgress)));
     pathPosStuckEpisodeMinutes = uint32(std::min(240, std::max(5, config.GetIntDefault("AiPlayerbot.Path.PosStuck.EpisodeMinutes", int(ai::pos_stuck::DefaultEpisodeMinutes)))));
     pathPosStuckRateMinutes = uint32(std::min(240, std::max(5, config.GetIntDefault("AiPlayerbot.Path.PosStuck.RateMinutes", int(ai::pos_stuck::DefaultRateMinutes)))));
+    pathMoveFailSuppressMax = ai::move_fail_suppress::ClampMax(config.GetIntDefault("AiPlayerbot.Path.MoveFailSuppress.Max", 0));   // twow-repo#575 F4-3
+    pathMoveFailSuppressSeconds = ai::move_fail_suppress::ClampSeconds(config.GetIntDefault("AiPlayerbot.Path.MoveFailSuppress.Seconds", int(ai::move_fail_suppress::DefaultSeconds)));
     // twow-repo#575 / #601: Unstuck.CombatFightClock, an unknown mode is off (CohortPolicy.h: 0 off, 1 all, 2 cohort B, 3 cohort A).
     unstuckCombatFightClock = config.GetIntDefault("AiPlayerbot.Unstuck.CombatFightClock", 0);
     if (unstuckCombatFightClock > 3)
@@ -2816,6 +2819,8 @@ bool PlayerbotAIConfig::Initialize()
             {"Path.IslandMaxPolys", Value(pathIslandMaxPolys)},
             {"Path.IslandSnapDz", Value(pathIslandSnapDz)},
             {"Path.IslandStepOffYards", Value(pathIslandStepOffYards)},
+            {"Path.MoveFailSuppress.Max", Value(pathMoveFailSuppressMax)},
+            {"Path.MoveFailSuppress.Seconds", Value(pathMoveFailSuppressSeconds)},
             {"Path.PartialNoop", Value(pathPartialNoop)},
             {"Path.PosStuck", Value(pathPosStuck)},
             {"Path.PosStuck.Minutes", Value(pathPosStuckMinutes)},

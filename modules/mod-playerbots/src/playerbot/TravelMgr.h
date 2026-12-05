@@ -752,6 +752,10 @@ namespace ai
         // #405: quest objectives whose work phase ran out without progress
         // (same counting rule as the destination deaths, own map).
         std::map<TravelDestination const*, destination_death::Record> workTimeouts;
+        // twow-repo#575 F4-3 (Path.MoveFailSuppress): move-retry cooldowns per destination (same counting rule as the work timeouts,
+        // own map, bounded); at Max the destination is suppressed with destination_death::SourceRoute.
+        std::map<TravelDestination const*, destination_death::Record> moveFailCooldowns;
+        void NoteMoveFailCooldown();
         // twow-repo#581 (QL-1): objective failures (inactive / work timeout) per quest of this bot, bounded.
         std::map<uint32, quest_loop::Record> questLoops;
         void NoteQuestObjectiveFailure();

@@ -97,7 +97,8 @@ require_text("${policy}" "constexpr float Radius = 40.0f;" "radius")
 
 # 4. Diagnostic: every non-death writer of the shared table tags its source; the record tags deaths; the rejected line gets the
 #    subsets while the death_suppressed total and RejectCounts stay as they are.
-require_text("${death}" "enum Source : std::uint8_t { SourceDeath = 0, SourceWork = 1, SourceEscape = 2, SourcePark = 3, SourceContested = 4 };" "sources")
+require_text("${death}" "enum Source : std::uint8_t { SourceDeath = 0, SourceWork = 1, SourceEscape = 2, SourcePark = 3, SourceContested = 4, SourceRoute = 5,\n    SourceCount = 6 };" "sources (twow-repo#575 F4-3: + route)")
+require_text("${travel}" "    SuppressCurrentDestination(cooldownMs);\n    TagCurrentSuppression(destination_death::SourceRoute);" "move-fail suppressions tagged (twow-repo#575 F4-3)")
 require_text("${death}" "    record.suppressUntil = now + cooldownMs;\n    record.source = SourceDeath;" "a death suppression is a death")
 require_text("${travel}" "    SuppressCurrentDestination(cooldownMs);\n    TagCurrentSuppression(destination_death::SourceWork);" "work timeouts tagged")
 require_text("${travel}" "    SuppressCurrentDestination(parkSeconds * IN_MILLISECONDS);\n    TagCurrentSuppression(destination_death::SourcePark);" "PosStuck parks tagged")
