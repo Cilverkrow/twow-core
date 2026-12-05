@@ -29,6 +29,8 @@ read_file("${PB_SOURCE_DIR}/aiplayerbot.conf.dist.in" conf_dist)
 read_file("${PB_SOURCE_DIR}/strategy/actions/LeaveGroupAction.cpp" leave)
 read_file("${PB_SOURCE_DIR}/strategy/actions/AcceptInvitationAction.h" accept)
 read_file("${PB_SOURCE_DIR}/ManagerFacts.cpp" facts)
+read_file("${PB_SOURCE_DIR}/QuestGroupWorld.cpp" quest_world)
+string(APPEND facts "\n${quest_world}")   # the manager's Busy and the quest groups' Eligible
 
 function(need text needle what)
   if(r)
@@ -92,8 +94,8 @@ function(check_all mgr rnd config_h config_cpp conf_dist leave accept facts out)
   need("${rnd}" "    if (!sPlayerbotAIConfig.parkPlayerCommand)\n    {" "switch in the world thread")
   order("${rnd}" "        if (!IsPersistentRosterMember(request.bot))" "        if (!gate.Allow(request.bot, request.player, nowMs, ai::player_park::CooldownMs))" "roster before rate gate")
   order("${rnd}" "        if (!gate.Allow(request.bot, request.player, nowMs, ai::player_park::CooldownMs))" "->HasFriend(bot->GetObjectGuid()))\n            result = \"not_friend\";" "rate gate before friend")
-  order("${rnd}" "            result = \"not_friend\";" "        else if (bot->IsInCombat())\n            result = \"combat\";\n        else if (bot->GetGroup())\n        {" "friend, combat, group in order")
-  order("${rnd}" "        else if (bot->GetGroup())\n        {" "        else if (ParkBot(bot, command == ai::player_park::Command::ParkHere ? \"here\" : \"\", result, ai::park::Source::Player))" "group before ParkBot")
+  order("${rnd}" "            result = \"not_friend\";" "        else if (bot->IsInCombat())\n            result = \"combat\";\n        else if (Group* const group = bot->GetGroup())\n        {" "friend, combat, group in order")
+  order("${rnd}" "        else if (Group* const group = bot->GetGroup())\n        {" "        else if (ParkBot(bot, command == ai::player_park::Command::ParkHere ? \"here\" : \"\", result, ai::park::Source::Player))" "group before ParkBot")
 
   # 4. Auto-leave (design (b)): the bot's own leave as an internal command, park after leave, never a removal here.
   need("${rnd}" "                botAi->SetParkLeavePending(true);\n                botAi->QueueChatCommand(ChatCommandHolder(\"leave\", bot, CHAT_MSG_WHISPER, 0, ChatCommandKind::DoAction));\n                playerParkAfterLeave.push_back({ request, uint32(time(nullptr)) + ai::player_park::LeaveWaitSeconds });" "internal leave + park after leave")
@@ -110,6 +112,10 @@ function(check_all mgr rnd config_h config_cpp conf_dist leave accept facts out)
   need("${leave}" "ShouldStayInGroup(freeBot, bot->GetGroup() != nullptr, selfRequested, selfLedSingleton)" "direct path uses the park rule")
   need("${accept}" "            if (ai->IsParkLeavePending())\n                return false;" "no invite while leaving")
   need("${facts}" "ai->IsParked() || ai->IsParkLeavePending()" "manager skips a leaving bot")
+  need("${facts}" "        !ai->IsParkLeavePending() &&   // twow-repo#561: leaving its group to be parked" "quest groups skip a leaving bot")
+  # Before the leave: another real player's group is never left, and ParkBot's refusals run first.
+  order("${rnd}" "            else if (otherPlayerInCharge)\n                result = \"group\";" "                botAi->SetParkLeavePending(true);" "other player's group refused before the leave")
+  order("${rnd}" "            else if (!bot->IsAlive() || bot->InBattleGround() || bot->GetMap()->Instanceable() || bot->IsTaxiFlying() ||" "                botAi->SetParkLeavePending(true);" "park refusals before the leave")
 
   # 5. Source (c1): player unpark only of a player park; the player park stores Source::Player.
   order("${rnd}" "            if (parked == parkedBots.end())\n                result = \"not_parked\";\n            else if (!ai::park::PlayerMayUnpark(parked->second.source))\n                result = \"gm_parked\";" "                UnparkBot(bot);\n                ok = true;\n                result = \"unparked\";" "source check before unpark")
@@ -158,7 +164,9 @@ probe("self leave stays" leave "        bool const selfRequested = player == bot
 probe("invite while leaving" accept "            if (ai->IsParkLeavePending())\n                return false;" "")
 probe("player unparks a GM park" rnd "            else if (!ai::park::PlayerMayUnpark(parked->second.source))" "            else if (false)")
 probe("source not stored" rnd "SetEventValue(guid, ai::park::PersistEvent, uint32(source)," "SetEventValue(guid, ai::park::PersistEvent, 1,")
-if(NOT caught EQUAL 10)
-  message(FATAL_ERROR "${TAG}: ${caught} negative probes caught, 10 expected")
+probe("pulled out of another player's group" rnd "            else if (otherPlayerInCharge)\n                result = \"group\";\n" "")
+probe("quest groups pick a leaving bot" facts "        !ai->IsParkLeavePending() &&   // twow-repo#561: leaving its group to be parked\n" "")
+if(NOT caught EQUAL 12)
+  message(FATAL_ERROR "${TAG}: ${caught} negative probes caught, 12 expected")
 endif()
-message(STATUS "${TAG}: all checks passed, 10 negative probes caught")
+message(STATUS "${TAG}: all checks passed, 12 negative probes caught")
