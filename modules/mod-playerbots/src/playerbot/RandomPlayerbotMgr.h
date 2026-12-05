@@ -284,7 +284,6 @@ public:
         // twow-repo#541/#551: rndbot park <name|count> [game_tele name], rndbot unpark <name|count|all>.
         std::list<std::string> HandleConsolePark(std::string param);
         std::list<std::string> HandleConsoleUnpark(std::string param);
-        bool IsParkedBot(uint32 guid) const { return parkedBots.count(guid) != 0; }
         // Async database check of a parked bot's homebind (world thread, UpdateResultQueue).
         static void ParkBindCheck(QueryResult* result, uint32 guid);
         std::list<std::string> HandleConsoleCleanMap(std::string param);
@@ -295,6 +294,10 @@ public:
         virtual void OnBotDeleted(uint32 botGuid, uint32 accountId) override;
 
     public:
+        bool IsParkedBot(uint32 guid) const { return parkedBots.count(guid) != 0; }
+        // twow-repo#561 (AiPlayerbot.Park.PlayerCommand.Enable): a whispered park/unpark from a player; any thread,
+        // executed in the world thread by ProcessPlayerParkRequests (public: PlayerbotMgr calls it).
+        void QueuePlayerPark(uint32 botGuid, uint32 playerGuid, uint8 command);
         // The ACTIVE rotation set (the ai_playerbot_random_bots 'add' rows
         // GetBots() caches). Public read-only copy for mod-dungeon-clear's
         // test roster, which must claim characters from OUTSIDE this set:
@@ -426,6 +429,16 @@ public:
         ParkShare parkShare;
         void BuildParkSpots();
         void ProcessParkedBots();
+        // twow-repo#561: whispered player park requests (QueuePlayerPark), drained in the world thread.
+        struct PlayerParkRequest
+        {
+            uint32 bot = 0;
+            uint32 player = 0;
+            uint8 command = 0;
+        };
+        std::mutex playerParkMutex;
+        std::vector<PlayerParkRequest> playerParkRequests;
+        void ProcessPlayerParkRequests();
         bool ParkBot(Player* bot, std::string const& teleName, std::string& reason);
         void UnparkBot(Player* bot);
         // twow-repo#551 (AiPlayerbot.Park.Persist): park state in the bot event store, restored after a login.

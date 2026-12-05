@@ -334,6 +334,14 @@ AiPlayerbot.Park.Persist = 0
 # 1 = on (default since DS6 bundle B, owner 21.11.2026), 0 = off (rollback): as before.
 AiPlayerbot.Park.Seats = 1
 
+# twow-repo#561: PlayerCommand.Enable = 1: a player parks or wakes a persistent roster bot that is on the player's friend
+# list (owner 08.10.2026) by whispering it exactly "park" (inn), "park here" or "unpark". Refused with a whispered reason:
+# not on the friend list, in a group, in combat, and the ParkBot checks (dead, instance, BG, flight, teleport, no spot).
+# One request per bot and player per 10 s. Runs in the world thread; Park.Persist applies as for the console.
+# [Park] state=player_cmd cmd=<park|park_here|unpark> bot=<guid> by=player:<guid> result=<ok|deny> reason=<...>
+# 0 = off (default until the GM acceptance): the whisper is handled as before.
+AiPlayerbot.Park.PlayerCommand.Enable = 0
+
 # Enable Auto join BG - bots randomly join WSG and 2v2 Arena if server is not lagging
 AiPlayerbot.RandomBotAutoJoinBG = 0
 
