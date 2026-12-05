@@ -44,6 +44,14 @@ void FireMageStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "fire spells locked",
         NextAction::array(0, new NextAction("frostbolt", ACTION_NORMAL), NULL)));
+
+    // twow-repo#602 ROT-01 M2 (AiPlayerbot.Rotation.SpecMage): the Fire Blast finisher the base strategy leaves out with the key on.
+    if (sPlayerbotAIConfig.rotationSpecMage)
+    {
+        triggers.push_back(new TriggerNode(
+            "target critical health",
+            NextAction::array(0, new NextAction("fire blast", ACTION_HIGH + 2), NULL)));
+    }
 }
 
 void FireMageStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

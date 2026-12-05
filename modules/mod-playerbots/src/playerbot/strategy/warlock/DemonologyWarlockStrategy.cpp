@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/PlayerbotAIConfig.h"
 #include "WarlockTriggers.h"
 #include "WarlockMultipliers.h"
 #include "DemonologyWarlockStrategy.h"
@@ -33,6 +34,19 @@ ai::NextAction** DemonologyWarlockStrategy::GetDefaultCombatActions()
 void DemonologyWarlockStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     WarlockStrategy::InitCombatTriggers(triggers);
+
+    // twow-repo#602 ROT-01 W2 (AiPlayerbot.Rotation.SpecWarlock): demonology keeps Immolate up and funnels health into a hurt pet
+    // while the bot itself is safe (guards in SpecRotationPolicy.h FunnelWanted).
+    if (sPlayerbotAIConfig.rotationSpecWarlock)
+    {
+        triggers.push_back(new TriggerNode(
+            "health funnel",
+            NextAction::array(0, new NextAction("health funnel", ACTION_HIGH), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "immolate",
+            NextAction::array(0, new NextAction("immolate", ACTION_NORMAL + 1), NULL)));
+    }
 }
 
 void DemonologyWarlockStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

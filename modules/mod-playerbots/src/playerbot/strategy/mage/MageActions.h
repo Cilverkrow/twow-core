@@ -321,6 +321,19 @@ namespace ai
     public:
         CastConeOfColdAction(PlayerbotAI* ai) : CastMeleeAoeSpellAction(ai, "cone of cold", 10.0f) {}
     };
+
+    // twow-repo#602 ROT-01 M4 (AiPlayerbot.Rotation.SpecMage): Turtle arcane spells, used only by the arcane rules with the key on.
+    class CastArcaneRuptureAction : public CastSpellAction
+    {
+    public:
+        CastArcaneRuptureAction(PlayerbotAI* ai) : CastSpellAction(ai, "arcane rupture") {}
+    };
+
+    class CastArcaneSurgeAction : public CastSpellAction
+    {
+    public:
+        CastArcaneSurgeAction(PlayerbotAI* ai) : CastSpellAction(ai, "arcane surge") {}
+    };
     
     BUFF_ACTION(CastSummonWaterElementalAction, "summon water elemental");
 

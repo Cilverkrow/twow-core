@@ -63,6 +63,7 @@
 #include "playerbot/LevelGuardPolicy.h"   // twow-repo#601 cand4 lever (ii): config clamps + the startup grid
 #include "playerbot/R01CohortPolicy.h"
 #include "playerbot/LosCachePolicy.h"   // twow-repo#602 (Rotation.LosCacheMs): the read's bounds
+#include "playerbot/SpecRotationPolicy.h"   // twow-repo#602 ROT-01 P1 (Rotation.SpecMage / Rotation.SpecWarlock): the 0/1 clamp
 #include "playerbot/RescueHubPolicy.h"   // twow-repo#575 RG-a (QuestRescue.HomeHubs): the mode clamp
 #include "playerbot/QuestRescueSlotPolicy.h"   // twow-repo#703 item 1 (QuestRescue.NoTargetFreeSlot): the mode clamp
 #include "playerbot/ResurrectDelayPolicy.h"   // twow-repo#575 H3 (Revive.DelayResurrectRequest): the mode clamp
@@ -643,6 +644,17 @@ bool PlayerbotAIConfig::Initialize()
     rotationSpecFromPath = config.GetIntDefault("AiPlayerbot.Rotation.SpecFromPath", 0);
     if (rotationSpecFromPath > 2)
         rotationSpecFromPath = 0;   // twow-repo#601 (CohortPolicy mode 3, CLI-Deep audit 31.10.): an unknown mode is off, as before
+    {
+        // twow-repo#602 ROT-01 P1 spec rotations mage/warlock: only 0 or 1; any other value leaves the rules off with an error line.
+        bool specMageBad = false;
+        rotationSpecMage = ai::spec_rotation::ClampMode(config.GetIntDefault("AiPlayerbot.Rotation.SpecMage", 0), specMageBad);
+        if (specMageBad)
+            sLog.outError("[SpecRotation] AiPlayerbot.Rotation.SpecMage takes only 0 or 1; the mage rules stay off (0)");
+        bool specWarlockBad = false;
+        rotationSpecWarlock = ai::spec_rotation::ClampMode(config.GetIntDefault("AiPlayerbot.Rotation.SpecWarlock", 0), specWarlockBad);
+        if (specWarlockBad)
+            sLog.outError("[SpecRotation] AiPlayerbot.Rotation.SpecWarlock takes only 0 or 1; the warlock rules stay off (0)");
+    }
     rotationTankKitFromLevel = config.GetIntDefault("AiPlayerbot.Rotation.TankKitFromLevel", 0);   // twow-repo#602 tank count
     // twow-repo#602 tank3 crossover (OB-00 31.10.2026): 3 = only cohort A (CohortPolicy ModeOnlyA; unit 1 = 2, unit 2 = 3).
     if (rotationTankKitFromLevel > 3)
@@ -3004,6 +3016,8 @@ bool PlayerbotAIConfig::Initialize()
             {"Rotation.RetargetEmptyTrace", Value(rotationRetargetEmptyTrace)},
             {"Rotation.RogueTankStance", Value(rotationRogueTankStance)},
             {"Rotation.SpecFromPath", Value(rotationSpecFromPath)},
+            {"Rotation.SpecMage", Value(rotationSpecMage)},
+            {"Rotation.SpecWarlock", Value(rotationSpecWarlock)},
             {"Rotation.TankKitFromLevel", Value(rotationTankKitFromLevel)},
             {"Rotation.TankRoguePoison", Value(rotationTankRoguePoison)},
             {"Rotation.UnreachableGiveUp", Value(rotationUnreachableGiveUp)},

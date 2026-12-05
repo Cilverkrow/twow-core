@@ -184,6 +184,8 @@ namespace ai
                 creators["ice lance"] = [](PlayerbotAI* ai) { return new IceLanceTrigger(ai); };
                 creators["fire spells locked"] = [](PlayerbotAI* ai) { return new FireSpellsLocked(ai); };
                 creators["cold snap"] = [](PlayerbotAI* ai) { return new ColdSnapTrigger(ai); };
+                creators["arcane rupture"] = [](PlayerbotAI* ai) { return new ArcaneRuptureTrigger(ai); };  // twow-repo#602 ROT-01 M4 (Rotation.SpecMage)
+                creators["arcane surge"] = [](PlayerbotAI* ai) { return new ArcaneSurgeTrigger(ai); };  // twow-repo#602 ROT-01 M4 (Rotation.SpecMage)
                 creators["ice barrier"] = [](PlayerbotAI* ai) { return new IceBarrierTrigger(ai); };
                 creators["blast wave"] = [](PlayerbotAI* ai) { return new BlastWaveTrigger(ai); };  // twow-repo#568 (D35)
                 creators["hot streak"] = [](PlayerbotAI* ai) { return new HotStreakTrigger(ai); };
@@ -252,6 +254,8 @@ namespace ai
                 creators["summon water elemental"] = [](PlayerbotAI* ai) { return new CastSummonWaterElementalAction(ai); };
                 creators["ice lance"] = [](PlayerbotAI* ai) { return new CastIceLanceAction(ai); };
                 creators["cold snap"] = [](PlayerbotAI* ai) { return new CastColdSnapAction(ai); };
+                creators["arcane rupture"] = [](PlayerbotAI* ai) { return new CastArcaneRuptureAction(ai); };  // twow-repo#602 ROT-01 M4
+                creators["arcane surge"] = [](PlayerbotAI* ai) { return new CastArcaneSurgeAction(ai); };  // twow-repo#602 ROT-01 M4
                 creators["dragon's breath"] = [](PlayerbotAI* ai) { return new CastDragonsBreathAction(ai); };
                 creators["blast wave"] = [](PlayerbotAI* ai) { return new CastBlastWaveAction(ai); };
                 creators["living bomb"] = [](PlayerbotAI* ai) { return new CastLivingBombAction(ai); };
