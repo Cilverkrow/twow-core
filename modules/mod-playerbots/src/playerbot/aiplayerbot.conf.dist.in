@@ -1217,6 +1217,15 @@ AiPlayerbot.QuestLoop.GiverTakerDone = 0
 AiPlayerbot.QuestLoop.RelationWorkNoGrind = 0
 AiPlayerbot.QuestLoop.RelationArriveRpgTarget = 0
 AiPlayerbot.QuestLoop.TurnInWorkDeathNotRoute = 0
+# AiPlayerbot.QuestScriptCredit (bug fix; default 0, 1 only after the acceptance unit and OB-10; restart-only): quests whose objective
+# is a kill credit on a helper creature without spawn, given by a GameObject script on use (table in QuestScriptCreditPolicy.h:
+# 40003 "Hookah for Your Troubles", GO 2010700 Shagu's Shisha). 1 = the GO becomes the quest's travel objective (one boot line per
+# row "[QuestScriptCredit] boot ... result=ok|skip:<reason>"), on arrival it is the rpg target with "rpg use" next (re-set in WORK
+# at most once per 10 s and 5 times per phase, then "event=reassert_cap"), the bot may use the spawn in GO_STATE_ACTIVE, at most 2
+# uses per bot and quest; one "[QuestScriptCredit] ... result=credit|no_effect" line per use. Roster bots on their own (not in a
+# group, no player master). The script casts 26389 on the user (inebriation + 26390, a dummy glow aura). 0 = off (default); any
+# other value is off and logged at load.
+AiPlayerbot.QuestScriptCredit = 0
 # twow-repo#726 W10 (bug fix): a group leader waiting for a member added the wait to the travel target's clock. A progress-aware
 # quest trip has no clock, so it got one of a few seconds from the trip start and was dropped. 1 = such a trip keeps no clock; the
 # wait itself is unchanged. "[LeaderWait] state=clockless applied=0|1" counts the case in every mode (at most one per bot and minute).

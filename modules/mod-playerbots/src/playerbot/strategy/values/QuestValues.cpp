@@ -12,6 +12,7 @@
 #include "playerbot/EliteQuestPolicy.h"   // WS30-ELITE-QUEST-01: deferred elite entries (rank set, counters)
 #include <chrono>
 #include "playerbot/RepeatableTurnInPolicy.h"   // twow-repo#716 BOT-16: QuestTurnIn.RepeatableAutoComplete
+#include "playerbot/QuestScriptCreditPolicy.h"   // AiPlayerbot.QuestScriptCredit: script-credit GO as quest objective
 #include "Formulas.h"
 #include "playerbot/strategy/deathknight/DKActions.h"
 
@@ -154,6 +155,23 @@ EntryQuestRelationMap EntryQuestRelationMapValue::Calculate()
 	rMap[29175][12801] |= (uint8)TravelDestinationPurpose::QuestObjective1; //[Highlord Tirion Fordring][The Light of Dawn]    
 	
 #endif
+	// AiPlayerbot.QuestScriptCredit (bug fix, default 0, restart-only): a script-credit quest's objective is a helper creature with no
+	// spawn, so the loop above gives it no travel destination. With the key on, the GO whose script gives the credit becomes the
+	// objective (negative entry, as 190767 above), only if the quest template still names the helper; one boot line per row.
+	// Key 0: nothing here runs, the map is unchanged.
+	if (ai::quest_script_credit::KeyOn(sPlayerbotAIConfig.questScriptCredit))
+	{
+		for (ai::quest_script_credit::Row const& row : ai::quest_script_credit::kTable)
+		{
+			Quest const* const quest = sObjectMgr.GetQuestTemplate(row.quest);
+			char const* const skip = ai::quest_script_credit::BootSkipReason(quest != nullptr,
+				quest && row.objective < QUEST_OBJECTIVES_COUNT ? quest->ReqCreatureOrGOId[row.objective] : 0,
+				sObjectMgr.GetCreatureTemplate(row.helper) != nullptr, sObjectMgr.GetGameObjectInfo(row.go) != nullptr, row);
+			if (!skip)
+				rMap[-int32(row.go)][row.quest] |= ai::quest_script_credit::ObjectiveFlag(row);
+			sLog.outBasic("%s", ai::quest_script_credit::FormatBootLine(row, skip).c_str());
+		}
+	}
 	return rMap;
 }
 

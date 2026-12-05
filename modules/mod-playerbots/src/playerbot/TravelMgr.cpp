@@ -1447,6 +1447,64 @@ void TravelTarget::SetRelationRpgTarget()
     TraceQuestCommit(tDestination, "progress", "rpg_target");
 }
 
+// AiPlayerbot.QuestScriptCredit (bug fix, default 0; the caller tests the key): at a script-credit objective (QuestScriptCreditPolicy.h,
+// a table GO as negative entry) the nearest GO of the entry within kSearchYards on the bot's map becomes the rpg target with
+// "rpg use" next, so the use runs at once instead of a weighted random rpg pick, which never picks a GO_STATE_ACTIVE object
+// (ChooseRpgTargetAction skips it). arrival = true: a new WORK phase (the re-assert bound starts again). arrival = false (H3b, in
+// WORK): only when the target was dropped (MoveToRpgTarget, RpgCancel), at most once per kReassertGapMs and kMaxReasserts per phase
+// (OB-10 d-1); at the cap one reassert_cap line and the bot leaves the GO for this phase. Only a roster bot on its own (as
+// SetRelationRpgTarget), with no active player master ("rpg use" cannot fire for it), alive, out of combat, while the objective is
+// open and the bot has used the GO fewer than kMaxUses times for the quest.
+void TravelTarget::SetQuestScriptUseRpgTarget(bool arrival)
+{
+    ai::quest_script_credit::Row const* const row =
+        tDestination ? ai::quest_script_credit::RowForDestinationEntry(tDestination->GetEntry()) : nullptr;
+    if (!row || !dynamic_cast<QuestObjectiveTravelDestination const*>(tDestination))
+        return;
+
+    if (arrival)
+        questScriptReassert = ai::quest_script_credit::ReassertState();
+
+    if (!sRandomPlayerbotMgr.IsPersistentRosterMember(bot->GetGUIDLow()) || ai->HasRealPlayerMaster() || ai->HasActivePlayerMaster() ||
+        bot->GetGroup() || !bot->IsAlive() || bot->IsInCombat())
+        return;
+
+    if (!AI_VALUE2(bool, "need quest objective", ai::quest_script_credit::NeedQualifier(*row)))
+        return;
+
+    uint32 const uses = uint32(std::max(0, AI_VALUE2(int, "manual int", ai::quest_script_credit::UsesQualifier(*row))));
+    if (uses >= ai::quest_script_credit::kMaxUses)
+        return;
+
+    // Still the GO: nothing to set (a re-assert counts only a real re-set).
+    GuidPosition const current = context->GetValue<GuidPosition>("rpg target")->Get();
+    if (current && current.IsGameObject() && current.GetEntry() == row->go)
+        return;
+
+    if (!arrival)
+    {
+        switch (ai::quest_script_credit::NextReassert(questScriptReassert, WorldTimer::getMSTime()))
+        {
+        case ai::quest_script_credit::Reassert::Set:
+            break;
+        case ai::quest_script_credit::Reassert::Cap:
+            sLog.outBasic("%s", ai::quest_script_credit::FormatCapLine(bot->GetGUIDLow(), bot->GetLevel(), *row,
+                questScriptReassert.count, uses).c_str());
+            return;
+        default:
+            return;
+        }
+    }
+
+    // One bounded grid search on the bot's own map.
+    GameObject* const go = bot->FindNearestGameObject(row->go, ai::quest_script_credit::kSearchYards);
+    if (!go)
+        return;
+
+    context->GetValue<GuidPosition>("rpg target")->Set(GuidPosition(go));
+    context->GetValue<std::string>("next rpg action")->Set("rpg use");
+}
+
 // twow-repo#333 P1-aa (AiPlayerbot.ProfessionTraining.TripNoGrind, OB-00 04.11.2026 after M1r run 8): at the trip's vendor / trainer the
 // NPC becomes the rpg target with "rpg buy" / "rpg train" as the next rpg action, so the purchase / training runs at once instead of a
 // weighted random rpg pick. One bounded grid search per arrival; no status, retry or expiry change. With ProfessionTraining.Trace one
@@ -3324,6 +3382,9 @@ void TravelTarget::CheckStatus()
             if (ai::cohort::Applies(sPlayerbotAIConfig.questLoopRelationArriveRpgTarget, bot->GetGUIDLow()) &&
                 sRandomPlayerbotMgr.IsPersistentRosterMember(bot->GetGUIDLow()) && !ai->HasRealPlayerMaster() && !bot->GetGroup())
                 SetRelationRpgTarget();
+            // AiPlayerbot.QuestScriptCredit (default 0): at a script-credit objective its GO becomes the rpg target, "rpg use" next.
+            if (ai::quest_script_credit::KeyOn(sPlayerbotAIConfig.questScriptCredit))
+                SetQuestScriptUseRpgTarget(true);
             // twow-repo#333 P1-aa (ProfessionTraining.TripNoGrind): at the trip's vendor / trainer "rpg buy" / "rpg train" is set up at
             // once (rpg target + next rpg action). No open profession trip, switch 0 or another cohort: professionTrip is 0, as before.
             if (professionTrip)
@@ -3409,6 +3470,11 @@ void TravelTarget::CheckStatus()
             }
         }
     }
+
+    // AiPlayerbot.QuestScriptCredit (default 0), H3b: in WORK at a script-credit objective a dropped rpg target is set again, bounded
+    // per phase (OB-10 d-1). Key 0: one config read.
+    if (ai::quest_script_credit::KeyOn(sPlayerbotAIConfig.questScriptCredit) && GetStatus() == TravelStatus::TRAVEL_STATUS_WORK)
+        SetQuestScriptUseRpgTarget(false);
 
     if (GetStatus() != TravelStatus::TRAVEL_STATUS_COOLDOWN)
     {
