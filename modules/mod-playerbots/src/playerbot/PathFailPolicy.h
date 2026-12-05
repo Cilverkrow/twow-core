@@ -44,7 +44,98 @@ struct RouteFailDetail
     float endLegBestDz = 0.0f;         // ... its end's height minus the target's
     std::uint32_t endLegBestPts = 0;   // ... its point count
     float startLegBestGap = -1.0f;     // the failed start leg that came closest: 2D distance of its end from the start node (-1 = none)
+    // twow-repo#575 F4-2 (AiPlayerbot.Path.HearthFromBotNode): -1 = switch off (no field, the line as before), 0 = hearthstone
+    // not usable (no fallback), 1 = the fallback ran without a route. A fallback route is no failure ([HearthRoute] result=route).
+    std::int8_t hearth = -1;
 };
+
+// twow-repo#575 F4-2: " hearth=N" at the very end of [RouteFailDetail], empty with the switch off.
+inline std::string FormatHearthField(RouteFailDetail const& d)
+{
+    if (d.hearth < 0)
+        return std::string();
+    return d.hearth ? " hearth=1" : " hearth=0";
+}
+
+// twow-repo#575 F4-2 (upstream d5fd5877, AiPlayerbot.Path.HearthFromBotNode, default 0): after every node pair failed, the
+// hearthstone fallback builds a node at the bot ("Bot Pos") and asks the node A* for a route over a portal stub (hearthstone
+// 8690, mage teleports). The A* dropped that node at once - an unlinked node has no precomputed reach (hasRouteTo) - so the
+// fallback never routed. Upstream lets the bot node through; alone that hearths a bot home for a failed short hop (live pin 3s,
+// 04.12.2026: 1342 of 1485 same-map fallback cases under 300 yd). With the switch a stub from the bot node needs all of:
+//  - its landing node reaches the goal (the node's cached reach; the landing node itself counts),
+//  - same map: walking bot -> goal (3D / run speed) takes longer than HearthMinWalkSeconds - a fixed floor, upstream's own
+//    "walk if under 10 minutes" without the stub cost's death discount ((10 - deaths) min: 2 s at 10 deaths, uint32 wrap above),
+//  - same map: the landing node lies nearer the goal than the bot (progress),
+//  - the landing node lies on the goal's map (a map change lands on the goal's continent; ships and zeppelins came first, the
+//    fallback runs only after every node route, theirs included, failed).
+enum class HearthGate : std::uint8_t
+{
+    Allow = 0,
+    NoRoute,      // the landing node does not reach the goal
+    ShortWalk,    // same map, walkable within the floor
+    NoProgress,   // same map, the landing node is not nearer the goal
+    OtherMap      // the landing node lies on another map than the goal
+};
+
+constexpr float HearthMinWalkSeconds = 600.0f;
+constexpr float HearthDefaultRunSpeed = 7.0f;
+
+inline HearthGate CheckBotNodeStub(bool landReachesGoal, bool botGoalSameMap, float botToGoal, bool landGoalSameMap, float landToGoal,
+    float runSpeed)
+{
+    if (!landReachesGoal)
+        return HearthGate::NoRoute;
+    if (!landGoalSameMap)
+        return HearthGate::OtherMap;
+    if (!botGoalSameMap)
+        return HearthGate::Allow;
+    float const speed = runSpeed > 0.0f ? runSpeed : HearthDefaultRunSpeed;
+    if (!(botToGoal / speed > HearthMinWalkSeconds))
+        return HearthGate::ShortWalk;
+    if (!(landToGoal < botToGoal))
+        return HearthGate::NoProgress;
+    return HearthGate::Allow;
+}
+
+// The hearthstone stub cost of the node A* (TravelNodeMap::getRoute), unchanged from upstream: max(2, (10 - deaths) * MINUTE) in
+// uint32. It only orders the A*; the test pins why the gate must not use it (60 s at 9 deaths, 2 s at 10, a uint32 wrap above).
+inline std::uint32_t UpstreamHearthStubSeconds(std::uint32_t deaths)
+{
+    return std::max(std::uint32_t(2), std::uint32_t((10 - deaths) * 60u));
+}
+
+// What the gate said for the stubs of one fallback (all end nodes), plus end nodes skipped for a failed end leg.
+struct HearthTrace
+{
+    std::uint32_t allow = 0;
+    std::uint32_t noRoute = 0;
+    std::uint32_t shortWalk = 0;
+    std::uint32_t noProgress = 0;
+    std::uint32_t otherMap = 0;
+    std::uint32_t badEnd = 0;
+
+    void Note(HearthGate gate)
+    {
+        switch (gate)
+        {
+            case HearthGate::Allow: ++allow; break;
+            case HearthGate::NoRoute: ++noRoute; break;
+            case HearthGate::ShortWalk: ++shortWalk; break;
+            case HearthGate::NoProgress: ++noProgress; break;
+            case HearthGate::OtherMap: ++otherMap; break;
+        }
+    }
+};
+
+inline std::string FormatHearthTrace(HearthTrace const& t)
+{
+    char buf[160];
+    int const w = std::snprintf(buf, sizeof(buf), " allow=%u gate_no_route=%u gate_short_walk=%u gate_no_progress=%u gate_other_map=%u bad_end=%u",
+        t.allow, t.noRoute, t.shortWalk, t.noProgress, t.otherMap, t.badEnd);
+    if (w <= 0)
+        return std::string();
+    return std::string(buf, std::size_t(w) < sizeof(buf) ? std::size_t(w) : sizeof(buf) - 1);
+}
 
 // twow-repo#575: keeps the leg whose last point came closest (2D) to its goal; the height difference and the point count of that
 // leg when asked for. An empty leg is no leg.
@@ -125,6 +216,9 @@ struct Counters
 };
 
 inline Counters& SharedCounters() { static Counters counters; return counters; }
+
+// twow-repo#575 F4-2: [HearthRoute] (failed = fallbacks, logged = lines).
+inline Counters& HearthCounters() { static Counters counters; return counters; }
 
 // twow-repo#575 (QFO 41747, AiPlayerbot.Path.PartialNoop): a target on a navmesh island (Tower of Azora, 22.10.2026) gets a
 // partial path that ends short of it; once the bot stands at that end every MoveTo built the same path again, moved nowhere
