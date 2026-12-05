@@ -117,9 +117,10 @@ string(REGEX MATCHALL "outDetail->" writes "${route}")
 string(REGEX MATCHALL "if \\(outDetail" guards "${route}")
 list(LENGTH writes n_writes)
 list(LENGTH guards n_guards)
-# 16 writes + 7 for the live-3s diagnosis (04.12.2026), all in the loop-result block after the loop.
-if(NOT n_guards EQUAL 7 OR NOT n_writes EQUAL 23)
-  message(FATAL_ERROR "#575: getRoute must fill the detail only inside its 7 'if (outDetail' blocks (guards ${n_guards}, writes ${n_writes})")
+# 16 writes + 7 for the live-3s diagnosis (04.12.2026), all in the loop-result block after the loop; + 2 guarded hearth= writes
+# of F4-2 (AiPlayerbot.Path.HearthFromBotNode) in the hearthstone fallback.
+if(NOT n_guards EQUAL 9 OR NOT n_writes EQUAL 25)
+  message(FATAL_ERROR "#575: getRoute must fill the detail only inside its 9 'if (outDetail' blocks (guards ${n_guards}, writes ${n_writes})")
 endif()
 # pairs on every path (successes too; the #430 L0 trace reads it from the detail).
 require_text("${route}" "            ++routePairs;\n            if (outDetail)   // twow-repo#575 (PATH-01 #1): pairs on every path (also successes, for the #430 L0 trace)\n                outDetail->pairs = routePairs;" "pairs after every pair")
@@ -166,7 +167,7 @@ foreach(field astarSame astarNoRoute astarExhausted endLegBestGap endLegBestDz e
 endforeach()
 require_text("${policy}" "inline std::string FormatDiag(RouteFailDetail const& d, std::string const& destKind, std::int32_t destEntry, float destDist)" "appendix formatter")
 require_text("${policy}" "\" astar_same=%u astar_noroute=%u astar_exhausted=%u endleg_best_gap=%.1f \"\n        \"endleg_best_dz=%.1f endleg_best_pts=%u startleg_best_gap=%.1f dest_kind=%s dest_entry=%d dest_d=%.0f\"" "appendix fields")
-require_text("${log}" "(d.earlySkip ? \" early_skip=1\" : \"\") +\n        path_fail::FormatDiag(d, destKind, destEntry, destDist);" "appendix last in the suffix")
+require_text("${log}" "(d.earlySkip ? \" early_skip=1\" : \"\") +\n        path_fail::FormatDiag(d, destKind, destEntry, destDist) + path_fail::FormatHearthField(d);" "appendix, then the F4-2 hearth field last in the suffix")
 require_order("${log}" "counters.Take(sPlayerbotAIConfig.pathRouteFailDetailLinesPerMinute)" "AI_VALUE(TravelTarget*, \"travel target\")" "travel target read only for a logged line")
 # [Unreachable] guid / dz only with the switch; the line is the old one with it off.
 read_source("PlayerbotAI.cpp" ai_cpp)

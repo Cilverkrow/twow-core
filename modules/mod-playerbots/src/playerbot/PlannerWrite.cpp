@@ -97,6 +97,10 @@ ExpireStep Expire(PlayerbotAI* ai, Pick const& pick, PlanState const& st, std::u
     f.pickZone = pick.zone;
     f.repeat = st.expiredKey == pick.key && st.expiredSinceMs == pick.sinceMs;
     f.fallbackBlock = FallbackBlocks(st.fallbackAtMs, nowMs, minBindMs);
+    // BH-1 #1(a) (Planner.NoGrindTripDeny, default 0): a bot without grind trips (GrindMode 2 or QuestFirstOrder) would only take
+    // its quest target back after the expire; asked only for a grind pick with the key on (in the bot's FixCohort, twow-repo#776).
+    f.noGrindTrip = f.pickGrind && ai->GetBot() && FixValue(sPlayerbotAIConfig.plannerFixCohort,
+        sPlayerbotAIConfig.plannerNoGrindTripDeny, ai->GetBot()->GetGUIDLow()) != 0 && ai->IsQuestNoGrindTrip();
     gate = ExpireCheck(f.phase, pick.forced);
     ExpireStep const step = ExpireDecide(f, gate);
     if (step != ExpireStep::Go)

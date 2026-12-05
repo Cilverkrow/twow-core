@@ -24,6 +24,7 @@
 
 #include "ObjectGridLoader.h"
 #include "UpdateData.h"
+#include <atomic>
 #include <iostream>
 #include <memory>
 
@@ -120,6 +121,9 @@ namespace MaNGOS
     {
         uint32 i_timeDiff;
         uint32 i_now;
+        // twow-repo#807 (PerformanceLog.CellsSlowMs): set only during a cells phase with the switch, else nullptr (no count).
+        std::atomic<uint32>* i_creatures = nullptr;
+        std::atomic<uint32>* i_gameObjects = nullptr;
         explicit ObjectUpdater(const uint32 &diff, uint32 now) : i_timeDiff(diff), i_now(now) {}
         template<class T> void Visit(GridRefManager<T> &m);
         void Visit(PlayerMapType &) {}

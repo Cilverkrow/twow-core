@@ -330,6 +330,7 @@ namespace ai
     private:
         void InitCombatMultipliers(std::list<Multiplier*>& multipliers) override;
         void InitNonCombatMultipliers(std::list<Multiplier*>& multipliers) override;
+        void InitNonCombatTriggers(std::list<TriggerNode*>& triggers) override;   // CLI-Deep 05911ee7: "feral stealth idle"
     };
 
     class DpsFeralDruidPowershiftStrategy : public Strategy

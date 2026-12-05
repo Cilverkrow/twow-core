@@ -14,6 +14,7 @@
 #include "playerbot/TravelMgr.h"
 #include "playerbot/ActionTrail.h"
 #include "playerbot/BotUpdateTrace.h"
+#include "playerbot/BotCostPolicy.h"   // BOT-COST-01 (twow-repo#808, BotCostTrace): the per-bot cost record and the bucket table
 #include "playerbot/GroupOps.h"
 #include "playerbot/CohortPolicy.h"
 #include "playerbot/KnownSpellNodesPolicy.h"   // twow-repo#602 (Rotation.KnownSpellNodes)
@@ -68,6 +69,26 @@ namespace
             case BotState::BOT_STATE_REACTION: return "reaction";
             default: return "other";
         }
+    }
+
+    // BOT-COST-01 (twow-repo#808, AiPlayerbot.BotCostTrace): one evaluated action's measured time (the trail's us, no clock read
+    // of its own) into the bot's record. The bucket, key and cut name are set once per Action object; after that the hot path
+    // compares no strings and allocates nothing. Combat = every action of the combat engine. The per-action name work (slowest
+    // action, loop slots) only for a sampled bot; executed = the outcome "OK".
+    void NoteActionCost(ai::bot_cost::Record& rec, Action* action, char const* outcome, std::uint64_t us, bool combat)
+    {
+        if (!action)
+            return;
+        if (action->costBucket == ai::bot_cost::Unset)
+        {
+            std::string const name = action->getName();
+            action->costKey = ai::bot_cost::KeyOfName(name.c_str());
+            ai::bot_cost::CopyName(action->costName, name.c_str());
+            action->costBucket = ai::bot_cost::BucketOfName(name.c_str());
+        }
+        rec.AddBucket(combat ? ai::bot_cost::Combat : ai::bot_cost::Bucket(action->costBucket), us);
+        if (rec.sampled)
+            rec.NoteAction(action->costKey, action->costName, us, outcome && outcome[0] == 'O' && outcome[1] == 'K' && !outcome[2]);
     }
 }
 
@@ -285,12 +306,40 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
     else if (traceUs)
         LogAction("TIME:values %lluus triggers %lluus", (unsigned long long)valuesUs,
             (unsigned long long)triggersUs);
+    // BOT-COST-01 (twow-repo#808, AiPlayerbot.BotCostTrace, needs BotUpdateTrace): the two phase times into this bot's record
+    // (no clock read of its own); each evaluated action follows in logOutcome. Off: one config read, nothing written.
+    ai::bot_cost::Record* const costRecord = traceUs && sPlayerbotAIConfig.botCostTrace ? &ai->CostRecord() : nullptr;
+    bool const costCombat = state == BotState::BOT_STATE_COMBAT;
+    if (costRecord)
+    {
+        costRecord->AddBucket(ai::bot_cost::Values, valuesUs);
+        costRecord->AddBucket(ai::bot_cost::Triggers, triggersUs);
+    }
     PushDefaultActions();
 
-    auto logOutcome = [this, traceUs](Action* action, char const* outcome, std::uint64_t startUs)
+    // BOT-COST-01: the action's us is read once and goes into the trail (the same text as before) and, with the switch, the record.
+    // One popped action can log twice from the same start (PREREQ, then OK / FAILED / IMPOSSIBLE when no prerequisite was pushed):
+    // the record takes only the time not booked yet for that start, so the buckets never count a span twice.
+    std::uint64_t costPopStartUs = 0;
+    std::uint64_t costPopBookedUs = 0;
+    auto logOutcome = [this, traceUs, costRecord, costCombat, &costPopStartUs, &costPopBookedUs](Action* action, char const* outcome,
+        std::uint64_t startUs)
     {
         if (traceUs)
-            LogAction("A:%s - %s %lluus", action->getName().c_str(), outcome, (unsigned long long)ai::bot_update::SinceUs(startUs));
+        {
+            std::uint64_t const us = ai::bot_update::SinceUs(startUs);
+            if (costRecord)
+            {
+                if (startUs != costPopStartUs)
+                {
+                    costPopStartUs = startUs;
+                    costPopBookedUs = 0;
+                }
+                NoteActionCost(*costRecord, action, outcome, us > costPopBookedUs ? us - costPopBookedUs : 0, costCombat);
+                costPopBookedUs = us;
+            }
+            LogAction("A:%s - %s %lluus", action->getName().c_str(), outcome, (unsigned long long)us);
+        }
         else
             LogAction("A:%s - %s", action->getName().c_str(), outcome);
     };

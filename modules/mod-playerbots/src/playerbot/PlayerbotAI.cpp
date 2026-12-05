@@ -28,6 +28,8 @@
 #include "playerbot/TeleportAckThreadPolicy.h"   // twow-repo#563 X5 (ThreadSafeTeleportAck)
 #include "playerbot/Supervisor.h"   // A3 step 3 (AiPlayerbot.Supervisor): the per-bot supervisor scaffold
 #include "playerbot/PlannerWrite.h"   // A3 step 3 planner P-3a: the plan attempt's feasibility buffer (class P)
+#include "playerbot/BandTablePolicy.h"   // P2 review (ActivityTrace.DeathContext): the band row fields of the [DeathContext] line
+#include "playerbot/DeathContextPolicy.h"   // P2 review (ActivityTrace.DeathContext): the killer rule and the line format
 #include "playerbot/CombatRule.h"   // A3 step 5 (AiPlayerbot.CombatRule.ProgressGuard): limits, counters, CombatLoop event
 #include "playerbot/QuestBook.h"    // A3 step 2 (AiPlayerbot.QuestBook): the per-bot quest book core
 #include "playerbot/QuestNeedPolicy.h"    // A3 step 2 H5 (QuestBook.NeedPerObjective): the per-bot cap and hour lines
@@ -2174,6 +2176,9 @@ ai::quest_feasibility::Reason PlayerbotAI::QuestFeasibilityReason(Quest const* q
     // twow-repo#601 R01 v4: S3Cohort - the one choke point of the feasibility rule (accept, item, giver trip, log drop)
     if (!sPlayerbotAIConfig.questFeasibilityEnable || !bot || !quest || !sPlayerbotAIConfig.S3For(bot->GetGUIDLow()))
         return ai::quest_feasibility::Reason::None;
+    // QFEAS-C (OB-10 Nachtrag 2): QuestFeasibility.Cohort, ANDed with S3For - the Enable group only, CraftOnlySkip has its own gate
+    if (!sPlayerbotAIConfig.FeasibilityFor(bot->GetGUIDLow()))
+        return ai::quest_feasibility::Reason::None;
 
     uint32 const questId = quest->GetQuestId();
     ai::quest_feasibility::Facts facts;
@@ -2648,6 +2653,15 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     // also while parked; the core autosave timer is held back meanwhile. Off: the core saves as before.
     if (sPlayerbotAIConfig.botSaveIntervalSeconds)
         UpdateBotSave();
+
+    // U1 (AiPlayerbot.Food.EatAtCritical): count critical-health episodes in both cohorts. Off: one config read.
+    if (sPlayerbotAIConfig.foodEatAtCritical)
+        UpdateEatCriticalTrace();
+
+    // twow-repo#602 ROT-01 (AiPlayerbot.Rotation.ArcanePowerManaGuard): every mage samples its own Arcane Power aura, with the
+    // guard on or off (OB-10 05.12. (a)), so both arms count the deaths. Others: one class compare.
+    if (bot->getClass() == CLASS_MAGE)
+        UpdateArcanePowerSample();
 
     // twow-repo#541/#551 (rndbot park): a parked bot out of combat thinks every ai::park::AiIntervalMs.
     if (parked)
@@ -4314,6 +4328,13 @@ void PlayerbotAI::OnDeath()
                     ++deathAttackers;
             }
 
+            // P2 planner review 282711fa section 3 (OB-10 e8ed76b9; AiPlayerbot.ActivityTrace.DeathContext, default 0): one
+            // [DeathContext] line per death - the killer's entry, level, rank and elite flag, the planner's pick and tier, the quest level
+            // against the bot level and the bot's band row. Log only; deaths.csv above stays byte-identical. Here, before the consumers
+            // below change anything (danger map, grind avoid, OnDeathAtDestination expires the target, the current target is cleared).
+            if (sPlayerbotAIConfig.activityTraceDeathContext)
+                LogDeathContext();
+
             // Lever 2 shadow (CLI-ROT 22.11.2026, OB-10 d947fa34): one [Lever2] death line per death of a roster bot on its own in the
             // open world while CampBlock or the GrindAvoid lever computes - whether the death position lay in the bot's active camp ring
             // and whether the killer entry was lever-avoided, both BEFORE this death is recorded below, and whether the bot's last judged
@@ -4836,6 +4857,47 @@ void PlayerbotAI::TraceTransportDeckDiag()
         bot->GetGUIDLow(), transport->GetEntry(), transport->GetGUIDLow(), bot->GetMapId(), bot->GetInstanceId(),
         transportDeckDiagLines, sinceAck, sinceMapChange, here.distance(WorldPosition(transport)), onStatic ? 1u : 0u,
         onDeck ? 1u : 0u, fixedRide ? 1u : 0u, used ? 1u : 0u, GetMaster() ? 1u : 0u, bot->GetTransOffsetZ());
+}
+
+// U1 (AiPlayerbot.Death.AcceptResurrectFirst, mode != 0): the bot answered an offer; waited_ms since the offer arrived.
+void PlayerbotAI::NoteResurrectAccepted()
+{
+    if (!sPlayerbotAIConfig.deathAcceptResurrectFirst)
+        return;
+    uint32 const offeredMs = resurrectOfferMs.exchange(0);
+    if (!offeredMs)
+        return;
+    sLog.outBasic("[ResOffer] state=accepted bot=%u applied=%u waited_ms=%u", bot->GetGUIDLow(),
+        ai::cohort::Applies(sPlayerbotAIConfig.deathAcceptResurrectFirst, bot->GetGUIDLow()) ? 1u : 0u,
+        uint32(WorldTimer::getMSTimeDiff(offeredMs, WorldTimer::getMSTime())));
+}
+
+// U1 (AiPlayerbot.Food.EatAtCritical, only with mode != 0): [EatCritical] state=start (applied=1, the food node is active) or
+// state=would (applied=0, control), the same condition for both, then state=end after 30 s or at death. Log only.
+void PlayerbotAI::UpdateEatCriticalTrace()
+{
+    if (!bot->IsInWorld())
+        return;
+    bool const alive = bot->IsAlive();
+    uint8 const hpPct = alive && bot->GetMaxHealth() ?
+        uint8(static_cast<float>(bot->GetHealth()) / bot->GetMaxHealth() * 100) : 0;   // as the "health" value
+    bool const candidate = alive && currentState == BotState::BOT_STATE_NON_COMBAT && hpPct < sPlayerbotAIConfig.criticalHealth;
+    bool const eating = alive && !bot->IsStandState() &&
+        (bot->HasAuraType(SPELL_AURA_MOD_REGEN) || bot->HasAuraType(SPELL_AURA_OBS_MOD_HEALTH));
+    ai::eat_critical::Step const step =
+        ai::eat_critical::Advance(eatCritical, WorldTimer::getMSTime(), alive, candidate, eating);
+    if (step == ai::eat_critical::Step::None)
+        return;
+
+    bool const applied = ai::cohort::Applies(sPlayerbotAIConfig.foodEatAtCritical, bot->GetGUIDLow());
+    if (step == ai::eat_critical::Step::Start)
+        sLog.outBasic("[EatCritical] state=%s bot=%u applied=%u hp_pct=%u combat=%u attackers=%u has_food=%u",
+            applied ? "start" : "would", bot->GetGUIDLow(), applied ? 1u : 0u, uint32(hpPct), bot->IsInCombat() ? 1u : 0u,
+            uint32(bot->GetAttackers().size()),
+            aiObjectContext->GetValue<std::list<Item*>>("inventory items", "food")->Get().empty() ? 0u : 1u);
+    else
+        sLog.outBasic("[EatCritical] state=end bot=%u applied=%u hp_pct_end=%u dead_within_30s=%u ate_ms=%d",
+            bot->GetGUIDLow(), applied ? 1u : 0u, uint32(hpPct), alive ? 0u : 1u, eatCritical.ateMs);
 }
 
 void PlayerbotAI::HandleTeleportAck()
@@ -5733,6 +5795,13 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
 					proto ? proto->SubClass : 0, proto && proto->IsConjuredConsumable() ? 1 : 0, proto && proto->HasSignature() ? 1 : 0);
 			}
 		}
+		// U1 (AiPlayerbot.Death.AcceptResurrectFirst, mode != 0): count offered resurrections in both cohorts (applied=0|1).
+		if (sPlayerbotAIConfig.deathAcceptResurrectFirst && packet.GetOpcode() == SMSG_RESURRECT_REQUEST && bot)
+		{
+			resurrectOfferMs = std::max<uint32>(WorldTimer::getMSTime(), 1u);
+			sLog.outBasic("[ResOffer] state=offered bot=%u applied=%u", bot->GetGUIDLow(),
+				ai::cohort::Applies(sPlayerbotAIConfig.deathAcceptResurrectFirst, bot->GetGUIDLow()) ? 1u : 0u);
+		}
 		botOutgoingPacketHandlers.AddPacket(packet);
 	}
 }
@@ -6461,6 +6530,140 @@ bool PlayerbotAI::GetLatestLoopDeath(death_loop::Death& death, uint32& zoneId) c
     death = lastLoopDeath;
     zoneId = lastLoopDeathZone;
     return true;
+}
+
+// P2 planner review 282711fa section 3 (OB-10 e8ed76b9; AiPlayerbot.ActivityTrace.DeathContext, default 0): the [DeathContext] line,
+// called from OnDeath on the bot's own thread (the same UpdateAI pass as Supervisor::Tick). It reads this bot, units on its own map
+// (GetUnit), its own supervisor plan, quest templates and the published band table, and writes nothing but the log line.
+void PlayerbotAI::LogDeathContext()
+{
+    AiObjectContext* context = GetAiObjectContext();
+    ai::death_context::Fields f;
+    f.bot = bot->GetGUIDLow();
+    f.name = bot->GetName();
+    f.epoch = static_cast<unsigned long long>(time(nullptr));
+    f.level = bot->GetLevel();
+    uint32 const nextXp = bot->GetUInt32Value(PLAYER_NEXT_LEVEL_XP);
+    f.xpPct = nextXp ? uint32(uint64(bot->GetUInt32Value(PLAYER_XP)) * 100u / nextXp) : 0u;
+    f.cohort = ai::cohort::Letter(f.bot);
+    f.map = bot->GetMapId();
+    bot->GetZoneAndAreaId(f.zone, f.area);
+    f.x = bot->GetPositionX();
+    f.y = bot->GetPositionY();
+    f.z = bot->GetPositionZ();
+
+    // The killer (DeathContextPolicy.h KillerOf): the units of the fight as deaths.csv merges them (live victims, then the fresh
+    // snapshot, never the current target), each looked up once on the bot's map.
+    Unit* const target = AI_VALUE(Unit*, "current target");
+    std::list<ObjectGuid> const targets = AI_VALUE_LAZY(std::list<ObjectGuid>, "all targets");
+    std::vector<uint64> live;
+    for (ObjectGuid const& guid : targets)
+        if (Unit* unit = guid.IsCreature() ? GetUnit(guid) : nullptr; unit && unit->GetVictim() == bot)
+            live.push_back(guid.GetRawValue());
+    std::vector<uint64> const addGuids = ai::death_adds::MergeAdds(live, deathAdds, ai::death_adds::Fresh(deathAdds, WorldTimer::getMSTime()),
+        target ? target->GetObjectGuid().GetRawValue() : 0);
+    std::vector<Unit*> addUnits;
+    std::vector<ai::death_context::UnitFacts> addFacts;
+    for (uint64 const guid : addGuids)
+    {
+        Unit* const unit = GetUnit(ObjectGuid(guid));
+        if (!unit)
+            continue;
+        ai::death_context::UnitFacts facts;
+        facts.present = true;
+        facts.alive = unit->IsAlive();
+        facts.level = unit->GetLevel();
+        addUnits.push_back(unit);
+        addFacts.push_back(facts);
+        if (!facts.alive)
+            continue;
+        ++f.attackers;
+        f.addsMaxLevel = std::max(f.addsMaxLevel, facts.level);
+        Creature const* const creature = dynamic_cast<Creature const*>(unit);
+        if (creature && creature->GetCreatureInfo() && ai::death_context::EliteRank(creature->GetCreatureInfo()->Rank))
+            ++f.addsElite;
+    }
+    ai::death_context::UnitFacts targetFacts;
+    if (target)
+    {
+        targetFacts.present = true;
+        targetFacts.alive = target->IsAlive();
+        targetFacts.level = target->GetLevel();
+        if (targetFacts.alive)
+            ++f.attackers;
+    }
+    ai::death_context::KillerPick const pick = ai::death_context::KillerOf(targetFacts, addFacts.data(), addFacts.size());
+    f.src = pick.src;
+    Unit* const killer = pick.src == ai::death_context::KillerSrc::Add ? addUnits[pick.addIndex] :
+        pick.src == ai::death_context::KillerSrc::None ? nullptr : target;
+    if (killer)
+    {
+        f.killerEntry = killer->GetTypeId() == TYPEID_UNIT ? killer->GetEntry() : 0u;
+        f.killerLow = killer->GetGUIDLow();
+        f.killerPlayer = killer->GetTypeId() == TYPEID_PLAYER;
+        f.killerLevel = killer->GetLevel();
+        Creature const* const creature = dynamic_cast<Creature const*>(killer);
+        f.killerRank = creature && creature->GetCreatureInfo() ? uint32(creature->GetCreatureInfo()->Rank) : 0u;
+        f.killerElite = creature && ai::death_context::EliteRank(f.killerRank);
+        f.killerAlive = killer->IsAlive();
+        f.killerHpPct = uint32(killer->GetHealthPercent());
+    }
+
+    // The travel target as it is before OnDeathAtDestination below expires it.
+    if (TravelTarget* const travel = AI_VALUE(TravelTarget*, "travel target"))
+    {
+        f.travelStatus = uint32(travel->GetStatus());
+        if (TravelDestination const* const dest = travel->GetDestination())
+        {
+            f.travelPurpose = uint32(dest->GetPurpose());
+            f.travelEntry = dest->GetEntry();
+            if (QuestTravelDestination const* const quest = dynamic_cast<QuestTravelDestination const*>(dest))
+                f.travelQuest = quest->GetQuestId();
+        }
+    }
+
+    // The planner (own supervisor; GetSupervisor never creates one): the pick, the last plan's tier and the supervisor mode.
+    if (ai::supervisor::Supervisor* const sup = GetSupervisor())
+    {
+        ai::planner::PlanState const& plan = sup->Plan();
+        ai::planner::Pick const& planPick = plan.pick;
+        f.planHas = planPick.has;
+        if (planPick.has)
+        {
+            f.planKind = ai::planner::KindName(planPick.kind);
+            f.planQuest = planPick.questId;
+            f.planDest = planPick.destKey;
+            f.planZone = planPick.zone;
+            f.planAgeS = planPick.sinceMs ? uint32(WorldTimer::getMSTime() - planPick.sinceMs) / 1000u : 0u;
+            f.planForced = planPick.forced;
+        }
+        f.planTier = ai::death_context::TierText(plan.lastTier);
+        f.mode = ai::supervisor::ModeName(sup->CurrentMode());
+    }
+
+    // The quest: the planner's pick, else the travel target's; its level against the bot level.
+    f.questId = f.planQuest ? f.planQuest : f.travelQuest;
+    if (f.questId)
+        if (Quest const* const quest = sObjectMgr.GetQuestTemplate(f.questId))
+        {
+            f.questLevel = int32(quest->GetQuestLevel());
+            f.questMin = quest->GetMinLevel();
+            f.questDelta = ai::death_context::QuestDelta(f.questLevel, f.level);
+        }
+
+    // The bot's band row by the planner's own key and level rule (the planner stays the one band table reader).
+    if (ai::band_table::Row const* const row = ai::planner_shadow::BandRowOf(bot))
+    {
+        f.bandMin = row->minLevel;
+        f.bandMax = row->maxLevel;
+        f.bandZone = row->zoneId;
+        f.bandMob = row->mobLevel;
+    }
+
+    char line[ai::death_context::LineMax];
+    int const n = ai::death_context::Format(f, line, sizeof(line));
+    if (n > 0 && std::size_t(n) < sizeof(line))
+        sLog.outBasic("%s", line);
 }
 
 void PlayerbotAI::RecordDeathForSeries()
@@ -8592,6 +8795,10 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, Unit* target, uint8 effectMask, b
     spell->SetCastItem(itemTarget ? itemTarget : aiObjectContext->GetValue<Item*>("item for spell", spellid)->Get());
     spell->m_targets.setItemTarget(spell->GetCastItem());
 
+    // twow-repo#602 ROT-01 (AiPlayerbot.Rotation.ArcanePowerManaGuard): Arcane Power start and casts while it is up. The verdict is
+    // taken here on the same Spell; it is applied after CheckCast, so the #541 block and its single restore stay as they are.
+    bool const arcanePowerGuardBlocks = sPlayerbotAIConfig.rotationArcanePowerManaGuard && ArcanePowerGuardBlocks(spellInfo, spell);
+
     // twow-repo#541 (audit A33, AiPlayerbot.CanCastSpell.CheckPower): CheckCast below compares the power
     // against m_powerCost, which only Spell::prepare fills, so here it is 0 and every cost passes.
     // Cost exactly as prepare computes it: the same Spell (SPELLMOD_COST incl. Clearcasting and
@@ -8619,6 +8826,13 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, Unit* target, uint8 effectMask, b
     if (checkResult)
     {
         *checkResult = result;
+    }
+
+    if (arcanePowerGuardBlocks)
+    {
+        if (checkResult)
+            *checkResult = SPELL_FAILED_NO_POWER;
+        return false;
     }
 
     bool canCast = false;
@@ -8765,6 +8979,15 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, GameObject* goTarget, uint8 effec
     spell->SetCastItem(aiObjectContext->GetValue<Item*>("item for spell", spellid)->Get());
     spell->m_targets.setItemTarget(spell->GetCastItem());
 
+    // twow-repo#602 ROT-01 (AiPlayerbot.Rotation.ArcanePowerManaGuard): Arcane Power start and casts while it is up.
+    if (sPlayerbotAIConfig.rotationArcanePowerManaGuard && ArcanePowerGuardBlocks(spellInfo, spell))
+    {
+        delete spell;
+        if (checkResult)
+            *checkResult = SPELL_FAILED_NO_POWER;
+        return false;
+    }
+
     SpellCastResult result = spell->CheckCast(true);
     delete spell;
     //if (oldSel)
@@ -8879,6 +9102,15 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, float x, float y, float z, uint8 
     spell->m_targets.setDestination(x, y, z);
     spell->SetCastItem(itemTarget ? itemTarget : aiObjectContext->GetValue<Item*>("item for spell", spellid)->Get());
     spell->m_targets.setItemTarget(spell->GetCastItem());
+
+    // twow-repo#602 ROT-01 (AiPlayerbot.Rotation.ArcanePowerManaGuard): Arcane Power start and casts while it is up.
+    if (sPlayerbotAIConfig.rotationArcanePowerManaGuard && ArcanePowerGuardBlocks(spellInfo, spell))
+    {
+        delete spell;
+        if (checkResult)
+            *checkResult = SPELL_FAILED_NO_POWER;
+        return false;
+    }
 
     SpellCastResult result = spell->CheckCast(true);
     delete spell;

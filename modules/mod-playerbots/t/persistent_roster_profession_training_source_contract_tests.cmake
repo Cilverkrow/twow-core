@@ -83,3 +83,28 @@ require_text("${rpg_targets}" "info->TrainerType == TRAINER_TYPE_TRADESKILLS" "l
 require_text("${choose_rpg}" "RosterProfessionTrainerAction::PlannedPairFor(bot)" "wider reach only for planned roster bots")
 require_text("${choose_rpg}" "AI_VALUE(std::list<ObjectGuid>, \"roster profession trainers\")" "local trainer candidates")
 require_text("${choose_rpg}" "!rosterProfessionTrainers.count(guid)" "trainers survive the per-pass check cap")
+
+# F0 trainer path diagnostics (twow-repo#333 follow ranks, OB-00 04.12.2026): trace and echo only, no behaviour change.
+# The learn hook is empty in the generic action and is called for every outcome of Learn; the roster action logs it only
+# with the trace switch on. The action line names the trainer it allowed (trainer=0 before), the candidate line the matched
+# spell (rank or recipe) and the skill value/max; the gate line stays byte-identical without the extra fields.
+file(READ "${PB_SOURCE_DIR}/strategy/actions/RosterProfessionTrainerAction.h" roster_trainer_header)
+file(READ "${PB_SOURCE_DIR}/RosterProfessionTrace.h" roster_trace_header)
+require_text("${trainer_header}" "virtual void OnTrainerSpellOutcome(ObjectGuid /*trainerGuid*/, TrainerSpell const* /*spell*/, uint32 /*cost*/, char const* /*outcome*/) {}" "diagnostics-only learn outcome hook, empty by default")
+require_text("${trainer}" "OnTrainerSpellOutcome(trainerGuid, tSpell, cost, \"too_expensive\");" "too-expensive outcome reported")
+require_text("${trainer}" "OnTrainerSpellOutcome(trainerGuid, tSpell, cost, \"no_spell_info\");" "missing spell outcome reported")
+require_text("${trainer}" "OnTrainerSpellOutcome(trainerGuid, tSpell, cost, \"learned\");" "learned outcome reported")
+require_text("${roster_trainer_header}" "void OnTrainerSpellOutcome(ObjectGuid trainerGuid, TrainerSpell const* spell, uint32 cost, char const* outcome) override;" "roster learn outcome diagnostics")
+require_text("${roster_trainer}" "if (!sPlayerbotAIConfig.professionTrainingTrace || !bot)\n        return;\n\n    Creature const* const trainer = ai->GetCreature(trainerGuid);" "learn outcome only with the trace on")
+require_text("${roster_trainer}" "stage=learn state=%s reason=trainer_spell" "learn outcome line")
+require_text("${roster_trainer}" "lastAllowedTrainer = creature->GetObjectGuid();" "the allowed trainer is remembered")
+require_text("${roster_trainer}" "lastAllowedTrainer.IsEmpty() ? nullptr : ai->GetCreature(lastAllowedTrainer)" "action line names the trainer")
+require_text("${roster_trainer}" "retry_seconds=%u%s" "optional extra fields after the fixed gate fields")
+require_text("${roster_trainer}" "info->Effect[j] == SPELL_EFFECT_SKILL_STEP" "rank = SKILL_STEP teaching spell")
+require_text("${roster_trace_header}" "uint32 trainerEntry, float distance, char const* extra = \"\");" "extra fields default empty")
+require_text("${rpg_triggers}" "if (rosterTradeTrainer && sPlayerbotAIConfig.professionTrainingTrace)" "candidate fields built only with the trace on")
+require_text("${rpg_triggers}" "RosterProfessionTrainerAction::SpellTraceFields(bot, tSpell).c_str()" "candidate line names the matched spell")
+require_text("${config_source}" "{\"ProfessionTraining.FreeForPersistentRoster\", Value(professionTrainingFreeForPersistentRoster)}," "free-training switch echoed")
+require_text("${config_source}" "{\"ProfessionTraining.LocalTrainerRadius\", Value(professionTrainingLocalTrainerRadius)}," "local trainer radius echoed")
+require_text("${config_source}" "{\"ProfessionTraining.StartLevel\", Value(professionTrainingStartLevel)}," "start level echoed")
+require_text("${config_source}" "{\"ProfessionTraining.Trace\", Value(professionTrainingTrace)}," "trace switch echoed")

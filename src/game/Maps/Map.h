@@ -42,6 +42,7 @@
 #include "SQLStorages.h"
 #include "CreatureLinkingMgr.h"
 #include "TickDiagPolicy.h"  // twow-repo#597 (TICK-01): [MapTickRegion] sample
+#include "CellsSlowPolicy.h" // twow-repo#807 (PerformanceLog.CellsSlowMs): [CellsSlow] sample
 
 #ifdef ENABLE_ELUNA
 #include "LuaValue.h"
@@ -460,6 +461,10 @@ class Map : public GridRefManager<NGridType>
         inline void UpdateActiveCellsAsynch(uint32 now, uint32 diff);
         inline void UpdateActiveCellsCallback(uint32 diff, uint32 now, uint32 threadId, uint32 totalThreads, uint32 step);
         inline void UpdateCells(uint32 diff);
+        // twow-repo#807 (PerformanceLog.CellsSlowMs): the [CellsSlow] sample of one cells phase and its line.
+        uint64 BeginCellsSlow(uint32 diff, bool async);
+        void EndCellsSlow(uint64 startUs, uint64 objectsEndUs);
+        void LogCellsSlow(uint32 cellsMs);
         void UpdateSync(const uint32);
         void UpdatePlayers();
         void DoUpdate(uint32 maxDiff);
@@ -1013,6 +1018,14 @@ class Map : public GridRefManager<NGridType>
         uint32 m_regionUpdateUs = 0;  // twow-repo#541
         bool m_regionTraceOn = false;                 // twow-repo#597 (PerformanceLog.MapTickRegion)
         tick_diag::RegionTickSample m_regionTrace;    // twow-repo#597
+        // twow-repo#807 (PerformanceLog.CellsSlowMs): on only during a cells phase with the switch; the counters are
+        // bumped by the cell threads (ObjectUpdater) and by EnsureGridLoaded, the sample is read by Map::Update.
+        std::atomic<bool> m_cellsSlowOn{ false };
+        std::atomic<uint32> m_cellsSlowCreatures{ 0 };
+        std::atomic<uint32> m_cellsSlowGos{ 0 };
+        std::atomic<uint32> m_cellsSlowGrids{ 0 };
+        cells_slow::Sample m_cellsSlow;
+        tick_diag::RateLimiter m_cellsSlowLimiter{ cells_slow::kLinesPerMinute };
         uint32 _lastCellsUpdate;
 
         int8 _updateIdx;
