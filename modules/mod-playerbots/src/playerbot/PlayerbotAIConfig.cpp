@@ -2,6 +2,7 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/playerbot.h"
 #include "playerbot/PathFailPolicy.h"
+#include "playerbot/StrangerReplyPolicy.h"   // twow-repo#778: StrangerReply.Seconds loader clamp
 #include "playerbot/IslandGuardPolicy.h"   // twow-repo#575 A3 step 4 M-c: Path.IslandGuard loader clamps
 #include "playerbot/CorpseRunFirstPolicy.h"   // twow-repo#575 A3 step 4 S4-1: Revive.CorpseRunFirst loader clamps
 #include "playerbot/LootHoldPolicy.h"   // twow-repo#575 H1: Loot.HoldTravelWhileLootable.MaxSeconds clamp
@@ -2279,6 +2280,16 @@ bool PlayerbotAIConfig::Initialize()
     rosterControlGmMinSecurity = config.GetIntDefault("AiPlayerbot.RosterControl.GmMinSecurity", 3);
     // #292: seconds between two player summons of the same roster bot.
     rosterSummonCooldownSeconds = config.GetIntDefault("AiPlayerbot.RosterControl.SummonCooldownSeconds", 300);
+    // twow-repo#778: StrangerReply (StrangerReplyPolicy.h); Seconds 10..3600, else 60 (logged).
+    strangerReplyEnable = config.GetBoolDefault("AiPlayerbot.StrangerReply.Enable", false);
+    strangerReplySeconds = config.GetIntDefault("AiPlayerbot.StrangerReply.Seconds", ai::stranger_reply::DefaultSeconds);
+    {
+        int32 const strangerReplySecondsRaw = int32(strangerReplySeconds);
+        strangerReplySeconds = ai::stranger_reply::ClampSeconds(strangerReplySecondsRaw);
+        if (int32(strangerReplySeconds) != strangerReplySecondsRaw)
+            sLog.outError("[BotCtl] config key=StrangerReply.Seconds value=%d result=%u (valid 10..3600)", strangerReplySecondsRaw,
+                strangerReplySeconds);
+    }
     // twow-repo#419: `.bot roster`, the roster bot list for every account rank.
     // Off by default; the funserver profile switches it on.
     rosterListEnabled = config.GetBoolDefault("AiPlayerbot.RosterList.Enabled", false);
@@ -3025,6 +3036,8 @@ bool PlayerbotAIConfig::Initialize()
             {"Rotation.UnreachableGiveUp", Value(rotationUnreachableGiveUp)},
             {"Rotation.UnreachableLock", Value(rotationUnreachableLock)},
             {"Rpg.TurnInFirst", Value(rpgTurnInFirst)},
+            {"StrangerReply.Enable", Value(strangerReplyEnable)},
+            {"StrangerReply.Seconds", Value(strangerReplySeconds)},
             {"Supervisor", Value(supervisor)},
             {"Supervisor.Arbiter", Value(supervisorArbiter)},
             {"Supervisor.ArbiterProbe", Value(supervisorArbiterProbe)},
