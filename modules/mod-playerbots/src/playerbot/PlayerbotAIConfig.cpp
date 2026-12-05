@@ -1576,6 +1576,14 @@ bool PlayerbotAIConfig::Initialize()
     if (int32(questFirstProgressionStartZoneObjectiveWindowAbove) != objectiveWindowAboveRaw)
         sLog.outError("[ZoneKeep] config key=StartZoneMinLevel.ObjectiveWindow.AboveLevels value=%d result=%u (1..3)", objectiveWindowAboveRaw,
             questFirstProgressionStartZoneObjectiveWindowAbove);
+    // twow-repo#601 Q233 (OB-10 05.12.2026, ZoneKeepPolicy.h): the taker pre-check's start-zone answer. Mode: 0 off (default, bug fix
+    // behind a switch), 1 all, 2 cohort B, 3 cohort A; any other value acts like 0 (logged).
+    questFirstProgressionStartZoneTakerCheck = config.GetIntDefault("AiPlayerbot.QuestFirstProgression.StartZoneMinLevel.TakerCheck", 0);
+    int32 const takerCheckRaw = int32(questFirstProgressionStartZoneTakerCheck);
+    questFirstProgressionStartZoneTakerCheck = ai::zone_keep::ClampTakerCheckMode(takerCheckRaw);
+    if (int32(questFirstProgressionStartZoneTakerCheck) != takerCheckRaw)
+        sLog.outError("[ZoneKeep] config key=StartZoneMinLevel.TakerCheck value=%d result=off (0 off, 1 all, 2 cohort B, 3 cohort A)",
+            takerCheckRaw);
     // twow-repo#601 S5a F4 (OB-00 24.10.2026): the backoff walk toward the next rung, 0 = off, 1..10.
     questFirstProgressionBandWalkAfterEmptySearches = config.GetIntDefault("AiPlayerbot.QuestFirstProgression.BandWalkAfterEmptySearches", 0);
     if (questFirstProgressionBandWalkAfterEmptySearches > 10)
@@ -2818,6 +2826,7 @@ bool PlayerbotAIConfig::Initialize()
             {"QuestFirstProgression.StartZoneMinLevel.Complete", Value(questFirstProgressionStartZoneComplete)},
             {"QuestFirstProgression.StartZoneMinLevel.ObjectiveWindow", Value(questFirstProgressionStartZoneObjectiveWindow)},
             {"QuestFirstProgression.StartZoneMinLevel.ObjectiveWindow.AboveLevels", Value(questFirstProgressionStartZoneObjectiveWindowAbove)},
+            {"QuestFirstProgression.StartZoneMinLevel.TakerCheck", Value(questFirstProgressionStartZoneTakerCheck)},
             {"QuestFirstProgression.TransientCountsAfter", Value(questFirstProgressionTransientCountsAfter)},
             {"QuestFirstProgression.TurnInParkFailures", Value(questFirstProgressionTurnInParkFailures)},
             {"QuestGiver.MaxLevelZeroFix", Value(questGiverMaxLevelZeroFix)},
