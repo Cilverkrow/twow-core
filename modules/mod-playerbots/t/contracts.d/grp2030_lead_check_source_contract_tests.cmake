@@ -123,7 +123,7 @@ endfunction()
 # ---- (2) the probe: the bot's own filter, no rule of its own ------------------------------------------------------------------
 function(check_probe facts_cpp travel_h out)
   set(r "")
-  region("${facts_cpp}" "bool LeadProbe(Player* bot, Quest const* q, QuestStatusData const* st, std::uint32_t questId)\n{" "\n}\n" probe)
+  region("${facts_cpp}" "bool LeadProbe(Player* bot, Quest const* q, QuestStatusData const* st, std::uint32_t questId, std::uint32_t leadReach)\n{" "\n}\n" probe)
   if(probe STREQUAL "")
     set(${out} "LeadProbe not found in ManagerFacts.cpp" PARENT_SCOPE)
     return()

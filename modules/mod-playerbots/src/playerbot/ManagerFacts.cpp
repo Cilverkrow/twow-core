@@ -53,12 +53,26 @@ std::uint32_t OpenObjectives(Quest const* q, QuestStatusData const* st, bool& dr
     return open;
 }
 
+// twow-repo#627 H-NP1 (QuestGroups.Manager.LeadReach, default 0; OB-10 a4981514): the facts ai::lead_probe::ReachRule judges for
+// one destination that passed IsPossible - its entry, its nearest point on the bot's map (no portal route), the creature's MaxLevel
+// against the bot's level. Kept out of LeadProbe, which asks only the bot's travel filter (H-NP0 auflage (i)).
+ai::lead_probe::Reject ReachReject(TravelDestination const& d, PlayerTravelInfo const& info, std::uint32_t reach)
+{
+    std::int32_t const entry = d.GetEntry();
+    CreatureInfo const* const cInfo = entry > 0 ? sObjectMgr.GetCreatureTemplate(std::uint32_t(entry)) : nullptr;
+    if (entry > 0 && !cInfo)
+        return ai::lead_probe::Reject::NoEnemy;
+    return ai::lead_probe::ReachRule(entry, d.SameMapDistanceTo(info.GetPosition()), reach, cInfo ? cInfo->MaxLevel : 0,
+        info.GetLevel());
+}
+
 // twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck, default 0; OB-10 ac50b9df / 37a3bd1e): the lead probe of one quest in the
 // bot's log. The bot's own travel filter decides, no rule of its own: the objective destinations of the quest's open objectives
 // (keyed by the quest id, as FindQuestDest), each asked QuestObjectiveTravelDestination::IsPossible with the bot's info in the
 // group state of the quest (PlayerTravelInfo::AsGroupGoal). IsPossible leaves its refusal stage in the slot (the furthest one
 // over the destinations); no destination on a reachable map = no_dest. Counted per probe (count, us, can lead, stage).
-bool LeadProbe(Player* bot, Quest const* q, QuestStatusData const* st, std::uint32_t questId)
+// H-NP1: leadReach > 0 (only with LeadCheck) - a destination that passed IsPossible counts only when ReachReject finds nothing.
+bool LeadProbe(Player* bot, Quest const* q, QuestStatusData const* st, std::uint32_t questId, std::uint32_t leadReach)
 {
     auto const start = std::chrono::steady_clock::now();
     std::uint32_t flags = 0;
@@ -82,6 +96,13 @@ bool LeadProbe(Player* bot, Quest const* q, QuestStatusData const* st, std::uint
             any = true;
             if (d->IsPossible(info))
             {
+                // H-NP1 (LeadReach > 0): the stage of what the destination still lacks; the next destination may have it.
+                ai::lead_probe::Reject const reach = leadReach ? ReachReject(*d, info, leadReach) : ai::lead_probe::Reject::None;
+                if (reach != ai::lead_probe::Reject::None)
+                {
+                    ai::lead_probe::Raise(&stage, reach);
+                    continue;
+                }
                 reject = ai::lead_probe::Reject::None;
                 break;
             }
@@ -199,6 +220,8 @@ bool ReadWish(Player* bot, PlayerbotAI* ai, manager_inbox::WishFacts& out)
     bool const skipBlocked = owned && sPlayerbotAIConfig.questGroupsManagerWishSkipBlocked;
     // twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck, default 0): its own key, the same cohort binding. Key 0: no list, no probe.
     bool const leadCheck = sPlayerbotAIConfig.questGroupsManagerLeadCheck && group_mgr::OwnsBot(bot->GetGUIDLow());
+    // twow-repo#627 H-NP1 (QuestGroups.Manager.LeadReach, default 0): narrows that probe; read only behind the lead check.
+    std::uint32_t const leadReach = leadCheck ? sPlayerbotAIConfig.questGroupsManagerLeadReach : 0;
     std::vector<LeadCand> leadCands;
     quest_groups::WishPick best;
     bool bestDrop = false;
@@ -268,7 +291,7 @@ bool ReadWish(Player* bot, PlayerbotAI* ai, manager_inbox::WishFacts& out)
             if (at == leadCands.size())
                 break;
             tried[at] = true;
-            if (LeadProbe(bot, leadCands[at].q, leadCands[at].st, leadCands[at].questId))
+            if (LeadProbe(bot, leadCands[at].q, leadCands[at].st, leadCands[at].questId, leadReach))
             {
                 best = next;
                 bestDrop = leadCands[at].drop;
