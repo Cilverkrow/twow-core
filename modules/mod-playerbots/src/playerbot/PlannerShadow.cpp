@@ -215,7 +215,8 @@ void EmitMinute(MinuteOut const& out)
             continue;
         // P-3a: the P-3a fields only at Planner = 2 (section 7.5: the key value, never the cohort); Planner 0 / 1 byte-identical.
         char buf[kPlanMinBuf];
-        FormatPlanMin(buf, sizeof(buf), i ? 'B' : 'A', out.minute, out.sums[i], sPlayerbotAIConfig.planner == 2);
+        FormatPlanMin(buf, sizeof(buf), i ? 'B' : 'A', out.minute, out.sums[i], sPlayerbotAIConfig.planner == 2,
+            sPlayerbotAIConfig.plannerNoGrindTripDeny != 0);   // BH-1 #1(a): expire_denied_no_grind only with the key on
         sLog.outBasic("%s", buf);
     }
 }
@@ -652,6 +653,7 @@ void CountExpireStep(PlanMinCounts& c, ExpireStep step, ExpireGate gate, bool gr
         case ExpireStep::DeniedThread: ++c.expireDenied; ++c.expireDeniedThread; break;
         case ExpireStep::Repeat: ++c.expireRepeat; break;
         case ExpireStep::BlockedFb: ++c.expireBlockedFb; break;
+        case ExpireStep::DeniedNoGrind: ++c.expireDeniedNoGrind; break;   // BH-1 #1(a): on its own, not in expire_denied
         case ExpireStep::Go:
         case ExpireStep::NotOpen:
             break;
@@ -1220,7 +1222,15 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
                 dirty = dirty || c.expirePending != before;
             }
             else
+            {
+                // BH-1 #1(a): a pending expire (started before the bot lost its grind trips) ends here, counted as the denial
+                if (step == ExpireStep::DeniedNoGrind)
+                {
+                    ++c.expireDeniedNoGrind;
+                    dirty = true;
+                }
                 st.expirePending = 0;
+            }
         }
     }
 

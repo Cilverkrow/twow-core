@@ -912,6 +912,8 @@ struct PlanMinCounts
     std::uint32_t modeGuardHoldCapped = 0;
     std::uint32_t modeHoldMsSum = 0;
     std::uint32_t modeHoldEndedSwitch = 0;
+    // BH-1 #1(a) (Planner.NoGrindTripDeny): grind-pick expires denied for a bot without grind trips; printed only with the key on
+    std::uint32_t expireDeniedNoGrind = 0;
 };
 
 // The [PlanMin] buffer of the minute emitter: every field at 4294967295 with the P-3a fields fits (the unit test checks it).
@@ -1021,11 +1023,14 @@ inline void Add(PlanMinCounts& into, PlanMinCounts const& c)
     into.modeGuardHoldCapped += c.modeGuardHoldCapped;
     into.modeHoldMsSum += c.modeHoldMsSum;
     into.modeHoldEndedSwitch += c.modeHoldEndedSwitch;
+    into.expireDeniedNoGrind += c.expireDeniedNoGrind;
 }
 
 // p3 (AiPlayerbot.Planner = 2, the key value only, never the cohort; section 7.5): the P-3a fields after the P-2b ones. Without
-// p3 the line is byte-identical to P-2b.
-inline std::size_t FormatPlanMin(char* buf, std::size_t n, char cohort, std::uint32_t minute, PlanMinCounts const& c, bool p3 = false)
+// p3 the line is byte-identical to P-2b. noGrind (BH-1 #1(a), Planner.NoGrindTripDeny = 1, with p3): expire_denied_no_grind at
+// the end; without it the P-3a line is byte-identical to before.
+inline std::size_t FormatPlanMin(char* buf, std::size_t n, char cohort, std::uint32_t minute, PlanMinCounts const& c, bool p3 = false,
+    bool noGrind = false)
 {
     if (!buf || n == 0)
         return 0;
@@ -1070,6 +1075,14 @@ inline std::size_t FormatPlanMin(char* buf, std::size_t n, char cohort, std::uin
     if (t < 0)
         return len;
     len += std::size_t(t);
+    if (len >= n)
+        return n - 1;
+    if (!noGrind || len + 1 >= n)
+        return len;
+    int const g = std::snprintf(buf + len, n - len, " expire_denied_no_grind=%u", c.expireDeniedNoGrind);
+    if (g < 0)
+        return len;
+    len += std::size_t(g);
     return len < n ? len : n - 1;
 }
 
@@ -1108,7 +1121,18 @@ enum class ExpireStep : std::uint8_t
     DeniedGroup = 9,     // condition 7: the live target is a group copy (P3-2)
     DeniedThread = 10,   // not the bot's own map thread (expected 0)
     Expired = 11,        // the adapter expired the live target
+    DeniedNoGrind = 12,  // BH-1 #1(a) (Planner.NoGrindTripDeny): a grind pick of a bot that takes no grind trip (IsQuestNoGrindTrip)
 };
+
+// BH-1 #1(a) (OB-10 / OB-00 04.12., P1 arm S FINAL 0497d44e: applied_grind = 0 in all 4370 [PlanMin] minutes; a grind pick at tier
+// B/C, the live quest target expired, and the bot - QuestFirstOrder or GrindMode 2, so no grind trip - committed to the same quest
+// target again (commit same_target)). AiPlayerbot.Planner.NoGrindTripDeny, default 0: 1 denies that expire (DeniedNoGrind, never
+// pending: no tick can make the trip possible), counted on its own (expire_denied_no_grind, not in the expire_denied sum). No tier
+// hysteresis and tier C is not fed (F2-05): the pick stays as it is, only the wasted expire goes.
+inline bool ValidNoGrindTripDeny(std::uint32_t value)
+{
+    return value <= 1;
+}
 
 struct ExpireFacts
 {
@@ -1123,6 +1147,7 @@ struct ExpireFacts
     std::uint32_t pickZone = 0;
     bool repeat = false;                     // condition 4: the pick (key and since) already expired once
     bool fallbackBlock = false;              // condition 5
+    bool noGrindTrip = false;                // BH-1 #1(a): NoGrindTripDeny on and the bot takes no grind trip
 };
 
 // Conditions 2-5 in the design's order. Quest kinds compare destination AND quest (OB-60 H1: several quests can share a
@@ -1139,6 +1164,9 @@ inline ExpireStep ExpireDecide(ExpireFacts const& f, ExpireGate gate)
             return ExpireStep::ZoneUnknown;
         if (f.liveZone == f.pickZone)
             return ExpireStep::AppliedLive;
+        // BH-1 #1(a): before the gates, so a bot without grind trips never starts a pending expire for a grind pick
+        if (f.noGrindTrip)
+            return ExpireStep::DeniedNoGrind;
     }
     else if (f.liveDestKey == f.pickDestKey && f.liveQuest == f.pickQuest)
         return ExpireStep::AppliedLive;
