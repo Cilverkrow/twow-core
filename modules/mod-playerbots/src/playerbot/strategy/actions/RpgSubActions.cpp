@@ -5,6 +5,7 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/CohortPolicy.h"   // twow-repo#601 A3 step 1 (Rpg.TurnInFirst)
 #include "playerbot/QuestNeedPolicy.h"   // A3 step 2 H5: the credit key of an item use
+#include "playerbot/QuestScriptCreditPolicy.h"   // AiPlayerbot.QuestScriptCredit: need + use cap of the table GO
 #include "playerbot/strategy/values/PossibleRpgTargetsValue.h"
 #include "playerbot/strategy/values/Formations.h"
 #include "playerbot/strategy/values/SharedValueContext.h"
@@ -314,6 +315,13 @@ bool RpgHealAction::Execute(Event& event)
 bool RpgUseAction::isUseful()
 {
     GuidPosition guidP = rpg->guidP();
+
+    // AiPlayerbot.QuestScriptCredit (default 0): a script-credit GO is used only while its objective is open and the bot has used it
+    // fewer than kMaxUses times for this quest. This gates both "rpg use" triggers, so no use after the credit and no use loop.
+    if (guidP.IsGameObject() && ai::quest_script_credit::KeyOn(sPlayerbotAIConfig.questScriptCredit))
+        if (ai::quest_script_credit::Row const* const row = ai::quest_script_credit::RowForGo(guidP.GetEntry()))
+            return AI_VALUE2(bool, "need quest objective", ai::quest_script_credit::NeedQualifier(*row)) &&
+                uint32(std::max(0, AI_VALUE2(int, "manual int", ai::quest_script_credit::UsesQualifier(*row)))) < ai::quest_script_credit::kMaxUses;
 
     switch (guidP.GetEntry())
     {

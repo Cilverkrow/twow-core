@@ -18,6 +18,7 @@
 #include "playerbot/RandomPlayerbotMgr.h"
 #include "playerbot/ConsumablesPolicy.h"
 #include "playerbot/QuestFeasibilityPolicy.h"
+#include "playerbot/QuestScriptCreditPolicy.h"   // AiPlayerbot.QuestScriptCredit: H4 (ACTIVE table GO) and the [QuestScriptCredit] line
 #include "playerbot/strategy/triggers/ProfessionUseTriggers.h"
 
 using namespace ai;
@@ -900,7 +901,15 @@ bool UseAction::UseGameObject(Player* requester, Event& event, GameObject* gameO
     }
 
     ObjectGuid guid = gameObject->GetObjectGuid();
-    if (!sServerFacade.isSpawned(gameObject) || gameObject->IsInUse() || gameObject->GetGoState() != GO_STATE_READY)
+    // AiPlayerbot.QuestScriptCredit (bug fix, default 0), H4: a script-credit GO (QuestScriptCreditPolicy.h) whose spawn is in the
+    // ACTIVE state (DB state 0; nothing resets a QUESTGIVER object to READY) is usable: the core's use path has no state check
+    // (SpellHandler.cpp HandleGameObjectUseOpcode, GameObject::Use -> OnGameObjectUse before the type switch). Spawned and not in use
+    // stay required. Key 0 or any other GO: scriptActive is false and the READY gate below is unchanged.
+    ai::quest_script_credit::Row const* const scriptRow =
+        ai::quest_script_credit::KeyOn(sPlayerbotAIConfig.questScriptCredit) ? ai::quest_script_credit::RowForGo(gameObject->GetEntry()) : nullptr;
+    bool const scriptActive = scriptRow && sServerFacade.isSpawned(gameObject) && !gameObject->IsInUse() &&
+        gameObject->GetGoState() == GO_STATE_ACTIVE;
+    if (!scriptActive && (!sServerFacade.isSpawned(gameObject) || gameObject->IsInUse() || gameObject->GetGoState() != GO_STATE_READY))
     {
         std::ostringstream out; out << "I can't use " << chat->formatGameobject(gameObject);
         ai->TellPlayerNoFacing(requester, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
@@ -1032,7 +1041,48 @@ bool UseAction::UseGameObject(Player* requester, Event& event, GameObject* gameO
         }
     }
 
+    // AiPlayerbot.QuestScriptCredit: proof of effect for a script-credit GO. The use counter (the cap of RpgUseAction::isUseful and
+    // the H3 target) counts every use; the raw quest status map before and after the synchronous use (UseGameObjectDirect ->
+    // HandleGameObjectUseOpcode -> GameObject::Use -> pGOHello -> KilledMonster) gives result=credit|no_effect. core_range = the core's
+    // own range test, which differs from the bot's gate above (a silent drop in the handler shows as no_effect core_range=0).
+    ai::quest_script_credit::UseFacts scriptFacts;
+    if (scriptRow)
+    {
+        std::string const usesKey = ai::quest_script_credit::UsesQualifier(*scriptRow);
+        scriptFacts.uses = uint32(std::max(0, AI_VALUE2(int, "manual int", usesKey))) + 1;
+        SET_AI_VALUE2(int, "manual int", usesKey, int(scriptFacts.uses));
+        scriptFacts.guid = bot->GetGUIDLow();
+        scriptFacts.level = bot->GetLevel();
+        scriptFacts.quest = scriptRow->quest;
+        scriptFacts.objective = scriptRow->objective;
+        scriptFacts.go = scriptRow->go;
+        scriptFacts.goGuid = gameObject->GetGUIDLow();
+        scriptFacts.dist = bot->GetDistance(gameObject);
+        scriptFacts.coreRange = gameObject->IsAtInteractDistance(bot);
+        scriptFacts.goState = uint32(gameObject->GetGoState());
+        scriptFacts.reasserts = AI_VALUE(TravelTarget*, "travel target")->GetQuestScriptReasserts();
+        auto const& before = bot->getQuestStatusMap();
+        auto const it = before.find(scriptRow->quest);
+        if (it != before.end())
+        {
+            scriptFacts.statusBefore = uint32(it->second.m_status);
+            scriptFacts.countBefore = it->second.m_creatureOrGOcount[scriptRow->objective];
+        }
+    }
+
     ai->UseGameObjectDirect(guid);   // Hotfix 8.8 (#474)
+
+    if (scriptRow)
+    {
+        auto const& after = bot->getQuestStatusMap();
+        auto const it = after.find(scriptRow->quest);
+        if (it != after.end())
+        {
+            scriptFacts.statusAfter = uint32(it->second.m_status);
+            scriptFacts.countAfter = it->second.m_creatureOrGOcount[scriptRow->objective];
+        }
+        sLog.outBasic("%s", ai::quest_script_credit::FormatUseLine(scriptFacts).c_str());
+    }
     
     std::ostringstream out; out << "Using " << chat->formatGameobject(gameObject);
     ai->TellPlayerNoFacing(requester, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
