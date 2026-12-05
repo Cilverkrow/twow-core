@@ -186,13 +186,14 @@ file(READ "${PB_MODULE_DIR}/t/contracts.d/harm_race_ratchet_baseline.txt" ratche
 string(REPLACE "\r" "" ratchet "${ratchet}")
 
 # ---------------------------------------------------------------------------------------------------------------------------
-# 1. Key: neutral default, loaded, echoed in byte order between StuckDetail and BotCheats, documented; the member is read only
+# 1. Key: neutral default, loaded, echoed in byte order between StuckDetail and AltBot/BotCheats, documented; the member is read only
 #    by the slot (ChooseTargetActions.cpp) and by the stamp and the block (PlayerbotAI.cpp).
 require_text("${config_h}" "bool activityTraceStuckReason = false;" "member default off")
 require_text("${config_cpp}" "activityTraceStuckReason = config.GetBoolDefault(\"AiPlayerbot.ActivityTrace.StuckReason\", false);" "default 0")
 set(echo_window [==[
             {"ActivityTrace.StuckDetail", Value(activityTraceStuckDetail)},
             {"ActivityTrace.StuckReason", Value(activityTraceStuckReason)},
+            {"AltBot.PlayerListFix", Value(altBotPlayerListFix)},
             {"BotCheats", Value(botCheatMask)},
 ]==])
 require_text("${config_cpp}" "${echo_window}" "ConfigEcho entry in byte order")
