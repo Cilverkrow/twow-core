@@ -26,14 +26,15 @@ namespace ai::loot_v2
         bool rangedDpsIsMelee = false;
     };
 
-    // stat-priorities-v2.tsv, 28 specs (shaman tank 7.3 / rogue tank 4.3 stay out: "weight 0 until owner sign-off").
+    // stat-priorities-v2.tsv, 28 specs. Shaman tank 7.3 / rogue tank 4.3 are signed off (05.12.2026) but stay out: their
+    // paths use the enhance / combat scales, and a row here would replace those.
     // A slot "a+b" scores both stats with the slot's weight, "-" is an empty slot.
     inline constexpr Row Rows[] = {
         { 1, "fury", { "str", "crit_pct", "hit_pct", "agi", "sta" }, "-", "fury" },
         { 1, "protection", { "defense", "block_pct", "dodge_pct+parry_pct", "sta", "str" }, "-", "prot" },
         { 1, "arms", { "str", "crit_pct", "agi", "hit_pct", "sta" }, "-", "arms" },
         { 2, "holy", { "int", "healing", "spell_crit_pct", "mp5", "spi" }, "holy", "holy" },
-        { 2, "protection", { "defense", "block_pct", "dodge_pct+parry_pct", "sta", "str" }, "holy", "prot" },
+        { 2, "protection", { "block_pct", "sta", "str", "dodge_pct+parry_pct", "defense" }, "holy", "prot" },
         { 2, "retribution", { "str", "crit_pct", "agi", "sta", "hit_pct" }, "-", "retrib" },
         { 3, "beastmastery", { "agi", "rap", "crit_pct", "hit_pct", "int" }, "-", "beast" },
         { 3, "marksmanship", { "agi", "crit_pct", "rap", "hit_pct", "int" }, "-", "marks" },
