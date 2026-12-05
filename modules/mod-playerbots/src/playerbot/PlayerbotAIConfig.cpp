@@ -2311,6 +2311,7 @@ bool PlayerbotAIConfig::Initialize()
             sLog.outError("[BotCtl] config key=StrangerReply.Seconds value=%d result=%u (valid 10..3600)", strangerReplySecondsRaw,
                 strangerReplySeconds);
     }
+    dungeonRunEnable = config.GetBoolDefault("AiPlayerbot.DungeonRun.Enable", false);   // twow-repo#751
     // twow-repo#419: `.bot roster`, the roster bot list for every account rank.
     // Off by default; the funserver profile switches it on.
     rosterListEnabled = config.GetBoolDefault("AiPlayerbot.RosterList.Enabled", false);
