@@ -4967,6 +4967,18 @@ AiPlayerbot.Rotation.FollowUnstealth = 0
 # cohort it applies to, Prowl casts, and casts within 10 s of the bot's last drop; increments). Mode: 0 = off (default), 1 = every
 # bot, 2 = only cohort B (odd low guid), 3 = only cohort A (even low guid); above 3 acts like 1, below 0 like 0.
 AiPlayerbot.Rotation.FeralStealthIdleDrop = 0
+# twow-repo#602 ROT-01 (HARM-UPSTREAM bug fix, OB-10 OK 05.12.2026): the Turtle Arcane Power (12042) cannot be cancelled, drains
+# max mana * amount / 100 per tick (effect 1) and kills its caster at a tick end below 10 % mana (core spell_mage_arcane_power).
+# With the guard a mage bot starts it only when the mana after its cost covers 10 % + every tick + one tick + the reserve, and never
+# with a mana shield up; while it is up the bot casts no spell whose mana cost would take it below 10 % + the remaining ticks + one
+# tick, and no mana shield. Spells without a mana cost (potions, gems, drinking, Evocation) are never gated. Drain, tick interval and
+# duration come from the spell. A sampler on every mage's own tick counts aura starts and deaths within 2 s of the aura with the
+# guard on or off. One line a minute when a count moved: "[ArcanePowerGuard] summary mode= reserve_pct= checks= blocked_start=
+# blocked_cast= blocked_shield= bad_data= low_mana_seen= ap_seen= deaths_ap_window= deaths_ap_near_kill=" (increments).
+# 0 = off (default until the acceptance unit), 1 = on; any other value is 0 with an error line.
+AiPlayerbot.Rotation.ArcanePowerManaGuard = 0
+# The reserve at the start in % of max mana (a value choice for a useful window; the in-aura gate is the safety). 0..60, default 20.
+AiPlayerbot.Rotation.ArcanePowerReservePct = 20
 # twow-repo#703 item 4 (endless fight on an unreachable target; A3-PLAN-ZIEL, owner standing approval 09.11.2026): hotfix 8.2 ignores
 # a target the bot comes no nearer to for 300 s, then the bot picks the same mob again (ARB N1 bot 798: 12x [Unreachable] on one
 # entry, about 260 min in combat, freed only by the rescue teleport). With the key a roster bot without a real player master, with
