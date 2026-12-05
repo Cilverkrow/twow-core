@@ -384,6 +384,12 @@ MapUpdate.UpdateCellsDiff = 40
 #     resumes with its whole idle time as one step. Respawns, corpse decay, summon/totem timers and game objects
 #     run on absolute time or their own clock and are not affected.
 #     Values from 1 to 999 count as 1000.
+#     Each cut step writes one performance-log line (at most 20 a minute per map, the rest in dropped=):
+#     "[CellsClamp] map=<id> inst=<region> raw_diff=<ms before the limit> limit=<ms the objects got>
+#     cause=skip|stall players=<n> active_nonplayers=<n> marked_cells=<n> tiles_players=<tiles> tiles_active=<tiles>
+#     respawns_due=<n> dropped=<n>". skip = first phase after the empty-region skip, stall = any other long gap.
+#     tiles = "0" or "<distinct map tiles>:<x min>-<x max>,<y min>-<y max>", tile = int(32 - coord / 533.33333);
+#     respawns_due = dead creatures in the updated cells whose respawn time had passed.
 #     Default: 0 (off, the step is unchanged)
 MapUpdate.UpdateCellsMaxDiff = 0
 
@@ -863,9 +869,11 @@ PerformanceLog.MapTickRegion = 0
 #   twow-repo#807 (OB30-CELLS-SPIKE-01): 0 = off; N = one line when the "cells" phase of a map update (the cells
 #   value of the "Update single map" line: cell object updates plus the motion queue) took at least N ms:
 #   "[CellsSlow] map=<id> inst=<instance/region> ms=<cells phase> creatures_updated=<n> gos=<n>
-#   grids_loaded_this_tick=<grids loaded during the phase> diff=<ms since the last cells update>
+#   grids_loaded_this_tick=<grids loaded during the phase> diff=<the step the objects got>
 #   objects_ms=<marking + cell objects> motion_ms=<motion queue> mvt_units=<units in it> marked_cells=<n>
-#   active_nonplayers=<n> players=<n> path=async|sync dropped=<n>". At most 20 lines a minute per map;
+#   active_nonplayers=<n> players=<n> path=async|sync dropped=<n> raw_diff=<ms since the last cells update>
+#   clamp=none|skip|stall tiles_players=<tiles> tiles_active=<tiles> respawns_due=<n>" (the fields after
+#   dropped= as in MapUpdate.UpdateCellsMaxDiff; clamp=none while that key is 0). At most 20 lines a minute per map;
 #   the ones held back are counted in dropped= of the next line. Measurement only. Live suggestion: 500.
 #   Default: 0 (off)
 PerformanceLog.CellsSlowMs = 0
