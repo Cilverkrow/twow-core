@@ -380,6 +380,90 @@ inline bool MaxHoldDue(std::uint32_t completeSinceMs, std::uint32_t nowMs, std::
     return canReward && maxHoldMs && completeSinceMs && nowMs - completeSinceMs >= maxHoldMs;
 }
 
+// twow-repo#776 max-hold quality pair (OB-10 P2 review Nachtrag 2 938aa77b + design answer 04.12., CLI-Deep 05911ee7, CLI-ROT
+// review 282711fa #16 F1-6; AiPlayerbot.Planner.MaxHoldQuality, default 0): which due turn-in max_hold may force. One bit per part,
+// each on its own; a turn-in the bits refuse stays an ordinary candidate (only the force goes). P1 arm S: 89 max_hold stretches
+// >= 6 h in 67 bots, on turn-ins quest-first does not route (parked structural_zone_level / cross_map, or the ender elsewhere).
+constexpr std::uint32_t kMaxHoldReachable = 1;   // the ender on the bot's map and that map not a dungeon/raid/battleground
+constexpr std::uint32_t kMaxHoldNotParked = 2;   // not while quest-first has this turn-in parked for this bot (55002, 41169)
+constexpr std::uint32_t kMaxHoldValue = 4;       // no forced turn-in at value <= 0 (5042, 50000)
+constexpr std::uint32_t kMaxHoldIncumbent = 8;   // #16: a due incumbent wins over the first due turn-in (order, not force)
+constexpr std::uint32_t kMaxHoldQualityKnown = kMaxHoldReachable | kMaxHoldNotParked | kMaxHoldValue | kMaxHoldIncumbent;
+
+inline bool ValidMaxHoldQuality(std::uint32_t value)
+{
+    return (value & ~kMaxHoldQualityKnown) == 0;
+}
+
+struct MaxHoldFacts
+{
+    bool sameMap = false;       // the turn-in point lies on the bot's map (another map = another continent or an instance)
+    bool instanceMap = false;   // the turn-in point's map is a dungeon, raid or battleground map
+    bool parked = false;        // quest-first has this turn-in parked for this bot now
+    float value = 0.0f;         // the candidate's planner value
+};
+
+// The bits that refuse to force this due turn-in (0 = max_hold may force it). Quality 0 refuses nothing (the old rule).
+inline std::uint32_t MaxHoldRefused(std::uint32_t quality, MaxHoldFacts const& f)
+{
+    std::uint32_t r = 0;
+    if ((quality & kMaxHoldReachable) != 0 && (!f.sameMap || f.instanceMap))
+        r |= kMaxHoldReachable;
+    if ((quality & kMaxHoldNotParked) != 0 && f.parked)
+        r |= kMaxHoldNotParked;
+    if ((quality & kMaxHoldValue) != 0 && !(f.value > 0.0f))
+        r |= kMaxHoldValue;
+    return r;
+}
+
+inline char const* MaxHoldRefusedName(std::uint32_t refused)
+{
+    if (refused & kMaxHoldReachable)
+        return "not_reachable";
+    if (refused & kMaxHoldNotParked)
+        return "parked";
+    if (refused & kMaxHoldValue)
+        return "value0";
+    return "-";
+}
+
+// Which forceable due turn-in max_hold takes (indexes in value order, -1 = none): the first one, or with bit 8 the incumbent when it
+// is among them (no A -> B -> A flip between two overdue turn-ins). Bit 8 changes the order only, never whether one is forced.
+inline int MaxHoldChoice(std::uint32_t quality, int firstDue, int incumbentDue)
+{
+    if ((quality & kMaxHoldIncumbent) != 0 && incumbentDue >= 0)
+        return incumbentDue;
+    return firstDue;
+}
+
+// One [PlanMaxHold] line per quest and change: each bot keeps the last logged bits per quest (refused bits, or kMaxHoldIncumbent for
+// incumbent_kept) in kMaxHoldMarks slots; a quest is logged again only when its bits change, or after its slot was reused (more than
+// kMaxHoldMarks quests with lines). Keyed by quest, so two refused quests or a refused and a kept one never overwrite each other.
+constexpr std::size_t kMaxHoldMarks = 8;
+
+struct MaxHoldMark
+{
+    std::uint32_t questId = 0;
+    std::uint32_t bits = 0;
+};
+
+inline bool MaxHoldLineNew(MaxHoldMark* marks, std::size_t n, std::uint32_t& next, std::uint32_t questId, std::uint32_t bits)
+{
+    for (std::size_t i = 0; i < n; ++i)
+        if (marks[i].questId == questId)
+        {
+            if (marks[i].bits == bits)
+                return false;
+            marks[i].bits = bits;
+            return true;
+        }
+    MaxHoldMark& slot = marks[next % n];
+    next = (next + 1) % std::uint32_t(n);
+    slot.questId = questId;
+    slot.bits = bits;
+    return true;
+}
+
 // ---- repeatable quests (BOT-16 point 3) ------------------------------------------------------------------------------------
 struct RepeatEntry
 {
@@ -828,6 +912,8 @@ struct PlanMinCounts
     std::uint32_t modeGuardHoldCapped = 0;
     std::uint32_t modeHoldMsSum = 0;
     std::uint32_t modeHoldEndedSwitch = 0;
+    // BH-1 #1(a) (Planner.NoGrindTripDeny): grind-pick expires denied for a bot without grind trips; printed only with the key on
+    std::uint32_t expireDeniedNoGrind = 0;
 };
 
 // The [PlanMin] buffer of the minute emitter: every field at 4294967295 with the P-3a fields fits (the unit test checks it).
@@ -937,11 +1023,14 @@ inline void Add(PlanMinCounts& into, PlanMinCounts const& c)
     into.modeGuardHoldCapped += c.modeGuardHoldCapped;
     into.modeHoldMsSum += c.modeHoldMsSum;
     into.modeHoldEndedSwitch += c.modeHoldEndedSwitch;
+    into.expireDeniedNoGrind += c.expireDeniedNoGrind;
 }
 
 // p3 (AiPlayerbot.Planner = 2, the key value only, never the cohort; section 7.5): the P-3a fields after the P-2b ones. Without
-// p3 the line is byte-identical to P-2b.
-inline std::size_t FormatPlanMin(char* buf, std::size_t n, char cohort, std::uint32_t minute, PlanMinCounts const& c, bool p3 = false)
+// p3 the line is byte-identical to P-2b. noGrind (BH-1 #1(a), Planner.NoGrindTripDeny = 1, with p3): expire_denied_no_grind at
+// the end; without it the P-3a line is byte-identical to before.
+inline std::size_t FormatPlanMin(char* buf, std::size_t n, char cohort, std::uint32_t minute, PlanMinCounts const& c, bool p3 = false,
+    bool noGrind = false)
 {
     if (!buf || n == 0)
         return 0;
@@ -986,6 +1075,14 @@ inline std::size_t FormatPlanMin(char* buf, std::size_t n, char cohort, std::uin
     if (t < 0)
         return len;
     len += std::size_t(t);
+    if (len >= n)
+        return n - 1;
+    if (!noGrind || len + 1 >= n)
+        return len;
+    int const g = std::snprintf(buf + len, n - len, " expire_denied_no_grind=%u", c.expireDeniedNoGrind);
+    if (g < 0)
+        return len;
+    len += std::size_t(g);
     return len < n ? len : n - 1;
 }
 
@@ -1024,7 +1121,18 @@ enum class ExpireStep : std::uint8_t
     DeniedGroup = 9,     // condition 7: the live target is a group copy (P3-2)
     DeniedThread = 10,   // not the bot's own map thread (expected 0)
     Expired = 11,        // the adapter expired the live target
+    DeniedNoGrind = 12,  // BH-1 #1(a) (Planner.NoGrindTripDeny): a grind pick of a bot that takes no grind trip (IsQuestNoGrindTrip)
 };
+
+// BH-1 #1(a) (OB-10 / OB-00 04.12., P1 arm S FINAL 0497d44e: applied_grind = 0 in all 4370 [PlanMin] minutes; a grind pick at tier
+// B/C, the live quest target expired, and the bot - QuestFirstOrder or GrindMode 2, so no grind trip - committed to the same quest
+// target again (commit same_target)). AiPlayerbot.Planner.NoGrindTripDeny, default 0: 1 denies that expire (DeniedNoGrind, never
+// pending: no tick can make the trip possible), counted on its own (expire_denied_no_grind, not in the expire_denied sum). No tier
+// hysteresis and tier C is not fed (F2-05): the pick stays as it is, only the wasted expire goes.
+inline bool ValidNoGrindTripDeny(std::uint32_t value)
+{
+    return value <= 1;
+}
 
 struct ExpireFacts
 {
@@ -1039,6 +1147,7 @@ struct ExpireFacts
     std::uint32_t pickZone = 0;
     bool repeat = false;                     // condition 4: the pick (key and since) already expired once
     bool fallbackBlock = false;              // condition 5
+    bool noGrindTrip = false;                // BH-1 #1(a): NoGrindTripDeny on and the bot takes no grind trip
 };
 
 // Conditions 2-5 in the design's order. Quest kinds compare destination AND quest (OB-60 H1: several quests can share a
@@ -1055,6 +1164,9 @@ inline ExpireStep ExpireDecide(ExpireFacts const& f, ExpireGate gate)
             return ExpireStep::ZoneUnknown;
         if (f.liveZone == f.pickZone)
             return ExpireStep::AppliedLive;
+        // BH-1 #1(a): before the gates, so a bot without grind trips never starts a pending expire for a grind pick
+        if (f.noGrindTrip)
+            return ExpireStep::DeniedNoGrind;
     }
     else if (f.liveDestKey == f.pickDestKey && f.liveQuest == f.pickQuest)
         return ExpireStep::AppliedLive;

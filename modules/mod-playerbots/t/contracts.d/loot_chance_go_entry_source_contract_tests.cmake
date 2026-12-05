@@ -46,7 +46,7 @@ require_text("${dist}" "\nAiPlayerbot.LootChance.GameObjectEntryFix = 1\n" "dist
 require_text("${config_h}" "uint32 lootChanceGameObjectEntryFix = 1;" "config member, default 1")
 require_text("${config_cpp}" "lootChanceGameObjectEntryFix = ai::loot_chance::FixOn(config.GetIntDefault(\"AiPlayerbot.LootChance.GameObjectEntryFix\", 1)) ? 1 : 0;" "config read, unknown = 1")
 require_text("${policy}" "inline bool FixOn(int value)\n{\n    return value != 0;\n}" "0 = rollback, anything else = 1")
-require_text("${config_cpp}" "            {\"Loot.RoleWeights\", Value(lootRoleWeights)},\n            {\"LootChance.GameObjectEntryFix\", Value(lootChanceGameObjectEntryFix)},\n            {\"Path.IslandGuard\"" "[ConfigEcho] entry, sorted (owner rule #615, #710)")
+require_text("${config_cpp}" "            {\"Loot.RoleWeights\", Value(lootRoleWeights)},\n            {\"LootChance.GameObjectEntryFix\", Value(lootChanceGameObjectEntryFix)},\n            {\"Path." "[ConfigEcho] entry, sorted, next key Path.* (owner rule #615, #710)")
 
 # 2. QuestRelation.GameObjectChanceDrops: a lever, default 0; anything but 1 = 0.
 require_text("${dist}" "\nAiPlayerbot.QuestRelation.GameObjectChanceDrops = 0\n" "dist key, default 0")

@@ -317,6 +317,25 @@ namespace ai
         }
     };
 
+    // Feral stealth idle (AiPlayerbot.Rotation.FeralStealthIdleDrop, CLI-Deep 05911ee7; body in DruidTriggers.cpp). A free feral's
+    // non-combat engine has no "stealth" strategy, so neither "unstealth" nor "no stealth" ever runs there: after a fight that ended
+    // in Prowl the bot keeps "stealthed" (CastProwlAction puts it on both engines) and its multiplier blocks every move. This trigger
+    // hangs on the non-combat triggers of "stealthed" itself (DpsFeralDruidStealthedStrategy) and fires the "unstealth" action.
+    class FeralStealthIdleTrigger : public Trigger
+    {
+    public:
+        FeralStealthIdleTrigger(PlayerbotAI* ai) : Trigger(ai, "feral stealth idle", 2) {}
+
+        bool IsActive() override;
+
+        // Seconds (time(nullptr)) of the last time this trigger fired, 0 = never (drop -> recast pairs, OB-10 05.12.).
+        uint32 LastDropAt() const { return lastDropAt_; }
+
+    private:
+        uint32 lastDropAt_ = 0;
+        uint32 lastDropLog_ = 0;   // [FeralStealthDrop] cooldown of this bot (the trigger object is per bot)
+    };
+
     class StealthTrigger : public Trigger
     {
     public:

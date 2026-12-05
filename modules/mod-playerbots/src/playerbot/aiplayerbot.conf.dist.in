@@ -219,6 +219,7 @@ AiPlayerbot.Buff.StrangerCooldownSeconds = 900
 # RoleWeights = 2 (owner 17.10.2026): as 1, and the weight scales of the 28 specs come from the owner stat table v2
 # (data/stat-weights/stat-priorities-v2.tsv, LootRoleV2Weights.h): each spec scores an item only by its 5 priorities
 # (100/80/60/40/20 per unit, other stats 0), weapon DPS as in the old scale. In memory at start, no DB change; restart only.
+# Owner 05.12.2026: a slot may name two stats; the survival hunter is melee (its old ranged DPS weight counts as melee DPS).
 # [QuestReward] (always on): first, best and picked reward per turn-in, wrong=1 when the first is not the best for the role.
 # FeralFixedSpec = 1 (owner 26.09.: bear and cat are fixed paths): a feral druid uses the bear or the cat scale of its
 # premade path; 0 = a coin on every check (old).
@@ -1293,6 +1294,11 @@ AiPlayerbot.DeathLoop.FarEscape = 0
 # hostile-area death (Wailing Caverns lies in Horde territory: every Alliance death there was a loop and the bot
 # was evacuated out of the instance). The window and short-life rules still apply. 0 = off (A39 as before).
 AiPlayerbot.DeathLoop.HostileAreaOutsideDungeons = 0
+# U1 "deaths / revive" (upstream idea a2ae599e, BUG FIX, A/B first): a resurrection offered to a dead bot has the same
+# priority as its auto release and a lower one than repop, self resurrect and spirit healer, so the offer runs out. On, the
+# bot accepts it first. [ResOffer] state=offered / accepted (applied=0|1, waited_ms) lines in every mode but 0.
+# 0 = off (default), 1 = all bots, 2 = cohort B (odd guids), 3 = cohort A. Needs a restart.
+AiPlayerbot.Death.AcceptResurrectFirst = 0
 # Owner order 27.10.2026 (via OB-00, BEHAVIOUR CHANGE, ON by default, 0 = rollback): a bot revived by a spirit healer
 # gets no Resurrection Sickness and comes back at full health and mana (rage 0, energy full). Before: half health and
 # mana and the sickness (none with the repair cheat). Bots only - a real player's spirit healer is the core's and
@@ -1826,6 +1832,11 @@ AiPlayerbot.Planner.MinDwellSec = 120
 # mode_guard_retry, and the pair-2 fields (the would-switch shadow of every bot, the holds per bit); [PlanModeHour] counts per
 # bot and hour.
 AiPlayerbot.Planner.ModeGuard = 15
+# BH-1 #1(a) (OB-10 / OB-00 04.12.): a writing bot (Planner = 2) without grind trips (GrindMode 2 or QuestFirstOrder) takes its quest
+# target back right after the planner expired it for a grind pick. 1 = deny that expire (never pending), counted on its own as
+# [PlanMin] expire_denied_no_grind (not in expire_denied; the field is printed only at 1). The pick and the tiers stay as they are.
+# 0 = off (as before). Any other value is 0 (off) with one error line at load.
+AiPlayerbot.Planner.NoGrindTripDeny = 0
 AiPlayerbot.Planner.MaxIdleSec = 300
 AiPlayerbot.Planner.MaxCandidates = 32
 AiPlayerbot.Planner.BudgetMs = 2
@@ -1845,6 +1856,16 @@ AiPlayerbot.Planner.BrainBonusMax = 0
 AiPlayerbot.Planner.TurnInWorkSec = 0
 AiPlayerbot.Planner.GrindKillsPerMin = 2
 AiPlayerbot.Planner.MaxHoldSec = 1800
+# twow-repo#776 (OB-10 P2 review Nachtrag 2 938aa77b): which due turn-in max_hold may force, one bit per part, each on its own. A
+# turn-in a bit refuses stays an ordinary candidate; only the force goes.
+# 1 = the ender is on the bot's map and that map is not a dungeon, raid or battleground (another continent or an instance: no force).
+# 2 = not while quest-first has this turn-in parked for this bot (QuestFirstProgression.TurnInParkFailures; at 0 the bit is a no-op,
+#     said once at the first plan).
+# 4 = no forced turn-in at value <= 0.
+# 8 = a due incumbent wins over the first due turn-in in value order (the order only, never whether one is forced).
+# Each refused force writes one "[PlanMaxHold] ... reason=not_reachable|parked|value0" line per change and bot; bit 8 writes
+# "reason=incumbent_kept". 0 = off (the old rule). An unknown bit is 0 (off) with one error line at load.
+AiPlayerbot.Planner.MaxHoldQuality = 0
 AiPlayerbot.Planner.RepeatableRetakeSec = 1800
 AiPlayerbot.Planner.RepeatableMaxPerHour = 1
 AiPlayerbot.Planner.RelocMinYards = 60
@@ -2432,6 +2453,17 @@ AiPlayerbot.QuestFirstProgression.StartZoneMinLevel.Complete = 1
 #   .AboveLevels 1..3 (default 2; other values are clamped). Without StartZoneMinLevel it does nothing.
 AiPlayerbot.QuestFirstProgression.StartZoneMinLevel.ObjectiveWindow = 0
 AiPlayerbot.QuestFirstProgression.StartZoneMinLevel.ObjectiveWindow.AboveLevels = 2
+# twow-repo#601 Q233 (OB-10 05.12.2026, bug fix behind a switch): below StartZoneMinLevel the main loop defers every point outside the
+# start zone, quest takers too (owner rule R1, unchanged). The taker pre-check ([QuestTakerCheck]) did not know that rule and counted
+# such a taker as routable, so every request of the bot became turn-in-only (no giver, no objective, no grind) and the quest was never
+# parked (live pin 3s: humans holding 233 Coldridge Valley Mail Delivery stayed at L1-2 for 24 h). With the switch the pre-check
+# answers "not now" for that taker, as the main loop does: the bot keeps questing and grinding in its start zone and hands the quest
+# in after the release. Never a park or abandon.
+#   A cohort key with its own meaning: 0 = off (default), 1 = every held bot, 2 = only cohort B (odd low guid), 3 = only cohort A
+#   (even low guid) (CohortPolicy.h); other values act like 0. Without StartZoneMinLevel it does nothing. The request keeps its
+#   giver / objective fetches only where the turn-in-only rule runs (FailureClasses with the bot in S1Cohort); a quest-book bot
+#   outside S1 only gets its grind back.
+AiPlayerbot.QuestFirstProgression.StartZoneMinLevel.TakerCheck = 0
 # twow-repo#601 quest acceptance lever (iv) (OB-00 28.10.2026, BUG FIX behind a switch, cli-quest-organic/quest-acceptance/STEP2.md):
 # the radius quest giver fetch of a quest route request (GiverRadius, the #421 B stages) asked TravelMgr for entry 0, but every
 # quest giver is filed under its quest id - so it never returned a giver. Givers reached the route choice only through the
@@ -2684,6 +2716,15 @@ AiPlayerbot.Path.HonestRouteFail = 0
 AiPlayerbot.Path.PartialNoop = 0
 AiPlayerbot.Path.PartialNoop.Reach = 2
 AiPlayerbot.Path.PartialNoop.Gap = 5
+# twow-repo#575 F4-2 (upstream d5fd5877, BEHAVIOUR CHANGE, "nach Abnahme an"): after every node pair of a route search failed
+# (flights, ships and zeppelins included), the hearthstone fallback asks the node A* for a route from the bot over a
+# hearthstone or mage teleport stub. Until now that search stopped at once (the bot node has no precomputed reach), so
+# the fallback never routed. 1 = it routes, but a stub needs: its landing node reaches the target; on the same map
+# walking there would take over 10 minutes (about 4200 yd, no short-hop hearth) and the landing node lies nearer the
+# target; a map change lands on the target map. A route gets its end leg checked like a node route. [HearthRoute]
+# per fallback (result= via=hearth|teleport transport_legs= gate counts, 30 lines a minute, a summary a minute),
+# [RouteFailDetail] gets hearth=0|1 at the end. 0 = the fallback stays dead, default.
+AiPlayerbot.Path.HearthFromBotNode = 0
 # twow-repo#575 (PATH-01 #4, BEHAVIOUR CHANGE, "nach Abnahme an"): Blackstone Island (5536) and Thalassian
 # Highlands / Alah'Thalas (5225 / 2040) are no quest / grind / rpg travel targets. 1 = zone boxes from the map
 # files (all island spawns, no Plaguelands spawn); 0 = the old smaller boxes, which leave 8 + 10 quest givers as
@@ -4890,6 +4931,18 @@ AiPlayerbot.Rotation.ReachDropEngagement = 0
 # Own switch (an A/B tells it apart from ReachDropEngagement). Read when the strategies are built (a reload takes effect with the
 # next strategy reset). 0 = as before (default), 1 = every bot, 2 = only cohort B (odd low guid). Any other value acts like 0.
 AiPlayerbot.Rotation.FollowUnstealth = 0
+# Feral stealth idle drop (CLI-Deep 05911ee7: live ferals sat 12-22 h in Prowl with 0 turn-ins). A free feral gets "stealth"
+# (Prowl casting and the unstealth triggers) only on its combat engine. A fight that ends in Prowl leaves "stealthed" on both
+# engines, whose multiplier allows no travel, rpg, quest, loot or attack-anything action, and the non-combat engine had no trigger
+# that could drop Prowl - the bot never moved again. With the switch on, the trigger "feral stealth idle" (non-combat triggers of
+# "stealthed") drops Prowl out of combat unless the bot is attacked, sees an enemy player, is in a battleground or dungeon, or its
+# master is stealthed. There is no reach condition out of combat (Prowl is cast only by the combat engine, so nothing re-casts it
+# there). The unstealth and Prowl triggers are unchanged. Lines: "[FeralStealthDrop] guid= level= map= zone= cohort= reason=idle"
+# (at most one per bot per 300 s) and the minute line "[FeralStealthDrop] summary mode= checks=A/B idle=A/B drops=A/B prowls=A/B
+# recast10=A/B" (trigger checks of stealthed ferals out of combat, of those with the drop facts in both cohorts, the drops of the
+# cohort it applies to, Prowl casts, and casts within 10 s of the bot's last drop; increments). Mode: 0 = off (default), 1 = every
+# bot, 2 = only cohort B (odd low guid), 3 = only cohort A (even low guid); above 3 acts like 1, below 0 like 0.
+AiPlayerbot.Rotation.FeralStealthIdleDrop = 0
 # twow-repo#703 item 4 (endless fight on an unreachable target; A3-PLAN-ZIEL, owner standing approval 09.11.2026): hotfix 8.2 ignores
 # a target the bot comes no nearer to for 300 s, then the bot picks the same mob again (ARB N1 bot 798: 12x [Unreachable] on one
 # entry, about 260 min in combat, freed only by the rescue teleport). With the key a roster bot without a real player master, with

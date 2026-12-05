@@ -82,6 +82,7 @@
 #include "playerbot/GrindCapPolicy.h"   // lever 2 (GrindAvoid.Lever): [GrindAvoid] minute line
 #include "playerbot/KnownSpellNodesPolicy.h"   // twow-repo#602 (Rotation.KnownSpellNodes): [KnownSpellNodes] minute line
 #include "playerbot/CombatRule.h"   // A3 step 5: [CombatRule] minute lines
+#include "playerbot/FeralStealthIdle.h"   // CLI-Deep 05911ee7: [FeralStealthDrop] summary
 #include "playerbot/HunterMeleeStartPolicy.h"   // twow-repo#602 (Rotation.HunterMeleeStart): [HunterMelee] minute line
 #include "playerbot/MeleeFleeBreakPolicy.h"
 #include "playerbot/FleeAwayPolicy.h"   // twow-repo#602 (c) (Rotation.FleeAway): [FleeAway] minute line
@@ -2498,6 +2499,7 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
     ReportGrindAvoidLever();  // lever 2: [GrindAvoid] once per minute per cohort (AiPlayerbot.GrindAvoid.Lever)
     ReportKnownSpellNodes();   // twow-repo#602: [KnownSpellNodes] once per minute (AiPlayerbot.Rotation.KnownSpellNodes)
     ai::combat_rule::ReportCombatRule();   // A3 step 5: [CombatRule] once per minute and part (AiPlayerbot.CombatRule.*)
+    ai::feral_stealth::Report();   // CLI-Deep 05911ee7: [FeralStealthDrop] summary once per minute (AiPlayerbot.Rotation.FeralStealthIdleDrop)
     ReportOomBackoff();   // twow-repo#602 ROT-01 3c-B: [OomBackoff] once per minute (AiPlayerbot.Rotation.OomBackoff)
     ReportPriestOomMelee();   // twow-repo#602 ROT-01 I-1: [PriestOomMelee] once per minute (AiPlayerbot.Rotation.PriestOomMelee)
     ReportMeleeFleeBreak(); // twow-repo#602: [MeleeFleeBreak] once per minute (AiPlayerbot.Rotation.MeleeFleeBreak)

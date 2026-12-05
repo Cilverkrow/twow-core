@@ -201,6 +201,84 @@ void TestMaxHold()
     Require(!MaxHoldDue(1000, 9000000, 0, true), "0 is off");
 }
 
+// twow-repo#776 max-hold quality pair (OB-10 938aa77b + design answer 04.12.; AiPlayerbot.Planner.MaxHoldQuality): the cases of P1
+// arm S and CLI-Deep 05911ee7 as facts. Quality 0 refuses nothing (the old rule); each bit refuses only its own case.
+void TestMaxHoldQuality()
+{
+    Require(ValidMaxHoldQuality(0) && ValidMaxHoldQuality(15) && ValidMaxHoldQuality(2) && !ValidMaxHoldQuality(16)
+            && !ValidMaxHoldQuality(31), "MaxHoldQuality: bits 1/2/4/8 only");
+
+    MaxHoldFacts ok;          // an ordinary due turn-in: same map, open world, not parked, value > 0
+    ok.sameMap = true;
+    ok.value = 120.0f;
+    MaxHoldFacts otherMap = ok;   // 50000 (cross_map park, route 3600): the ender on another continent, not an instance
+    otherMap.sameMap = false;
+    otherMap.parked = true;
+    otherMap.value = 0.0f;
+    MaxHoldFacts instance = ok;   // 5722: the ender only in Ragefire Chasm (an instance map, so not the bot's map)
+    instance.sameMap = false;
+    instance.instanceMap = true;
+    MaxHoldFacts instanceSame = ok;   // a bot inside the instance: same map, but an instanceable one
+    instanceSame.instanceMap = true;
+    MaxHoldFacts parked = ok;     // 55002 / 41169: same map, routable, quest-first parked it (structural_zone_level)
+    parked.parked = true;
+    MaxHoldFacts zero = ok;       // 5042: a forced turn-in at value 0
+    zero.value = 0.0f;
+
+    // quality 0: the old rule forces all of them
+    Require(MaxHoldRefused(0, otherMap) == 0 && MaxHoldRefused(0, instance) == 0 && MaxHoldRefused(0, parked) == 0
+            && MaxHoldRefused(0, zero) == 0 && MaxHoldRefused(0, ok) == 0, "quality 0 refuses nothing");
+    // bit 1 (OB-10 (4)): another continent AND an instance map are both refused; the same open-world map is not
+    Require(MaxHoldRefused(kMaxHoldReachable, otherMap) == kMaxHoldReachable, "bit 1: the ender on another continent (50000)");
+    Require(MaxHoldRefused(kMaxHoldReachable, instance) == kMaxHoldReachable, "bit 1: the ender in an instance (5722)");
+    Require(MaxHoldRefused(kMaxHoldReachable, instanceSame) == kMaxHoldReachable, "bit 1: an instanceable map even when it is the bot's");
+    Require(MaxHoldRefused(kMaxHoldReachable, ok) == 0 && MaxHoldRefused(kMaxHoldReachable, parked) == 0
+            && MaxHoldRefused(kMaxHoldReachable, zero) == 0, "bit 1 refuses only the unreachable ender");
+    // bit 2: only the parked one
+    Require(MaxHoldRefused(kMaxHoldNotParked, parked) == kMaxHoldNotParked && MaxHoldRefused(kMaxHoldNotParked, ok) == 0
+            && MaxHoldRefused(kMaxHoldNotParked, instance) == 0, "bit 2 refuses only a parked turn-in (55002)");
+    // bit 4: value <= 0 only
+    MaxHoldFacts negative = ok;
+    negative.value = -1.0f;
+    Require(MaxHoldRefused(kMaxHoldValue, zero) == kMaxHoldValue && MaxHoldRefused(kMaxHoldValue, negative) == kMaxHoldValue
+            && MaxHoldRefused(kMaxHoldValue, ok) == 0, "bit 4 refuses value <= 0 (5042)");
+    // all bits: 50000 is refused by 1, 2 and 4; the name reports the first
+    Require(MaxHoldRefused(15, otherMap) == (kMaxHoldReachable | kMaxHoldNotParked | kMaxHoldValue), "50000: bits 1, 2 and 4");
+    Require(std::string(MaxHoldRefusedName(MaxHoldRefused(15, otherMap))) == "not_reachable"
+            && std::string(MaxHoldRefusedName(kMaxHoldNotParked)) == "parked"
+            && std::string(MaxHoldRefusedName(kMaxHoldValue)) == "value0", "refusal names");
+    // bit 8 refuses nothing (order only)
+    Require(MaxHoldRefused(kMaxHoldIncumbent, otherMap) == 0 && MaxHoldRefused(kMaxHoldIncumbent, zero) == 0,
+        "bit 8 never refuses a force");
+
+    // bit 8 (#16): the order, not the force
+    Require(MaxHoldChoice(0, 0, 2) == 0, "without bit 8 the first due turn-in in value order");
+    Require(MaxHoldChoice(kMaxHoldIncumbent, 0, 2) == 2, "with bit 8 the due incumbent");
+    Require(MaxHoldChoice(kMaxHoldIncumbent, 0, -1) == 0, "bit 8, incumbent not due: the first due one");
+    Require(MaxHoldChoice(kMaxHoldIncumbent, -1, -1) == -1 && MaxHoldChoice(0, -1, -1) == -1, "none due: no force");
+
+    // one [PlanMaxHold] line per quest and change
+    MaxHoldMark marks[kMaxHoldMarks];
+    std::uint32_t next = 0;
+    Require(MaxHoldLineNew(marks, kMaxHoldMarks, next, 55002, kMaxHoldNotParked), "the first refusal is logged");
+    Require(!MaxHoldLineNew(marks, kMaxHoldMarks, next, 55002, kMaxHoldNotParked), "the same refusal again: no line");
+    Require(MaxHoldLineNew(marks, kMaxHoldMarks, next, 55002, kMaxHoldNotParked | kMaxHoldReachable), "other bits: a line");
+    Require(MaxHoldLineNew(marks, kMaxHoldMarks, next, 41169, kMaxHoldNotParked), "another quest: a line");
+    // two refused quests in one plan, every plan, in swapping order: one line each, then quiet (advisor finding 04.12.)
+    Require(!MaxHoldLineNew(marks, kMaxHoldMarks, next, 41169, kMaxHoldNotParked)
+            && !MaxHoldLineNew(marks, kMaxHoldMarks, next, 55002, kMaxHoldNotParked | kMaxHoldReachable)
+            && !MaxHoldLineNew(marks, kMaxHoldMarks, next, 41169, kMaxHoldNotParked), "two refused quests: no flood");
+    // a refused quest X and a kept incumbent Y do not overwrite each other
+    Require(MaxHoldLineNew(marks, kMaxHoldMarks, next, 111, kMaxHoldIncumbent), "incumbent_kept: a line");
+    Require(!MaxHoldLineNew(marks, kMaxHoldMarks, next, 55002, kMaxHoldNotParked | kMaxHoldReachable)
+            && !MaxHoldLineNew(marks, kMaxHoldMarks, next, 111, kMaxHoldIncumbent), "refused X and kept Y: no flood");
+    // more quests than marks: the oldest slot is reused, its quest logs again
+    for (std::uint32_t q = 1; q <= kMaxHoldMarks; ++q)
+        Require(MaxHoldLineNew(marks, kMaxHoldMarks, next, 90000 + q, kMaxHoldValue), "a new quest per slot");
+    Require(MaxHoldLineNew(marks, kMaxHoldMarks, next, 55002, kMaxHoldNotParked | kMaxHoldReachable), "a reused slot logs again");
+    Require(next < kMaxHoldMarks, "the slot index stays in range");
+}
+
 void TestRepeatable()
 {
     RepeatEntry log[kRepeatSlots];
@@ -496,6 +574,76 @@ void TestPendingExpire()
     Require(s == ExpireStep::NotOpen && !PendingKeeps(7, 7, s), "the end of the target ends it");
     // F8 (i): only while its key is the pick.
     Require(!PendingKeeps(7, 8, ExpireStep::DeniedWork) && !PendingKeeps(0, 0, ExpireStep::DeniedWork), "F8 (i): a new pick ends it");
+}
+
+// BH-1 #1(a) (AiPlayerbot.Planner.NoGrindTripDeny): the grind-pick expire of a bot without grind trips is denied, never pending,
+// before the WORK / cooldown gates; quest picks, the live zone being the pick and the key off are unchanged.
+void TestNoGrindTripDeny()
+{
+    Require(ValidNoGrindTripDeny(0) && ValidNoGrindTripDeny(1) && !ValidNoGrindTripDeny(2), "NoGrindTripDeny: 0 or 1");
+
+    ExpireFacts g = QuestFacts(TravelPhase::Travel);   // a live quest target in zone 12, a grind pick for zone 40
+    g.pickGrind = true;
+    g.pickDestKey = 0;
+    g.pickQuest = 0;
+    g.liveZone = 12;
+    g.pickZone = 40;
+    Require(Decide2to5(g, false) == ExpireStep::Go, "key off (fact false): the grind pick expires the quest target, as before");
+    g.noGrindTrip = true;
+    ExpireStep s = Decide2to5(g, false);
+    Require(s == ExpireStep::DeniedNoGrind, "BH-1: a bot without grind trips: denied");
+    Require(!PendingStarts(s) && !PendingKeeps(7, 7, s), "BH-1: never pending (no tick makes the trip possible)");
+    // before the gates: WORK (forced or not) and COOLDOWN give the BH-1 denial, so no pending expire starts by WORK
+    g.phase = TravelPhase::Work;
+    Require(Decide2to5(g, false) == ExpireStep::DeniedNoGrind && Decide2to5(g, true) == ExpireStep::DeniedNoGrind,
+        "BH-1 before the WORK gate");
+    g.phase = TravelPhase::Cooldown;
+    Require(Decide2to5(g, false) == ExpireStep::DeniedNoGrind, "BH-1 before the cooldown gate");
+    // after: nothing open, the zone unknown, the live zone being the pick
+    g.phase = TravelPhase::None;
+    Require(Decide2to5(g, false) == ExpireStep::NotOpen, "nothing open stays NotOpen");
+    g.phase = TravelPhase::Travel;
+    g.liveZone = 0;
+    Require(Decide2to5(g, false) == ExpireStep::ZoneUnknown, "zone unknown stays ZoneUnknown");
+    g.liveZone = 40;
+    Require(Decide2to5(g, false) == ExpireStep::AppliedLive, "the live zone is the pick: applied_live_grind");
+    // a quest pick ignores the fact (the adapter sets it only for grind picks, the policy checks only there)
+    ExpireFacts q = QuestFacts(TravelPhase::Travel);
+    q.noGrindTrip = true;
+    Require(Decide2to5(q, false) == ExpireStep::Go, "a quest pick: unchanged");
+
+    // counted on its own: expire_denied_no_grind, printed only with the key on, not in expire_denied
+    PlanMinCounts c;
+    c.expireDenied = 3;
+    c.expireDeniedNoGrind = 5;
+    PlanMinCounts sum;
+    Add(sum, c);
+    Add(sum, c);
+    Require(sum.expireDeniedNoGrind == 10 && sum.expireDenied == 6, "Add sums expire_denied_no_grind on its own");
+    char on[kPlanMinBuf];
+    char off[kPlanMinBuf];
+    char p2[kPlanMinBuf];
+    std::size_t const nOn = FormatPlanMin(on, sizeof(on), 'B', 9, sum, true, true);
+    std::size_t const nOff = FormatPlanMin(off, sizeof(off), 'B', 9, sum, true);
+    FormatPlanMin(p2, sizeof(p2), 'B', 9, sum, false, true);
+    std::string const tail = " expire_denied_no_grind=10";
+    Require(nOn == nOff + tail.size() && std::string(on) == std::string(off) + tail, "key on: the field at the end, else identical");
+    Require(std::string(off).find("no_grind") == std::string::npos, "key off: the P-3a line as before");
+    Require(std::string(p2).find("no_grind") == std::string::npos && std::string(p2).find(" expired=") == std::string::npos,
+        "without p3 (Planner != 2) neither the P-3a fields nor the BH-1 field");
+    Require(std::string(off).find(" expire_denied=6 ") != std::string::npos, "expire_denied stays the sum of the five");
+
+    // the longest line with the field still fits kPlanMinBuf
+    PlanMinCounts full;
+    std::uint32_t fields[sizeof(PlanMinCounts) / sizeof(std::uint32_t)];
+    for (std::uint32_t& v : fields)
+        v = 4294967295u;
+    std::memcpy(&full, fields, sizeof(full));
+    char big[kPlanMinBuf];
+    std::size_t const nb = FormatPlanMin(big, sizeof(big), 'B', 4294967295u, full, true, true);
+    std::string const maxTail = " mode_hold_ended_switch=4294967295 expire_denied_no_grind=4294967295";
+    Require(nb == std::strlen(big) && nb + 1 < sizeof(big) && std::string(big).compare(nb - maxTail.size(), maxTail.size(), maxTail) == 0,
+        "the longest [PlanMin] line with expire_denied_no_grind fits kPlanMinBuf, not cut");
 }
 
 // P3-3 and the feed check (section 2.4).
@@ -1113,6 +1261,7 @@ int main()
     TestTiers();
     TestHysteresis();
     TestMaxHold();
+    TestMaxHoldQuality();
     TestRepeatable();
     TestFloor();
     TestExpireAndCompare();
@@ -1122,6 +1271,7 @@ int main()
     TestWriteCohort();
     TestExpireRules();
     TestPendingExpire();
+    TestNoGrindTripDeny();
     TestModeAndFeed();
     TestAttemptClasses();
     TestMemoryP3();

@@ -69,6 +69,7 @@
 #include "playerbot/RepeatableTurnInPolicy.h"   // twow-repo#716 BOT-16 (QuestTurnIn.RepeatableAutoComplete): the mode clamp
 #include "playerbot/TeleHourPolicy.h"   // twow-repo#640 TELE-01 Stage B (Telemetry.Enable): 1 = on, every other value = off
 #include "playerbot/DeathContextPolicy.h"   // P2 review (ActivityTrace.DeathContext): 1 = on, every other value = off
+#include "playerbot/FeralStealthIdlePolicy.h"   // CLI-Deep 05911ee7 (Rotation.FeralStealthIdleDrop): the mode clamp
 #include "playerbot/BotCostPolicy.h"    // BOT-COST-01 (twow-repo#808, BotCostTrace): 1 = on, every other value = off
 
 #include <iostream>
@@ -761,6 +762,7 @@ bool PlayerbotAIConfig::Initialize()
     rotationFollowUnstealth = config.GetIntDefault("AiPlayerbot.Rotation.FollowUnstealth", 0);   // twow-repo#630 follow-up
     if (rotationFollowUnstealth > 2)
         rotationFollowUnstealth = 0;   // an unknown mode is off (0 off, 1 all, 2 cohort B)
+    rotationFeralStealthIdleDrop = ai::feral_stealth::ClampMode(config.GetIntDefault("AiPlayerbot.Rotation.FeralStealthIdleDrop", 0));   // CLI-Deep 05911ee7
     rotationUnreachableGiveUp = config.GetIntDefault("AiPlayerbot.Rotation.UnreachableGiveUp", 0);   // twow-repo#703 item 4
     if (rotationUnreachableGiveUp > 3)
     {
@@ -920,6 +922,13 @@ bool PlayerbotAIConfig::Initialize()
     deathLoopEscape = config.GetBoolDefault("AiPlayerbot.DeathLoop.Escape", false);
     deathLoopHostileAreaOutsideDungeons = config.GetBoolDefault("AiPlayerbot.DeathLoop.HostileAreaOutsideDungeons", false);
     // twow-repo#601/#602 G2: an unknown mode is off (CohortPolicy.h: 0 off, 1 all, 2 cohort B).
+    // U1 (upstream idea a2ae599e): an unknown mode is off (CohortPolicy.h).
+    deathAcceptResurrectFirst = config.GetIntDefault("AiPlayerbot.Death.AcceptResurrectFirst", 0);
+    if (deathAcceptResurrectFirst > 3)
+    {
+        sLog.outError("[ResOffer] config key=Death.AcceptResurrectFirst value=%u result=off (0 off, 1 all, 2 cohort B, 3 cohort A)", deathAcceptResurrectFirst);
+        deathAcceptResurrectFirst = 0;
+    }
     deathLoopFarEscape = config.GetIntDefault("AiPlayerbot.DeathLoop.FarEscape", 0);
     if (deathLoopFarEscape > 2)
     {
@@ -1214,6 +1223,14 @@ bool PlayerbotAIConfig::Initialize()
             "8 dwell; 8 needs 4)", plannerModeGuard);
         plannerModeGuard = 0;
     }
+    // BH-1 #1(a) (PlannerShadowPolicy.h ExpireStep::DeniedNoGrind): 0 off, 1 deny the grind-pick expire of a bot without grind
+    // trips; any other value is 0 (off) with one error line.
+    plannerNoGrindTripDeny = uint32(config.GetIntDefault("AiPlayerbot.Planner.NoGrindTripDeny", 0));
+    if (!ai::planner::ValidNoGrindTripDeny(plannerNoGrindTripDeny))
+    {
+        sLog.outError("[Planner] config key=Planner.NoGrindTripDeny value=%u result=0 (0 off, 1 on)", plannerNoGrindTripDeny);
+        plannerNoGrindTripDeny = 0;
+    }
     plannerMaxCandidates = uint32(config.GetIntDefault("AiPlayerbot.Planner.MaxCandidates", 32));
     plannerBudgetMs = uint32(config.GetIntDefault("AiPlayerbot.Planner.BudgetMs", 2));
     plannerDeadWaitMaxSec = plannerSec("AiPlayerbot.Planner.DeadWaitMaxSec", 600, 0, 3600);
@@ -1235,6 +1252,15 @@ bool PlayerbotAIConfig::Initialize()
     plannerTurnInWorkSec = config.GetFloatDefault("AiPlayerbot.Planner.TurnInWorkSec", 0.0f);
     plannerGrindKillsPerMin = config.GetFloatDefault("AiPlayerbot.Planner.GrindKillsPerMin", 2.0f);
     plannerMaxHoldSec = plannerSec("AiPlayerbot.Planner.MaxHoldSec", 1800, 0, 86400);
+    // twow-repo#776 max-hold quality (PlannerShadowPolicy.h kMaxHold*): bits 1 reachable, 2 not parked, 4 value > 0, 8 due incumbent;
+    // an unknown bit makes it 0 (off) with one error line.
+    plannerMaxHoldQuality = uint32(config.GetIntDefault("AiPlayerbot.Planner.MaxHoldQuality", 0));
+    if (!ai::planner::ValidMaxHoldQuality(plannerMaxHoldQuality))
+    {
+        sLog.outError("[Planner] config key=Planner.MaxHoldQuality value=%u result=0 (bits 1 reachable, 2 not parked, 4 value, "
+            "8 incumbent)", plannerMaxHoldQuality);
+        plannerMaxHoldQuality = 0;
+    }
     plannerRepeatableRetakeSec = plannerSec("AiPlayerbot.Planner.RepeatableRetakeSec", 1800, 0, 86400);
     plannerRepeatableMaxPerHour = uint32(config.GetIntDefault("AiPlayerbot.Planner.RepeatableMaxPerHour", 1));
     plannerRelocMinYards = config.GetFloatDefault("AiPlayerbot.Planner.RelocMinYards", 60.0f);
@@ -1582,6 +1608,14 @@ bool PlayerbotAIConfig::Initialize()
     if (int32(questFirstProgressionStartZoneObjectiveWindowAbove) != objectiveWindowAboveRaw)
         sLog.outError("[ZoneKeep] config key=StartZoneMinLevel.ObjectiveWindow.AboveLevels value=%d result=%u (1..3)", objectiveWindowAboveRaw,
             questFirstProgressionStartZoneObjectiveWindowAbove);
+    // twow-repo#601 Q233 (OB-10 05.12.2026, ZoneKeepPolicy.h): the taker pre-check's start-zone answer. Mode: 0 off (default, bug fix
+    // behind a switch), 1 all, 2 cohort B, 3 cohort A; any other value acts like 0 (logged).
+    questFirstProgressionStartZoneTakerCheck = config.GetIntDefault("AiPlayerbot.QuestFirstProgression.StartZoneMinLevel.TakerCheck", 0);
+    int32 const takerCheckRaw = int32(questFirstProgressionStartZoneTakerCheck);
+    questFirstProgressionStartZoneTakerCheck = ai::zone_keep::ClampTakerCheckMode(takerCheckRaw);
+    if (int32(questFirstProgressionStartZoneTakerCheck) != takerCheckRaw)
+        sLog.outError("[ZoneKeep] config key=StartZoneMinLevel.TakerCheck value=%d result=off (0 off, 1 all, 2 cohort B, 3 cohort A)",
+            takerCheckRaw);
     // twow-repo#601 S5a F4 (OB-00 24.10.2026): the backoff walk toward the next rung, 0 = off, 1..10.
     questFirstProgressionBandWalkAfterEmptySearches = config.GetIntDefault("AiPlayerbot.QuestFirstProgression.BandWalkAfterEmptySearches", 0);
     if (questFirstProgressionBandWalkAfterEmptySearches > 10)
@@ -1683,6 +1717,7 @@ bool PlayerbotAIConfig::Initialize()
     pathRouteFailDetailLinesPerMinute = ai::path_fail::ClampLinesPerMinute(config.GetIntDefault("AiPlayerbot.Path.RouteFailDetail.LinesPerMinute", 10));
     pathHonestRouteFail = config.GetBoolDefault("AiPlayerbot.Path.HonestRouteFail", false);
     pathPartialNoop = config.GetBoolDefault("AiPlayerbot.Path.PartialNoop", false);
+    pathHearthFromBotNode = config.GetBoolDefault("AiPlayerbot.Path.HearthFromBotNode", false);
     pathPartialNoopReach = std::min(10.0f, std::max(0.5f, config.GetFloatDefault("AiPlayerbot.Path.PartialNoop.Reach", ai::path_fail::PartialNoopDefaultReach)));
     pathPartialNoopGap = std::min(100.0f, std::max(1.0f, config.GetFloatDefault("AiPlayerbot.Path.PartialNoop.Gap", ai::path_fail::PartialNoopDefaultGap)));
     pathStartZoneExactBounds = config.GetBoolDefault("AiPlayerbot.Path.StartZoneExactBounds", false);
@@ -2663,6 +2698,7 @@ bool PlayerbotAIConfig::Initialize()
             {"Crafting.Survival", Value(craftingSurvival)},
             {"CustomRaceStartZones", Value(customRaceStartZones)},
             {"DangerMap.CountAddDeaths", Value(dangerMapCountAddDeaths)},
+            {"Death.AcceptResurrectFirst", Value(deathAcceptResurrectFirst)},
             {"DeathLoop.Escape", Value(deathLoopEscape)},
             {"DeathLoop.FarEscape", Value(deathLoopFarEscape)},
             {"DeathLoop.HostileAreaOutsideDungeons", Value(deathLoopHostileAreaOutsideDungeons)},
@@ -2702,6 +2738,7 @@ bool PlayerbotAIConfig::Initialize()
             {"Loot.MoveGiveUp", Value(lootMoveGiveUp)},
             {"Loot.RoleWeights", Value(lootRoleWeights)},
             {"LootChance.GameObjectEntryFix", Value(lootChanceGameObjectEntryFix)},
+            {"Path.HearthFromBotNode", Value(pathHearthFromBotNode)},
             {"Path.IslandGuard", Value(pathIslandGuard)},
             {"Path.IslandMaxPolys", Value(pathIslandMaxPolys)},
             {"Path.IslandSnapDz", Value(pathIslandSnapDz)},
@@ -2737,11 +2774,13 @@ bool PlayerbotAIConfig::Initialize()
             {"Planner.GrindKillsPerMin", Value(plannerGrindKillsPerMin)},
             {"Planner.Margin", Value(plannerMargin)},
             {"Planner.MaxCandidates", Value(plannerMaxCandidates)},
+            {"Planner.MaxHoldQuality", Value(plannerMaxHoldQuality)},
             {"Planner.MaxHoldSec", Value(plannerMaxHoldSec)},
             {"Planner.MaxIdleSec", Value(plannerMaxIdleSec)},
             {"Planner.MinBindSec", Value(plannerMinBindSec)},
             {"Planner.MinDwellSec", Value(plannerMinDwellSec)},
             {"Planner.ModeGuard", Value(plannerModeGuard)},
+            {"Planner.NoGrindTripDeny", Value(plannerNoGrindTripDeny)},
             {"Planner.QuestFetchByKey", Value(plannerQuestFetchByKey)},
             {"Planner.QuestFetchByKeyVerify", Value(plannerQuestFetchByKeyVerify)},
             {"Planner.RelocMinYards", Value(plannerRelocMinYards)},
@@ -2754,8 +2793,12 @@ bool PlayerbotAIConfig::Initialize()
             {"Planner.TurnInWorkSec", Value(plannerTurnInWorkSec)},
             {"Planner.WriteCohort", Value(plannerWriteCohort)},
             {"PotionFind.BySpell", Value(potionFindBySpell)},
+            {"ProfessionTraining.FreeForPersistentRoster", Value(professionTrainingFreeForPersistentRoster)},
             {"ProfessionTraining.GrantOnInit", Value(professionTrainingGrantOnInit)},
+            {"ProfessionTraining.LocalTrainerRadius", Value(professionTrainingLocalTrainerRadius)},
             {"ProfessionTraining.NearRadius", Value(professionTrainingNearRadius)},
+            {"ProfessionTraining.StartLevel", Value(professionTrainingStartLevel)},
+            {"ProfessionTraining.Trace", Value(professionTrainingTrace)},
             {"ProfessionTraining.Travel", Value(professionTrainingTravel)},
             {"ProfessionTraining.TripDoneAtTarget", Value(professionTrainingTripDoneAtTarget)},
             {"ProfessionTraining.TripNoGrind", Value(professionTrainingTripNoGrind)},
@@ -2822,6 +2865,7 @@ bool PlayerbotAIConfig::Initialize()
             {"QuestFirstProgression.StartZoneMinLevel.Complete", Value(questFirstProgressionStartZoneComplete)},
             {"QuestFirstProgression.StartZoneMinLevel.ObjectiveWindow", Value(questFirstProgressionStartZoneObjectiveWindow)},
             {"QuestFirstProgression.StartZoneMinLevel.ObjectiveWindow.AboveLevels", Value(questFirstProgressionStartZoneObjectiveWindowAbove)},
+            {"QuestFirstProgression.StartZoneMinLevel.TakerCheck", Value(questFirstProgressionStartZoneTakerCheck)},
             {"QuestFirstProgression.TransientCountsAfter", Value(questFirstProgressionTransientCountsAfter)},
             {"QuestFirstProgression.TurnInParkFailures", Value(questFirstProgressionTurnInParkFailures)},
             {"QuestGiver.MaxLevelZeroFix", Value(questGiverMaxLevelZeroFix)},
@@ -2881,6 +2925,7 @@ bool PlayerbotAIConfig::Initialize()
             {"Rotation.DuelRule", Value(rotationDuelRule)},
             {"Rotation.DuelRule.CancelSeconds", Value(rotationDuelRuleCancelSeconds)},
             {"Rotation.EmergencyLadder", Value(rotationEmergencyLadder)},
+            {"Rotation.FeralStealthIdleDrop", Value(rotationFeralStealthIdleDrop)},
             {"Rotation.FleeAway", Value(rotationFleeAway)},
             {"Rotation.FleeAway.Scope", Value(rotationFleeAwayScope)},
             {"Rotation.FollowUnstealth", Value(rotationFollowUnstealth)},

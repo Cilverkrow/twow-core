@@ -4085,7 +4085,14 @@ void RandomItemMgr::ApplyOwnerWeightsV2()
         std::vector<WeightScaleStat> stats;
         for (WeightScaleStat const& old : m_weightScales[id].stats)
             if (ai::loot_v2::KeepFromOldScale(old.stat))
-                stats.push_back(old);
+            {
+                std::string const field = ai::loot_v2::KeptDpsField(row, old.stat);   // "" = this row drops it
+                if (field.empty())
+                    continue;
+                WeightScaleStat kept = old;
+                kept.stat = field;
+                stats.push_back(kept);
+            }
         for (auto const& [field, weight] : ai::loot_v2::RowWeights(row))
         {
             WeightScaleStat stat;

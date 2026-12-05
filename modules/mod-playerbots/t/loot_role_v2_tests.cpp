@@ -81,6 +81,29 @@ int main()
     Require(KeepFromOldScale("mledps") && KeepFromOldScale("rgddps") && !KeepFromOldScale("str") && !KeepFromOldScale("sta"),
         "only weapon DPS kept");
 
+    // Owner 05.12.2026: two stats in one slot score alike; "-" is an empty slot.
+    for (std::uint8_t cls : { std::uint8_t(1), std::uint8_t(2) })
+    {
+        Row const* tank = Find(cls, "protection");
+        Require(tank && Score(*tank, { { "dodgertng", 1 } }) == 60 * 10 && Score(*tank, { { "parryrtng", 1 } }) == 60 * 10,
+            "protection: dodge and parry both at prio3");
+    }
+    Require(Score(*bear, { { "parryrtng", 5 } }) == 0 && Score(*bear, { { "dodgertng", 1 } }) == 80 * 10, "bear unchanged");
+    Row const* disc = Find(5, "discipline");
+    Require(disc && Score(*disc, { { "splheal", 10 } }) == 10 * 60 && Score(*disc, { { "splpwr", 10 } }) == 10 * 60,
+        "discipline: healing and spell power equal at prio3");
+    Require(RowWeights(*disc).size() == 7 && Score(*disc, { { "spellhitrtng", 1 } }) == 20 * 10 &&
+        Score(*disc, { { "spellcritstrkrtng", 1 } }) == 20 * 10, "discipline: spell hit and spell crit equal at prio5");
+
+    // Survival hunter is melee: attack power, and the old ranged DPS weight counts as melee DPS.
+    Row const* surv = Find(3, "survival");
+    Require(surv && surv->rangedDpsIsMelee && Score(*surv, { { "atkpwr", 10 } }) == 10 * (60 / 2), "survival: attack power at prio3");
+    Require(KeptDpsField(*surv, "rgddps") == "mledps" && KeptDpsField(*surv, "mledps").empty() &&
+        KeptDpsField(*surv, "str").empty(), "survival: weapon DPS term is melee");
+    Row const* beast = Find(3, "beastmastery");
+    Require(beast && KeptDpsField(*beast, "rgddps") == "rgddps" && KeptDpsField(*fury, "mledps") == "mledps" &&
+        KeptDpsField(*fury, "sta").empty(), "other specs keep their weapon DPS field");
+
     std::cout << "loot_role_v2_tests passed\n";
     return 0;
 }
