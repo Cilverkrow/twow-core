@@ -65,7 +65,7 @@ count_text("${mgr}" "PersistPark(bot->GetGUIDLow()," sites)
 if(NOT sites EQUAL 2)
   message(FATAL_ERROR "#551 park persist: both park sites (here / inn) persist (found ${sites})")
 endif()
-require_order("${mgr}" "parkedBots[bot->GetGUIDLow()] = entry;\n        PersistPark(bot->GetGUIDLow(), \"here\");" "ai->SetParked(true);" "here site")
+require_order("${mgr}" "parkedBots[bot->GetGUIDLow()] = entry;\n        PersistPark(bot->GetGUIDLow(), \"here\", source);" "ai->SetParked(true);" "here site")
 
 # Unpark deletes the row, on both unpark paths, also with the switch off.
 between("${mgr}" "void RandomPlayerbotMgr::UnparkBot(Player* bot)" "\n}\n" unpark_fn)
