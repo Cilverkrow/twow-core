@@ -576,6 +576,76 @@ void TestPendingExpire()
     Require(!PendingKeeps(7, 8, ExpireStep::DeniedWork) && !PendingKeeps(0, 0, ExpireStep::DeniedWork), "F8 (i): a new pick ends it");
 }
 
+// BH-1 #1(a) (AiPlayerbot.Planner.NoGrindTripDeny): the grind-pick expire of a bot without grind trips is denied, never pending,
+// before the WORK / cooldown gates; quest picks, the live zone being the pick and the key off are unchanged.
+void TestNoGrindTripDeny()
+{
+    Require(ValidNoGrindTripDeny(0) && ValidNoGrindTripDeny(1) && !ValidNoGrindTripDeny(2), "NoGrindTripDeny: 0 or 1");
+
+    ExpireFacts g = QuestFacts(TravelPhase::Travel);   // a live quest target in zone 12, a grind pick for zone 40
+    g.pickGrind = true;
+    g.pickDestKey = 0;
+    g.pickQuest = 0;
+    g.liveZone = 12;
+    g.pickZone = 40;
+    Require(Decide2to5(g, false) == ExpireStep::Go, "key off (fact false): the grind pick expires the quest target, as before");
+    g.noGrindTrip = true;
+    ExpireStep s = Decide2to5(g, false);
+    Require(s == ExpireStep::DeniedNoGrind, "BH-1: a bot without grind trips: denied");
+    Require(!PendingStarts(s) && !PendingKeeps(7, 7, s), "BH-1: never pending (no tick makes the trip possible)");
+    // before the gates: WORK (forced or not) and COOLDOWN give the BH-1 denial, so no pending expire starts by WORK
+    g.phase = TravelPhase::Work;
+    Require(Decide2to5(g, false) == ExpireStep::DeniedNoGrind && Decide2to5(g, true) == ExpireStep::DeniedNoGrind,
+        "BH-1 before the WORK gate");
+    g.phase = TravelPhase::Cooldown;
+    Require(Decide2to5(g, false) == ExpireStep::DeniedNoGrind, "BH-1 before the cooldown gate");
+    // after: nothing open, the zone unknown, the live zone being the pick
+    g.phase = TravelPhase::None;
+    Require(Decide2to5(g, false) == ExpireStep::NotOpen, "nothing open stays NotOpen");
+    g.phase = TravelPhase::Travel;
+    g.liveZone = 0;
+    Require(Decide2to5(g, false) == ExpireStep::ZoneUnknown, "zone unknown stays ZoneUnknown");
+    g.liveZone = 40;
+    Require(Decide2to5(g, false) == ExpireStep::AppliedLive, "the live zone is the pick: applied_live_grind");
+    // a quest pick ignores the fact (the adapter sets it only for grind picks, the policy checks only there)
+    ExpireFacts q = QuestFacts(TravelPhase::Travel);
+    q.noGrindTrip = true;
+    Require(Decide2to5(q, false) == ExpireStep::Go, "a quest pick: unchanged");
+
+    // counted on its own: expire_denied_no_grind, printed only with the key on, not in expire_denied
+    PlanMinCounts c;
+    c.expireDenied = 3;
+    c.expireDeniedNoGrind = 5;
+    PlanMinCounts sum;
+    Add(sum, c);
+    Add(sum, c);
+    Require(sum.expireDeniedNoGrind == 10 && sum.expireDenied == 6, "Add sums expire_denied_no_grind on its own");
+    char on[kPlanMinBuf];
+    char off[kPlanMinBuf];
+    char p2[kPlanMinBuf];
+    std::size_t const nOn = FormatPlanMin(on, sizeof(on), 'B', 9, sum, true, true);
+    std::size_t const nOff = FormatPlanMin(off, sizeof(off), 'B', 9, sum, true);
+    FormatPlanMin(p2, sizeof(p2), 'B', 9, sum, false, true);
+    std::string const tail = " expire_denied_no_grind=10";
+    Require(nOn == nOff + tail.size() && std::string(on) == std::string(off) + tail, "key on: the field at the end, else identical");
+    Require(std::string(off).find("no_grind") == std::string::npos, "key off: the P-3a line as before");
+    Require(std::string(p2).find("no_grind") == std::string::npos && std::string(p2).find(" expired=") == std::string::npos,
+        "without p3 (Planner != 2) neither the P-3a fields nor the BH-1 field");
+    Require(std::string(off).find(" expire_denied=6 ") != std::string::npos, "expire_denied stays the sum of the five");
+
+    // the longest line with the field still fits kPlanMinBuf
+    PlanMinCounts full;
+    std::uint32_t fields[sizeof(PlanMinCounts) / sizeof(std::uint32_t)];
+    for (std::uint32_t& v : fields)
+        v = 4294967295u;
+    std::memcpy(&full, fields, sizeof(full));
+    char big[kPlanMinBuf];
+    std::size_t const nb = FormatPlanMin(big, sizeof(big), 'B', 4294967295u, full, true, true);
+    std::string const maxTail = " mode_hold_ended_switch=4294967295 expire_denied_no_grind=4294967295";
+    Require(nb == std::strlen(big) && nb + 1 < sizeof(big) && std::string(big).compare(nb - maxTail.size(), maxTail.size(), maxTail) == 0,
+        "the longest [PlanMin] line with expire_denied_no_grind fits kPlanMinBuf, not cut");
+}
+
 // P3-3 and the feed check (section 2.4).
 void TestModeAndFeed()
 {
@@ -1201,6 +1271,7 @@ int main()
     TestWriteCohort();
     TestExpireRules();
     TestPendingExpire();
+    TestNoGrindTripDeny();
     TestModeAndFeed();
     TestAttemptClasses();
     TestMemoryP3();

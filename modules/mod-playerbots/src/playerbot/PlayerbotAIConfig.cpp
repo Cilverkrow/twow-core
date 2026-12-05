@@ -1217,6 +1217,14 @@ bool PlayerbotAIConfig::Initialize()
             "8 dwell; 8 needs 4)", plannerModeGuard);
         plannerModeGuard = 0;
     }
+    // BH-1 #1(a) (PlannerShadowPolicy.h ExpireStep::DeniedNoGrind): 0 off, 1 deny the grind-pick expire of a bot without grind
+    // trips; any other value is 0 (off) with one error line.
+    plannerNoGrindTripDeny = uint32(config.GetIntDefault("AiPlayerbot.Planner.NoGrindTripDeny", 0));
+    if (!ai::planner::ValidNoGrindTripDeny(plannerNoGrindTripDeny))
+    {
+        sLog.outError("[Planner] config key=Planner.NoGrindTripDeny value=%u result=0 (0 off, 1 on)", plannerNoGrindTripDeny);
+        plannerNoGrindTripDeny = 0;
+    }
     plannerMaxCandidates = uint32(config.GetIntDefault("AiPlayerbot.Planner.MaxCandidates", 32));
     plannerBudgetMs = uint32(config.GetIntDefault("AiPlayerbot.Planner.BudgetMs", 2));
     plannerDeadWaitMaxSec = plannerSec("AiPlayerbot.Planner.DeadWaitMaxSec", 600, 0, 3600);
@@ -2762,6 +2770,7 @@ bool PlayerbotAIConfig::Initialize()
             {"Planner.MinBindSec", Value(plannerMinBindSec)},
             {"Planner.MinDwellSec", Value(plannerMinDwellSec)},
             {"Planner.ModeGuard", Value(plannerModeGuard)},
+            {"Planner.NoGrindTripDeny", Value(plannerNoGrindTripDeny)},
             {"Planner.QuestFetchByKey", Value(plannerQuestFetchByKey)},
             {"Planner.QuestFetchByKeyVerify", Value(plannerQuestFetchByKeyVerify)},
             {"Planner.RelocMinYards", Value(plannerRelocMinYards)},

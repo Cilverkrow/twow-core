@@ -1035,6 +1035,9 @@ public:
     // OB-10 02a595ac): the mode guard of writing bots, one bit per part (PlannerShadowPolicy.h). Bit 1: an over-budget plan
     // asks for no QUEST -> GRIND. A value with a bit not built yet is 0 (off) with one error line.
     uint32 plannerModeGuard = 15;
+    // BH-1 #1(a) (OB-10 / OB-00 04.12.; AiPlayerbot.Planner.NoGrindTripDeny, default 0): 1 denies the expire of the live target for a
+    // grind pick of a bot without grind trips (PlayerbotAI::IsQuestNoGrindTrip), counted as expire_denied_no_grind.
+    uint32 plannerNoGrindTripDeny = 0;
     uint32 plannerMaxCandidates = 32;
     uint32 plannerBudgetMs = 2;
     uint32 plannerDeadWaitMaxSec = 600;
