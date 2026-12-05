@@ -95,6 +95,18 @@ region("${node_cpp}" "static void LogHearthRoute(" "\n}\n" logfn)
 require_text("${logfn}" "if (!counters.Take(ai::path_fail::DefaultLinesPerMinute))\n        return;" "line budget")
 require_text("${logfn}" "transport_legs=%u%s" "transport legs apart from the stub")
 
+# twow-repo#575 F4-2 follow-up (OB-10 05.12.): the fallback's cost in the minute summary only - A* runs from the bot node, the
+# gated ones, the wall time (sum, max). Every fallback counts (cost added before the line budget); clock and count only with the switch.
+require_text("${logfn}" "sLog.outBasic(\"[HearthRoute] summary%s\", ai::path_fail::FormatHearthSummary(fallbacks, logged, cost.Take()).c_str());" "summary with the cost")
+require_order("${logfn}" "cost.Add(trace);" "if (!counters.Take(ai::path_fail::DefaultLinesPerMinute))" "cost of every fallback, also beyond the budget")
+require_text("${policy}" "\" fallbacks=%u logged=%u astar=%u astar_gated=%u us_sum=%llu us_max=%u\"" "summary fields: the old two first")
+require_text("${fallback}" "hearthFromBot ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();" "clock only with the switch")
+require_text("${fallback}" "if (hearthFromBot)\n                    hearthTrace.NoteAStar(gatedBefore);" "A* run counted only with the switch")
+require_order("${fallback}" "uint32 const gatedBefore = hearthTrace.Gated();" "TravelNodeRoute route = getRoute(botNode" "gated count read before the run")
+require_order("${fallback}" "hearthTrace.us = HearthElapsedUs(hearthStart);\n                        LogHearthRoute(bot, startPos, endPos, &route, hearthTrace);" "route.addTempNodes({botNode});" "time taken before the found route's line")
+require_text("${fallback}" "hearthTrace.us = HearthElapsedUs(hearthStart);\n                LogHearthRoute(bot, startPos, endPos, nullptr, hearthTrace);" "time taken before the no-route line")
+forbid_text("${policy}" "astar=%u astar_gated=%u us_sum=%llu us_max=%u bad_end" "cost not on the per-fallback line")
+
 # The detail field: last, empty with the switch off.
 require_text("${policy}" "    std::int8_t hearth = -1;" "field default off")
 require_text("${move_cpp}" "path_fail::FormatDiag(d, destKind, destEntry, destDist) + path_fail::FormatHearthField(d);" "hearth field last")
