@@ -58,7 +58,7 @@ require_text("${config_template}" "AiPlayerbot.PremadeSpecLink.7.3.60 = " "shama
 require_text("${config_template}" "AiPlayerbot.PremadeSpecLink.4.3.60 = " "rogue tank level-60 link")
 
 # Stat rows (#308).
-require_text("${stats}" "7\tshaman\t3\tshaman tank\ttank\tdefense" "shaman tank stats")
+require_text("${stats}" "7\tshaman\t3\tshaman tank\ttank\tblock_pct\tsta\tstr+agi\tdodge_pct\tdefense" "shaman tank stats (owner 05.12.2026: block, stamina, strength/agility, dodge, defense)")
 require_text("${stats}" "4\trogue\t3\trogue tank\ttank\tsta\tagi\tdodge_pct\tparry_pct" "rogue tank stats (owner 2026-09-27: stamina, agility, dodge, parry)")
 
 # #367 (owner): the rogue tank keeps the threat poison on its main hand.
