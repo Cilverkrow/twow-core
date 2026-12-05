@@ -69,6 +69,12 @@ namespace ai
 
         bool aiMaster = (ai->GetMaster() && GetBotAI(ai->GetMaster()));
 
+        // twow-repo#561 follow-up (owner 05.12.2026, auto-leave): the self-issued leave of a player park really leaves; a free bot
+        // otherwise stays in a group it asks itself to leave (SingletonGroupPolicy.h ShouldStayInGroup).
+        bool const selfRequested = player == bot && !ai->IsParkLeavePending();
+        if (player == bot && ai->IsParkLeavePending())
+            sLog.outBasic("[Park] state=park_leave bot=%u group=%u", bot->GetGUIDLow(), group ? group->GetId() : 0);
+
         // A3 lever 2: the leave branch below as an op (GroupOps.cpp RunLeave: the event and membership lines, the core leave, a
         // free bot's master cleared, then the reset posted back here - Reset only with a bot master, as below). The goodbye and
         // the [RosterGroup] line only for a queued leave; refused (queue full, a leave or leader op pending), or an op of the bot
@@ -77,7 +83,7 @@ namespace ai
         {
             bool const wpSelfLed = singleton_group::IsSelfLedSingleton(
                 group->GetMembersCount(), group->IsLeader(bot->GetObjectGuid()), group->isBGGroup());
-            if (!singleton_group::ShouldStayInGroup(sRandomPlayerbotMgr.IsFreeBot(bot), true, player == bot, wpSelfLed))
+            if (!singleton_group::ShouldStayInGroup(sRandomPlayerbotMgr.IsFreeBot(bot), true, selfRequested, wpSelfLed))
             {
                 if (group_ops::StillPending(ai, bot->GetGUIDLow()))
                     return false;
@@ -105,7 +111,7 @@ namespace ai
             sLog.outBasic("[RosterGroup] state=singleton_disband bot=%u issuer=%u group=%u",
                 bot->GetGUIDLow(), player->GetGUIDLow(), group->GetId());
 
-        bool shouldStay = singleton_group::ShouldStayInGroup(freeBot, bot->GetGroup() != nullptr, player == bot, selfLedSingleton);
+        bool shouldStay = singleton_group::ShouldStayInGroup(freeBot, bot->GetGroup() != nullptr, selfRequested, selfLedSingleton);
 
         if (!shouldStay)
         {

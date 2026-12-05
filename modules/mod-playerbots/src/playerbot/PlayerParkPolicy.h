@@ -62,12 +62,46 @@ inline char const* ReplyText(std::string const& result)
     if (result == "parked") return "Parked. Whisper me \"unpark\" to wake me.";
     if (result == "unparked") return "I'm awake again.";
     if (result == "not_friend") return "Only a player who has me on the friend list can park me.";
-    if (result == "group") return "I'm in a group. Remove me from the group first.";
+    if (result == "group") return "I can't leave my group right now.";
+    if (result == "leaving") return "Leaving my group, then I park.";
+    if (result == "group_leave_timeout") return "I couldn't leave my group, so I didn't park.";
+    if (result == "gm_parked") return "A game master parked me; only a game master can wake me.";
     if (result == "combat") return "Not now, I'm fighting.";
     if (result == "not_parked") return "I'm not parked.";
     if (result == "already_parked") return "I'm already parked.";
     if (result == "busy") return "I can't park right now.";
     if (result == "spot_full" || result == "no_spot") return "There is no free place to park me.";
     return "I can't park right now.";
+}
+}
+
+// twow-repo#561 follow-up (owner 05.12.2026 "ja", OB-10 design (b)): a park request for a grouped bot. The world thread asks
+// the bot to leave on its own thread (its normal leave, LeaveGroupAction) and keeps the request until the bot is out of the
+// group: then the park runs; still grouped after LeaveWaitSeconds = group_leave_timeout, no park, the bot stays grouped (never a
+// forced removal). While waiting the bot accepts no invite and the group manager skips it (PlayerbotAI::IsParkLeavePending).
+namespace ai::player_park
+{
+constexpr uint32_t LeaveWaitSeconds = 30;
+
+enum class AfterLeave : uint8_t { Wait, Park, Timeout, Drop };
+
+inline AfterLeave NextAfterLeave(bool botOnline, bool inGroup, uint32_t deadline, uint32_t now)
+{
+    if (!botOnline)
+        return AfterLeave::Drop;
+    if (!inGroup)
+        return AfterLeave::Park;
+    return now >= deadline ? AfterLeave::Timeout : AfterLeave::Wait;
+}
+
+inline char const* AfterLeaveName(AfterLeave step)
+{
+    switch (step)
+    {
+        case AfterLeave::Wait: return "wait";
+        case AfterLeave::Park: return "park";
+        case AfterLeave::Timeout: return "timeout";
+        default: return "drop";
+    }
 }
 }
