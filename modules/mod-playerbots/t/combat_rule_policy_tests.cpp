@@ -77,6 +77,16 @@ int main()
     Require(WithoutEntry("", "+dps") == "", "empty overlay");
     Require(WithoutEntry("a,,b", "+dps") == "a,,b", "empty entries kept");
 
+    // Part TankOverlay (twow-repo#602 T3): only the exact "+dps assist" entry goes; "+dps" stays for the priest part to decide.
+    Require(std::string(TankOverlayEntry) == "+dps assist", "the tank part drops +dps assist");
+    Require(WithoutEntry("+dps,+dps assist,-threat", TankOverlayEntry) == "+dps,-threat", "the profile overlay loses only +dps assist");
+    Require(WithoutEntry(WithoutEntry("+dps,+dps assist,-threat", "+dps"), TankOverlayEntry) == "-threat",
+        "both parts on one overlay: both entries go");
+    Require(WithoutEntry("-threat,+custom::say", TankOverlayEntry) == "-threat,+custom::say", "no +dps assist: unchanged");
+    Require(WithoutEntry("+dps assistant", TankOverlayEntry) == "+dps assistant", "exact entry only");
+    TankOverlayCounters& t = TankOverlayGlobal();
+    Require(t.overlays[0].load() == 0 && t.engines[1].load() == 0 && t.stripped[0].load() == 0, "tank counters start at 0");
+
     PriestOverlayCounters& p = PriestOverlayGlobal();
     Require(p.engines[0].load() == 0 && p.stripped[1].load() == 0, "overlay counters start at 0");
     p.stripped[1].fetch_add(1);

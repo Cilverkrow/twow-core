@@ -61,7 +61,8 @@ function(check policy glue factory priest_ctx config_h config_cpp dist out_var)
   need("${glue}" "    ReportPriestOverlay();\n" "the part's minute line is reported")
 
   # 4. The one call site: the free-bot overlay goes through the rule; the explicit-strategy branch is unchanged.
-  need("${factory}" "        combatEngine->ChangeStrategy(ai::combat_rule::CombatOverlay(player, tab, sPlayerbotAIConfig.randomBotCombatStrategies));" "AiFactory asks the rule")
+  # (twow-repo#602 T3: the part TankOverlay wraps the call; its own contract pins the wrapper.)
+  need("${factory}" "ai::combat_rule::CombatOverlay(player, tab, sPlayerbotAIConfig.randomBotCombatStrategies)" "AiFactory asks the rule")
   ban("${factory}" "combatEngine->ChangeStrategy(sPlayerbotAIConfig.randomBotCombatStrategies);" "the overlay applied around the rule")
   need("${factory}" "        combatEngine->ChangeStrategy(sPlayerbotAIConfig.combatStrategies);" "the non-free-bot branch unchanged")
 
@@ -99,7 +100,7 @@ probe("shadow priests too" policy "    return cls == ClassPriest && (tab == 0 ||
 probe("trimmed match" policy "        if (entry != token)\n" "        if (entry.find(token) == std::string::npos)\n")
 probe("every cohort" glue "    if (!ai::cohort::Applies(mode, guidLow))\n        return overlay;\n" "")
 probe("wrong entry" glue "    return WithoutEntry(overlay, \"+dps\");" "    return WithoutEntry(overlay, \"+dps assist\");")
-probe("call site bypasses the rule" factory "        combatEngine->ChangeStrategy(ai::combat_rule::CombatOverlay(player, tab, sPlayerbotAIConfig.randomBotCombatStrategies));" "        combatEngine->ChangeStrategy(sPlayerbotAIConfig.randomBotCombatStrategies);")
+probe("call site bypasses the rule" factory "ai::combat_rule::CombatOverlay(player, tab, sPlayerbotAIConfig.randomBotCombatStrategies)" "sPlayerbotAIConfig.randomBotCombatStrategies")
 probe("minute line always on" glue "    if (!sPlayerbotAIConfig.combatRulePriestOverlay || now < lastReport + 60)" "    if (now < lastReport + 60)")
 probe("report not called" glue "    ReportPriestOverlay();\n" "")
 
