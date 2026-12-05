@@ -78,7 +78,7 @@ function(check policy glue ai_cpp config_h config_cpp dist triggers choose value
   need("${config_h}" "    uint32 combatRuleTargetRule = 0;\n" "config member, default 0")
   need("${config_cpp}" "    combatRuleTargetRule = uint32(config.GetIntDefault(\"AiPlayerbot.CombatRule.TargetRule\", 0));\n    if (combatRuleTargetRule > 3)\n        combatRuleTargetRule = 0;\n" "config read, > 3 = off")
   need("${config_cpp}" "ai::combat_rule::ClampTargetBackoffMs(config.GetIntDefault(\"AiPlayerbot.CombatRule.TargetBackoffMs\", 2000));" "clamped backoff")
-  need("${config_cpp}" "            {\"CombatRule.RestStartMana\", Value(combatRuleRestStartMana)},\n            {\"CombatRule.TargetBackoffMs\", Value(combatRuleTargetBackoffMs)},\n            {\"CombatRule.TargetRule\", Value(combatRuleTargetRule)},\n" "in [ConfigEcho], sorted after CombatRule.RestStartMana (the key after it is not pinned)")
+  need("${config_cpp}" "            {\"CombatRule.TargetBackoffMs\", Value(combatRuleTargetBackoffMs)},\n            {\"CombatRule.TargetRule\", Value(combatRuleTargetRule)},\n" "in [ConfigEcho], sorted (the key before TargetBackoffMs is not pinned: CombatRule.TankOverlay, T3, sits there)")
   need("${policy}" "    return value < 250 ? 250u : (value > 10000 ? 10000u : std::uint32_t(value));" "clamp 250..10000")
 
   # 2. The pure backoff: order-free key, wakes on a new attacker set, a hit or the time; a wake disarms; wrap-safe; no game types.
