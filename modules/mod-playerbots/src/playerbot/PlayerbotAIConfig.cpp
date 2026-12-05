@@ -912,6 +912,12 @@ bool PlayerbotAIConfig::Initialize()
         sLog.outError("[QuestLoop] config key=TurnInWorkDeathNotRoute value=%u result=off (0 off, 1 all, 2 cohort B)", questLoopTurnInWorkDeathNotRoute);
         questLoopTurnInWorkDeathNotRoute = 0;
     }
+    questScriptCredit = config.GetIntDefault("AiPlayerbot.QuestScriptCredit", 0);
+    if (questScriptCredit > 1)
+    {
+        sLog.outError("[QuestScriptCredit] config key=QuestScriptCredit value=%u result=off (0 off, 1 on)", questScriptCredit);
+        questScriptCredit = 0;
+    }
     travelTargetLeaderWaitClockFix = config.GetIntDefault("AiPlayerbot.TravelTarget.LeaderWaitClockFix", 0);
     if (travelTargetLeaderWaitClockFix > 3)
     {
@@ -2991,6 +2997,7 @@ bool PlayerbotAIConfig::Initialize()
             {"QuestRescue.KeepRequestWhenFull", Value(questRescueKeepRequestWhenFull)},
             {"QuestRescue.NoTargetFreeSlot", Value(questRescueNoTargetFreeSlot)},
             {"QuestRescue.StartValleyFix", Value(questRescueStartValleyFix)},
+            {"QuestScriptCredit", Value(questScriptCredit)},
             {"QuestTurnIn.BagSpaceGuard", Value(questTurnInBagSpaceGuard)},
             {"QuestTurnIn.DeferCount", Value(questTurnInDeferCount)},
             {"QuestTurnIn.RepeatableAutoComplete", Value(questTurnInRepeatableAutoComplete)},

@@ -870,6 +870,10 @@ public:
     uint32 questLoopRelationWorkNoGrind = 0;
     uint32 questLoopRelationArriveRpgTarget = 0;
     uint32 questLoopTurnInWorkDeathNotRoute = 0;
+    // AiPlayerbot.QuestScriptCredit (bug fix, default 0; 1 only after the acceptance unit and OB-10; restart-only): script-credit quests
+    // (QuestScriptCreditPolicy.h, 40003) get their GO as travel objective, "rpg use" on arrival and the use of a GO_STATE_ACTIVE
+    // spawn. 1 = on; any other value is off and logged at load (fail closed).
+    uint32 questScriptCredit = 0;
     uint32 travelTargetLeaderWaitClockFix = 0;   // twow-repo#726 W10: the leader wait gives a clock-less quest trip no expiry (cohort mode)
     // twow-repo#716 BOT-16 (bug fix; 1 after the acceptance unit, 0 = rollback): "can turn in quest npc" also while the bot holds a
     // complete repeatable auto-complete quest of that taker (RepeatableTurnInPolicy.h). Cohort mode 0 off (default), 1 all,

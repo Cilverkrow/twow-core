@@ -12,6 +12,7 @@
 #include "playerbot/RandomPlayerbotMgr.h"
 #include "playerbot/HomeBindPolicy.h"
 #include "playerbot/DuelRulePolicy.h"
+#include "playerbot/QuestScriptCreditPolicy.h"   // AiPlayerbot.QuestScriptCredit: the table GO's rpg use
 #include "playerbot/strategy/actions/RosterProfessionTrainerAction.h"
 #include "AI/ScriptDevAI/ScriptDevAIMgr.h"
 
@@ -668,15 +669,28 @@ bool RpgUseTrigger::IsActive()
     }   
 }
 
+// AiPlayerbot.QuestScriptCredit (default 0): the row of a script-credit GO, nullptr for 190767, any other entry or the key off. A
+// constexpr loop over the table, no allocation; callers test 190767 first (#568 cost).
+static ai::quest_script_credit::Row const* ScriptCreditRow(uint32 entry)
+{
+    return ai::quest_script_credit::KeyOn(sPlayerbotAIConfig.questScriptCredit) ? ai::quest_script_credit::RowForGo(entry) : nullptr;
+}
+
 bool RpgQuestUseTrigger::IsActive()
 {
     // twow-repo#568 (D68): only entry 190767 can answer true below, so test the
     // entry before the game object lookups (also for the ChooseRpgTargetAction candidate loop).
-    if (getGuidP().GetEntry() != 190767)
+    // AiPlayerbot.QuestScriptCredit (default 0): a table GO also answers, with its row's need; the 190767 test stays first.
+    uint32 const useEntry = getGuidP().GetEntry();
+    ai::quest_script_credit::Row const* const scriptRow = useEntry != 190767 ? ScriptCreditRow(useEntry) : nullptr;
+    if (useEntry != 190767 && !scriptRow)
         return false;
 
     if (!RpgUseTrigger::IsActive())
         return false;
+
+    if (scriptRow)
+        return AI_VALUE2(bool, "need quest objective", ai::quest_script_credit::NeedQualifier(*scriptRow));
 
     GuidPosition guidP(getGuidP());
     
@@ -691,8 +705,13 @@ bool RpgQuestUseTrigger::IsActive()
 // twow-repo#568 (D68): same entry test before the RpgTrigger pre-check values; a set event flag runs the old path.
 Event RpgQuestUseTrigger::Check()
 {
-    if (!triggered && getGuidP().GetEntry() != 190767)
-        return Event();
+    if (!triggered)
+    {
+        // AiPlayerbot.QuestScriptCredit: one read of the rpg target, the key tested inside ScriptCreditRow only for entries != 190767.
+        uint32 const useEntry = getGuidP().GetEntry();
+        if (useEntry != 190767 && !ScriptCreditRow(useEntry))
+            return Event();
+    }
 
     return RpgUseTrigger::Check();
 }

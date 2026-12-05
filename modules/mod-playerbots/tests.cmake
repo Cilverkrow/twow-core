@@ -398,6 +398,21 @@ add_test(NAME turnin_trace_policy
   COMMAND turnin_trace_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
+# AiPlayerbot.QuestScriptCredit (bug fix, default 0): the table lookup, the caps, the WORK re-assert bound and the line formats
+# (QuestScriptCreditPolicy.h); source contract in t/contracts.d.
+add_executable(quest_script_credit_policy_tests
+  "${PB_MODULE_DIR}/t/quest_script_credit_policy_tests.cpp")
+
+target_include_directories(quest_script_credit_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(quest_script_credit_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME quest_script_credit_policy
+  COMMAND quest_script_credit_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
 # twow-repo#601 R01 v4: S1Cohort / S3Cohort - for which bots the S1 / S3 key groups act (cohort mode in one realm).
 add_executable(r01_cohort_policy_tests
   "${PB_MODULE_DIR}/t/r01_cohort_policy_tests.cpp")
