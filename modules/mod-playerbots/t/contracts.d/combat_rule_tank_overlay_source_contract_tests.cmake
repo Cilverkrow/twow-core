@@ -43,7 +43,7 @@ function(check policy glue factory config_h config_cpp dist out_var)
   need("${dist}" "\nAiPlayerbot.CombatRule.TankOverlay = 0\n" "dist key, default 0")
   need("${config_h}" "    uint32 combatRuleTankOverlay = 0;\n" "config member, default 0")
   need("${config_cpp}" "    combatRuleTankOverlay = uint32(config.GetIntDefault(\"AiPlayerbot.CombatRule.TankOverlay\", 0));\n    if (combatRuleTankOverlay > 3)\n        combatRuleTankOverlay = 0;\n" "config read, > 3 = off")
-  need("${config_cpp}" "            {\"CombatRule.RestStartMana\", Value(combatRuleRestStartMana)},\n            {\"CombatRule.TankOverlay\", Value(combatRuleTankOverlay)},\n            {\"CombatRule.TargetBackoffMs\"," "in [ConfigEcho], sorted between RestStartMana and TargetBackoffMs")
+  need("${config_cpp}" "            {\"CombatRule.RestStartMana\", Value(combatRuleRestStartMana)},\n            {\"CombatRule.TankOverlay\", Value(combatRuleTankOverlay)},\n" "in [ConfigEcho], sorted after RestStartMana (the key after it is not pinned: CombatRule.TankTargetTrace sits there)")
 
   # 2. The policy: the exact entry, removed by the shared exact-match WithoutEntry.
   need("${policy}" "constexpr char const* TankOverlayEntry = \"+dps assist\";" "the tank part drops exactly +dps assist")

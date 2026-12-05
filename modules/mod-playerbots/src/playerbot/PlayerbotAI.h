@@ -30,6 +30,7 @@
 #include "playerbot/BotSavePolicy.h"
 #include "playerbot/StallGuardPolicy.h"
 #include "playerbot/CombatRulePolicy.h"   // A3 step 5 (CombatRule.ProgressGuard): the combat progress clock
+#include "playerbot/TankTargetTracePolicy.h"   // twow-repo#602 T3 (CombatRule.TankTargetTrace): the group-fight state (plain data)
 #include "playerbot/SupervisorPolicy.h"   // A3 step 5: the CombatLoop event a ProgressGuard break leaves (plain data)
 #include "playerbot/PlannerShadow.h"      // A3 step 3 planner P-2b: the reward note and the relocation source (plain data)
 #include "playerbot/ManagerInboxPolicy.h"   // A3 step 6 T30-0: the last group edge this bot posted (plain data)
@@ -854,6 +855,13 @@ public:
     void LogDeathContext();
     // Hotfix 8.1: [TankPath] diagnostic for bots on a tank path (4.3 / 7.3).
     void UpdateTankPathDiag(uint32 now);
+    // twow-repo#602 T3 (AiPlayerbot.CombatRule.TankTargetTrace, log only): the bot's group-fight episode, one sample a second; the last
+    // member out writes "[CombatRule] part=TankTarget" (TankTargetTracePolicy.h).
+    void UpdateTankTargetTrace(uint32 now);
+    // The fight state group members read (inFight acquire, then the snapshot; TankTargetTracePolicy.h).
+    ai::tank_target::BotFight const& TankTargetFight() const { return tankTargetFight; }
+    // A healer priest's mind flay ended IMPOSSIBLE (Engine), counted for the open fight.
+    void NoteTankTargetImpossible(std::string const& actionName);
     // twow-repo#575 (PATH-01 F4, AiPlayerbot.CustomRaceStartZones): the walk to the island machine along the travel graph;
     // false = no graph walk (the caller walks straight as before).
     bool WalkToMachineByGraph(float x, float y, float z, uint32 now);
@@ -1663,6 +1671,9 @@ protected:
     ai::tank_path_diag::Window tankPathWindow;
     uint32 tankPathLastSample = 0;
     bool tankPathOn = false;
+    // twow-repo#602 T3 (CombatRule.TankTargetTrace): own episode (own thread) + the published snapshot (read by members on this Map).
+    ai::tank_target::BotFight tankTargetFight;
+    void EmitTankTargetFight(uint32 now);
 	bool m_suppressAreaTriggerRelay = false;
 	// GUID-shadow of `master` so we can verify the pointer is still
 	// alive each tick without dereferencing it. Set in SetMaster().
