@@ -68,6 +68,7 @@
 #include "playerbot/ResurrectDelayPolicy.h"   // twow-repo#575 H3 (Revive.DelayResurrectRequest): the mode clamp
 #include "playerbot/RepeatableTurnInPolicy.h"   // twow-repo#716 BOT-16 (QuestTurnIn.RepeatableAutoComplete): the mode clamp
 #include "playerbot/TeleHourPolicy.h"   // twow-repo#640 TELE-01 Stage B (Telemetry.Enable): 1 = on, every other value = off
+#include "playerbot/DeathContextPolicy.h"   // P2 review (ActivityTrace.DeathContext): 1 = on, every other value = off
 #include "playerbot/FeralStealthIdlePolicy.h"   // CLI-Deep 05911ee7 (Rotation.FeralStealthIdleDrop): the mode clamp
 #include "playerbot/BotCostPolicy.h"    // BOT-COST-01 (twow-repo#808, BotCostTrace): 1 = on, every other value = off
 
@@ -568,6 +569,10 @@ bool PlayerbotAIConfig::Initialize()
     parkSeats = config.GetBoolDefault("AiPlayerbot.Park.Seats", true);
     worldBotsTrace = config.GetBoolDefault("AiPlayerbot.WorldBotsTrace", false);
     activityTrace = config.GetBoolDefault("AiPlayerbot.ActivityTrace", false);   // twow-repo#601 R01 L1
+    // P2 review 282711fa section 3 (OB-10 e8ed76b9; log only, default 0): fail closed, 1 = on, every other value = off.
+    activityTraceDeathContext = ai::death_context::Enabled(config.GetIntDefault("AiPlayerbot.ActivityTrace.DeathContext", 0));
+    if (int32 const deathContext = config.GetIntDefault("AiPlayerbot.ActivityTrace.DeathContext", 0); deathContext != 0 && !activityTraceDeathContext)
+        sLog.outError("[DeathContext] config key=ActivityTrace.DeathContext value=%d result=0 (0 off, 1 on)", deathContext);
     activityTraceStuckDetail = config.GetBoolDefault("AiPlayerbot.ActivityTrace.StuckDetail", false);   // twow-repo#601 (OB-00 26.10.2026)
     activityTraceStuckReason = config.GetBoolDefault("AiPlayerbot.ActivityTrace.StuckReason", false);   // A3-HARM-UPSTREAM T40 follow-up (OB-00 (a) 16.11.; log only, default 0)
     activityTraceIdleDetail = config.GetBoolDefault("AiPlayerbot.ActivityTrace.IdleDetail", false);   // twow-repo#601 (OB-00 28.10.2026)
@@ -2671,6 +2676,7 @@ bool PlayerbotAIConfig::Initialize()
             {"ActionLog.DamageSampleEvery", Value(actionLogDamageSampleEvery)},
             {"ActionLog.Guids.count", Value(uint32(actionLogGuids.size()))},
             {"ActivityTrace", Value(activityTrace)},
+            {"ActivityTrace.DeathContext", Value(activityTraceDeathContext)},
             {"ActivityTrace.GrindIdleDetail", Value(activityTraceGrindIdleDetail)},
             {"ActivityTrace.IdleDetail", Value(activityTraceIdleDetail)},
             {"ActivityTrace.StuckDetail", Value(activityTraceStuckDetail)},

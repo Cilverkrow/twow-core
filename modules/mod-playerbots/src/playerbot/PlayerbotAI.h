@@ -846,6 +846,8 @@ public:
     bool IsInDeathLoop() const;
     // #422: death series (any place) and deaths without a killer while gathering.
     void RecordDeathForSeries();
+    // P2 review 282711fa section 3 (AiPlayerbot.ActivityTrace.DeathContext, default 0): the [DeathContext] line of a death.
+    void LogDeathContext();
     // Hotfix 8.1: [TankPath] diagnostic for bots on a tank path (4.3 / 7.3).
     void UpdateTankPathDiag(uint32 now);
     // twow-repo#575 (PATH-01 F4, AiPlayerbot.CustomRaceStartZones): the walk to the island machine along the travel graph;
