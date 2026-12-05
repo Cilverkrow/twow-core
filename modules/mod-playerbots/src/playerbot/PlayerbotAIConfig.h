@@ -516,6 +516,9 @@ public:
     bool nonGmFreeSummon;
     uint32 rosterControlGmMinSecurity;
     uint32 rosterSummonCooldownSeconds;
+    // twow-repo#778: a roster bot answers a stranger's whispered command once per player and window (default off).
+    bool strangerReplyEnable = false;
+    uint32 strangerReplySeconds = 60;
     bool rosterListEnabled;
     uint32 rosterListMinIntervalMs;
     uint32 rosterListPageSize;
