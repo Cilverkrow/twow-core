@@ -830,6 +830,16 @@ std::set<uint32> PreValidateTurnIns(PlayerbotAI* ai, Player* bot, TravelTarget* 
                     notNowPoint = true;
                     continue;
                 }
+                // twow-repo#601 Q233 (AiPlayerbot.QuestFirstProgression.StartZoneMinLevel.TakerCheck, default 0): the main loop's
+                // start-zone deferral (PostActiveDeferralOf StartZone, owner rule R1, the same three conditions) - not now, never
+                // routable and never parked; the request then keeps its giver and objective fetches and the grind until the release.
+                if (ai::cohort::Applies(sPlayerbotAIConfig.questFirstProgressionStartZoneTakerCheck, bot->GetGUIDLow()) &&
+                    sPlayerbotAIConfig.questFirstProgressionStartZoneMinLevel && ai::zone_keep::StartZoneHolds(bot, ai) &&
+                    ai::zone_keep::OutsideStartZone(bot, point))
+                {
+                    notNowPoint = true;
+                    continue;
+                }
                 routable = true;
                 break;
             }
