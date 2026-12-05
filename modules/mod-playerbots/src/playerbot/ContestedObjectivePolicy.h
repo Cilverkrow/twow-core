@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <string>
 
+#include "DestinationDeathPolicy.h"
+
 namespace ai::contested_objective
 {
 // twow-repo#601 F5b (CLI-Deep 25.10.2026, OB-00 go; analysis evidence/ws-10/cli-quest-organic/f5-suppression/F5-REPORT.md):
@@ -21,8 +23,22 @@ constexpr float Radius = 40.0f;   // yards around the bot at the timeout (it sta
 // destination_death::Source, plus #422 gather purposes). Appended to [QuestFirstRoute] state=rejected as
 // " death_suppressed_by=death:N,work:N,escape:N,park:N,contested:N,gather:N" when death_suppressed > 0; the death_suppressed total
 // itself is unchanged (S1 classification, existing parsers).
+// twow-repo#575 F4-3 (Path.MoveFailSuppress): destination_death::SourceRoute has its own slot after gather, appended as ",route:N" only
+// when N > 0, so the six fields above stay byte-identical with the switch off.
 constexpr std::size_t SourceGather = 5;
-using SourceCounts = std::array<std::uint32_t, 6>;
+constexpr std::size_t SlotRoute = 6;
+using SourceCounts = std::array<std::uint32_t, 7>;
+static_assert(destination_death::SourceCount == 6 && SourceGather == destination_death::SourceRoute && SlotRoute + 1 == SourceCounts().size(),
+    "a new destination_death::Source needs a slot in SourceCounts, a case in SlotOf and a name in FormatSources");
+
+// The death_suppressed_by= slot of a table source. Route has its own slot; any other value above contested counts as contested (the
+// old clamp min(source, SourceGather - 1)).
+inline std::size_t SlotOf(std::uint8_t source)
+{
+    if (source == destination_death::SourceRoute)
+        return SlotRoute;
+    return source < SourceGather ? std::size_t(source) : SourceGather - 1;
+}
 
 inline std::string FormatSources(SourceCounts const& c)
 {
@@ -33,8 +49,10 @@ inline std::string FormatSources(SourceCounts const& c)
         return std::string();
     static char const* const names[] = { "death", "work", "escape", "park", "contested", "gather" };
     std::string out = " death_suppressed_by=";
-    for (std::size_t i = 0; i < c.size(); ++i)
+    for (std::size_t i = 0; i < SlotRoute; ++i)
         out += std::string(i ? "," : "") + names[i] + ":" + std::to_string(c[i]);
+    if (c[SlotRoute])
+        out += ",route:" + std::to_string(c[SlotRoute]);
     return out;
 }
 

@@ -5,6 +5,7 @@
 #include "playerbot/PathUnitlessBotPolicy.h"
 #include "playerbot/UnreachableTargetPolicy.h"
 #include "playerbot/UnreachableGiveUpPolicy.h"   // twow-repo#703 item 4 (Rotation.UnreachableGiveUp): MarkEvictsLive
+#include "playerbot/MoveFailSuppressPolicy.h"   // twow-repo#575 F4-3 (Path.MoveFailSuppress)
 #include "playerbot/StartZonePolicy.h"
 #include <numeric>
 #include "playerbot/QuestAreaLevelPolicy.h"
@@ -2909,6 +2910,50 @@ bool TravelTarget::ParkTurnInNow(uint32 questId, char const* reason, bool abando
     return true;
 }
 
+void TravelTarget::NoteMoveFailCooldown()
+{
+    // twow-repo#575 F4-3 (AiPlayerbot.Path.MoveFailSuppress, MoveFailSuppressPolicy.h): off = not even the facts.
+    if (!sPlayerbotAIConfig.pathMoveFailSuppressMax || !bot)
+        return;
+
+    move_fail_suppress::Facts facts;
+    facts.max = sPlayerbotAIConfig.pathMoveFailSuppressMax;
+    facts.destination = tDestination && !dynamic_cast<NullTravelDestination const*>(tDestination);
+    facts.progressTurnIn = facts.destination && IsProgressAwareTurnIn();
+    facts.forced = IsForced();
+    facts.roster = sRandomPlayerbotMgr.IsPersistentRosterMember(bot->GetGUIDLow());
+    facts.realMaster = ai->HasRealPlayerMaster();
+    facts.inCombat = bot->IsInCombat();
+    facts.alive = bot->IsAlive();
+    facts.taxi = bot->IsTaxiFlying();
+    facts.transport = bot->GetTransport() != nullptr;
+    facts.resting = RestGateValue::Resting(ai);
+    if (move_fail_suppress::ExemptOf(facts) != move_fail_suppress::Exempt::Count)
+        return;
+
+    // Bounded like the destination death map.
+    if (moveFailCooldowns.size() > 64 && moveFailCooldowns.find(tDestination) == moveFailCooldowns.end())
+        moveFailCooldowns.clear();
+
+    uint32 const cooldownMs = sPlayerbotAIConfig.pathMoveFailSuppressSeconds * IN_MILLISECONDS;
+    if (!destination_death::RecordDeath(moveFailCooldowns[tDestination], WorldTimer::getMSTime(), facts.max, cooldownMs))
+        return;
+
+    TraceQuestCommit(tDestination, "abandon", "move_fail_suppressed");
+    SuppressCurrentDestination(cooldownMs);
+    TagCurrentSuppression(destination_death::SourceRoute);
+
+    auto const kind = TravelDestinationPurposeName.find(tDestination->GetPurpose());
+    WorldPosition const* const spot = wPosition;
+    QuestTravelDestination const* const quest = dynamic_cast<QuestTravelDestination const*>(tDestination);
+    sLog.outBasic("[MoveFailSuppress] bot=%u level=%u dest_kind=%s dest_entry=%d quest=%u map=%d x=%.1f y=%.1f z=%.1f dist=%.1f cooldowns=%u seconds=%u",
+        bot->GetGUIDLow(), uint32(bot->GetLevel()), kind != TravelDestinationPurposeName.end() ? kind->second.c_str() : "unknown",
+        tDestination->GetEntry(), quest ? quest->GetQuestId() : 0u, spot ? int32(spot->getMapId()) : -1, spot ? spot->getX() : 0.0f,
+        spot ? spot->getY() : 0.0f, spot ? spot->getZ() : 0.0f,
+        spot && spot->getMapId() == bot->GetMapId() ? spot->distance(WorldPosition(bot)) : -1.0f, facts.max,
+        sPlayerbotAIConfig.pathMoveFailSuppressSeconds);
+}
+
 void TravelTarget::OnMoveRetryCooldown()
 {
     // twow-repo#485: this cooldown was silent (v24: 3,110 of 3,932 cooldown expiries had
@@ -2918,6 +2963,9 @@ void TravelTarget::OnMoveRetryCooldown()
     // twow-repo#594 / P3-b: a direct-target destination the bot could not move to (failure memory, trip end).
     if (ai::direct_targets::AnyBuilt())
         ai::direct_targets::OnTravelFailure(ai, tDestination, "move_retry");
+
+    // twow-repo#575 F4-3 (Path.MoveFailSuppress): every destination but a progress-aware turn-in (the #485 park below owns it).
+    NoteMoveFailCooldown();
 
     if (!IsProgressAwareTurnIn())
         return;

@@ -11,7 +11,10 @@ namespace ai::destination_death
 // per-bot cooldown after maxDeaths deaths; the count restarts afterwards.
 // twow-repo#601 F5 (diagnostic, CLI-Deep 25.10.2026): the same per-bot table also holds suppressions that are not deaths
 // (TravelTarget::SuppressCurrentDestination); the source names them for the [QuestFirstRoute] state=rejected subsets.
-enum Source : std::uint8_t { SourceDeath = 0, SourceWork = 1, SourceEscape = 2, SourcePark = 3, SourceContested = 4 };
+// twow-repo#575 F4-3 (Path.MoveFailSuppress): SourceRoute = the move retries of the destination ran out Max times. SourceCount is
+// the number of sources; contested_objective::SlotOf maps each to its death_suppressed_by= slot (static_assert there).
+enum Source : std::uint8_t { SourceDeath = 0, SourceWork = 1, SourceEscape = 2, SourcePark = 3, SourceContested = 4, SourceRoute = 5,
+    SourceCount = 6 };
 
 struct Record
 {
