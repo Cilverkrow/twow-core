@@ -1826,6 +1826,11 @@ AiPlayerbot.Planner.MinDwellSec = 120
 # mode_guard_retry, and the pair-2 fields (the would-switch shadow of every bot, the holds per bit); [PlanModeHour] counts per
 # bot and hour.
 AiPlayerbot.Planner.ModeGuard = 15
+# BH-1 #1(a) (OB-10 / OB-00 04.12.): a writing bot (Planner = 2) without grind trips (GrindMode 2 or QuestFirstOrder) takes its quest
+# target back right after the planner expired it for a grind pick. 1 = deny that expire (never pending), counted on its own as
+# [PlanMin] expire_denied_no_grind (not in expire_denied; the field is printed only at 1). The pick and the tiers stay as they are.
+# 0 = off (as before). Any other value is 0 (off) with one error line at load.
+AiPlayerbot.Planner.NoGrindTripDeny = 0
 AiPlayerbot.Planner.MaxIdleSec = 300
 AiPlayerbot.Planner.MaxCandidates = 32
 AiPlayerbot.Planner.BudgetMs = 2
