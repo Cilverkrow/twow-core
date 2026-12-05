@@ -5502,3 +5502,20 @@ foreach(pb_contract IN LISTS pb_contracts_d)
       "-DCORE_SOURCE_DIR=${PB_MODULE_DIR}/../.."
       -P "${pb_contract}")
 endforeach()
+
+# twow-repo#602 T3 (AiPlayerbot.CombatRule.TankTargetTrace, log only): the pure parts of the group-fight trace (snapshot, lost
+# tracker, fight line, cohort attribution, bounded claims).
+add_executable(tank_target_trace_policy_tests
+  "${PB_MODULE_DIR}/t/tank_target_trace_policy_tests.cpp")
+
+target_link_libraries(tank_target_trace_policy_tests PRIVATE Threads::Threads)
+
+target_include_directories(tank_target_trace_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(tank_target_trace_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME tank_target_trace_policy
+  COMMAND tank_target_trace_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")

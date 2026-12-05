@@ -10,6 +10,7 @@
 #include "playerbot/RepopDeadOnlyPolicy.h"    // twow-repo#575 A3 step 4 S4-2: Rescue.RepopDeadOnly loader clamp
 #include "playerbot/PosStuckPolicy.h"
 #include "playerbot/CombatRulePolicy.h"   // A3 step 5: CombatRule.RestStartHp / RestStartMana loader clamps
+#include "playerbot/TankTargetTracePolicy.h"   // twow-repo#602 T3 (CombatRule.TankTargetTrace): 1 = on, every other value = off
 #include "playerbot/RoutePrecheckPolicy.h"
 #include "playerbot/AreaTeamPolicy.h"
 #include "playerbot/BgFillPolicy.h"
@@ -1370,6 +1371,7 @@ bool PlayerbotAIConfig::Initialize()
     combatRuleTankOverlay = uint32(config.GetIntDefault("AiPlayerbot.CombatRule.TankOverlay", 0));
     if (combatRuleTankOverlay > 3)
         combatRuleTankOverlay = 0;
+    combatRuleTankTargetTrace = ai::tank_target::ClampMode(config.GetIntDefault("AiPlayerbot.CombatRule.TankTargetTrace", 0));
     combatRuleRestBeforePull = uint32(config.GetIntDefault("AiPlayerbot.CombatRule.RestBeforePull", 0));
     if (combatRuleRestBeforePull > 3)
         combatRuleRestBeforePull = 0;
@@ -2733,6 +2735,7 @@ bool PlayerbotAIConfig::Initialize()
             {"CombatRule.RestStartHp", Value(combatRuleRestStartHp)},
             {"CombatRule.RestStartMana", Value(combatRuleRestStartMana)},
             {"CombatRule.TankOverlay", Value(combatRuleTankOverlay)},
+            {"CombatRule.TankTargetTrace", Value(combatRuleTankTargetTrace)},
             {"CombatRule.TargetBackoffMs", Value(combatRuleTargetBackoffMs)},
             {"CombatRule.TargetRule", Value(combatRuleTargetRule)},
             {"Consumables.KindFromSpell", Value(consumablesKindFromSpell)},
