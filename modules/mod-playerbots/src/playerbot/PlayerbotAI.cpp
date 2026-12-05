@@ -2174,6 +2174,9 @@ ai::quest_feasibility::Reason PlayerbotAI::QuestFeasibilityReason(Quest const* q
     // twow-repo#601 R01 v4: S3Cohort - the one choke point of the feasibility rule (accept, item, giver trip, log drop)
     if (!sPlayerbotAIConfig.questFeasibilityEnable || !bot || !quest || !sPlayerbotAIConfig.S3For(bot->GetGUIDLow()))
         return ai::quest_feasibility::Reason::None;
+    // QFEAS-C (OB-10 Nachtrag 2): QuestFeasibility.Cohort, ANDed with S3For - the Enable group only, CraftOnlySkip has its own gate
+    if (!sPlayerbotAIConfig.FeasibilityFor(bot->GetGUIDLow()))
+        return ai::quest_feasibility::Reason::None;
 
     uint32 const questId = quest->GetQuestId();
     ai::quest_feasibility::Facts facts;
