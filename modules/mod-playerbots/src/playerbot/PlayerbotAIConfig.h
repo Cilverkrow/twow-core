@@ -542,6 +542,10 @@ public:
     // profession pair at login (no trainer, no money) and gets their starter tools; 1 all (default since the acceptance unit A,
     // 02.12.2026), 0 off = rollback, 2 cohort B, 3 cohort A.
     uint32 professionTrainingGrantOnInit = 1;
+    // twow-repo#333 F1 GrantFollowRanks (ProfessionGrantPolicy.h): a roster bot learns the follow ranks (Journeyman .. Artisan) of the
+    // planned primaries it has once the core trainer state is GREEN; cost as FreeForPersistentRoster says. 0 off (default), 1 all,
+    // 2 cohort B, 3 cohort A; any other value = 0.
+    uint32 professionTrainingGrantFollowRanks = 0;
     float professionTrainingLocalTrainerRadius = 120.0f;
     bool professionTrainingTrace = false;
     uint32 professionTrainingTraceCooldownSeconds = 300;

@@ -2273,6 +2273,13 @@ bool PlayerbotAIConfig::Initialize()
         sLog.outError("[ProfessionGrant] config key=GrantOnInit value=%u result=all (0 off = rollback, 1 all, 2 cohort B, 3 cohort A)", professionTrainingGrantOnInit);
         professionTrainingGrantOnInit = 1;
     }
+    // twow-repo#333 F1 GrantFollowRanks: a new lever, default 0; an unknown mode is off (0 off, 1 all, 2 cohort B, 3 cohort A).
+    professionTrainingGrantFollowRanks = config.GetIntDefault("AiPlayerbot.ProfessionTraining.GrantFollowRanks", 0);
+    if (professionTrainingGrantFollowRanks > 3)
+    {
+        sLog.outError("[ProfessionGrant] config key=GrantFollowRanks value=%u result=off (0 off, 1 all, 2 cohort B, 3 cohort A)", professionTrainingGrantFollowRanks);
+        professionTrainingGrantFollowRanks = 0;
+    }
     professionTrainingLocalTrainerRadius = std::max<float>(0.0f, config.GetFloatDefault("AiPlayerbot.ProfessionTraining.LocalTrainerRadius", 120.0f));
     professionTrainingTrace = config.GetBoolDefault("AiPlayerbot.ProfessionTraining.Trace", false);
     professionTrainingTraceCooldownSeconds = std::max<uint32>(1, config.GetIntDefault("AiPlayerbot.ProfessionTraining.TraceCooldownSeconds", 300));
@@ -2814,6 +2821,7 @@ bool PlayerbotAIConfig::Initialize()
             {"Planner.WriteCohort", Value(plannerWriteCohort)},
             {"PotionFind.BySpell", Value(potionFindBySpell)},
             {"ProfessionTraining.FreeForPersistentRoster", Value(professionTrainingFreeForPersistentRoster)},
+            {"ProfessionTraining.GrantFollowRanks", Value(professionTrainingGrantFollowRanks)},
             {"ProfessionTraining.GrantOnInit", Value(professionTrainingGrantOnInit)},
             {"ProfessionTraining.LocalTrainerRadius", Value(professionTrainingLocalTrainerRadius)},
             {"ProfessionTraining.NearRadius", Value(professionTrainingNearRadius)},

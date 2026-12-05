@@ -7116,6 +7116,8 @@ bool RandomPlayerbotMgr::ProcessBot(uint32 bot)
         // twow-repo#333 GrantOnInit: a rank refused at login (e.g. Alchemy, Engineering or Jewelcrafting below level 5) is granted on a later
         // check; off and with both planned skills learned this returns after a mode check and two HasSkill calls.
         GrantPersistentRosterProfessions(player, false);
+        // twow-repo#333 F1 GrantFollowRanks: a follow rank whose skill value is reached; off this returns after the mode check.
+        GrantPersistentRosterFollowRanks(player, false);
     }
 
     // twow-repo#541/#551 (HERE:1600, 33 [Park] state=lost): with random bots (PersistentActiveRoster 0)
@@ -9346,6 +9348,8 @@ void RandomPlayerbotMgr::OnBotLoginInternal(Player * const bot)
         ProvisionPersistentRosterBags(bot);
         // twow-repo#333 GrantOnInit: after the plan (above) and the bags (room for the starter tools).
         GrantPersistentRosterProfessions(bot, true);
+        // twow-repo#333 F1 GrantFollowRanks: after the apprentice grant (a follow rank needs the skill).
+        GrantPersistentRosterFollowRanks(bot, true);
     }
 	//if (loginProgressBar && playerBots.size() < sRandomPlayerbotMgr.GetMaxAllowedBotCount()) { loginProgressBar->step(); }
 	//if (loginProgressBar && playerBots.size() >= sRandomPlayerbotMgr.GetMaxAllowedBotCount() - 1) {
@@ -9525,6 +9529,187 @@ void RandomPlayerbotMgr::OnPlayerLoginError(uint32 bot)
     SetEventValue(bot, "add", 0, 0);
     SetEventValue(bot, "login", 0, 0);
     currentBots.remove(bot);
+}
+
+namespace
+{
+// twow-repo#333 F1 GrantFollowRanks: the follow ranks (Journeyman, Expert, Artisan) of each primary, read once from every
+// tradeskill trainer list (npc_trainer of the entry and npc_trainer_template of its TrainerTemplateId, as for GrantOnInit).
+// A row is a follow rank when it needs a primary skill value (reqSkill a primary, reqSkillValue > 0), its teaching spell's
+// effect 0 teaches an existing spell (the core trainer state reads EffectTriggerSpell[0] for the known / GRAY check and
+// dereferences it) and that taught spell has a SKILL_STEP or SKILL effect for the row's reqSkill. `spell` is a copy of the strictest TrainerSpell row of that teaching spell at that (skill,
+// reqSkillValue): max reqLevel, then max spellCost, independent of the load order.
+struct FollowRankEntry
+{
+    TrainerSpell spell;
+    bool ambiguous = false;
+};
+
+// skill -> its follow ranks in ascending reqSkillValue
+std::map<uint32, std::vector<FollowRankEntry>> const& FollowRankTable()
+{
+    static std::map<uint32, std::vector<FollowRankEntry>> const table = []()
+    {
+        std::vector<ai::profession_grant::FollowRankRow> candidates;
+        std::map<std::tuple<uint32, uint32, uint32>, TrainerSpell> rows;   // (skill, reqSkillValue, spell) -> strictest row
+        auto const collect = [&](TrainerSpellData const* data)
+        {
+            if (!data)
+                return;
+            for (auto const& [spellId, tSpell] : data->spellList)
+            {
+                if (!ai::profession_grant::IsPrimary(tSpell.reqSkill) || tSpell.reqSkillValue == 0)
+                    continue;
+                SpellEntry const* proto = sServerFacade.LookupSpellInfo(tSpell.spell);
+                if (!proto || proto->Effect[0] != SPELL_EFFECT_LEARN_SPELL || !proto->EffectTriggerSpell[0] ||
+                    !sServerFacade.LookupSpellInfo(proto->EffectTriggerSpell[0]))
+                    continue;
+                // The marker sits on the TAUGHT spell (OB-10 review ccc554d7): the grant learns it, and Player::addSpell
+                // casts a taught SKILL_STEP spell and adds the trained skill of a SKILL spell. A teaching spell may carry
+                // LEARN_SPELL only; a taught spell without a step / skill effect for this reqSkill would not raise the cap.
+                SpellEntry const* taught = sServerFacade.LookupSpellInfo(proto->EffectTriggerSpell[0]);
+                bool raisesSkill = false;
+                for (uint32 j = 0; j < MAX_EFFECT_INDEX; ++j)
+                    if ((taught->Effect[j] == SPELL_EFFECT_SKILL_STEP || taught->Effect[j] == SPELL_EFFECT_SKILL) &&
+                        uint32(taught->EffectMiscValue[j]) == tSpell.reqSkill)
+                        raisesSkill = true;
+                if (!raisesSkill)
+                    continue;
+                candidates.push_back({ tSpell.reqSkill, tSpell.reqSkillValue, tSpell.spell });
+                auto const [row, inserted] = rows.emplace(std::make_tuple(tSpell.reqSkill, tSpell.reqSkillValue, uint32(tSpell.spell)), tSpell);
+                if (!inserted && (tSpell.reqLevel > row->second.reqLevel ||
+                    (tSpell.reqLevel == row->second.reqLevel && tSpell.spellCost > row->second.spellCost)))
+                    row->second = tSpell;
+            }
+        };
+
+        for (uint32 id : sCreatureStorage.Ids())
+        {
+            CreatureInfo const* info = sCreatureStorage.LookupEntry<CreatureInfo>(id);
+            if (!info || info->TrainerType != TRAINER_TYPE_TRADESKILLS)
+                continue;
+            collect(sObjectMgr.GetNpcTrainerSpells(info->Entry));
+            if (info->TrainerTemplateId)
+                collect(sObjectMgr.GetNpcTrainerTemplateSpells(info->TrainerTemplateId));
+        }
+
+        // One line at the first use with the key on: every key as <skill>:<req>=<spell>@L<reqlevel of the strictest row> or
+        // <skill>:<req>=ambiguous, in map order (skill, then req); an ambiguous key also gets an error line.
+        std::map<uint32, std::vector<FollowRankEntry>> built;
+        std::ostringstream summary;
+        uint32 ok = 0, ambiguous = 0;
+        for (auto const& [key, spell] : ai::profession_grant::ResolveFollowRanks(candidates))
+        {
+            FollowRankEntry entry;
+            entry.ambiguous = spell == ai::profession_grant::kAmbiguous;
+            summary << ' ' << key.first << ':' << key.second << '=';
+            if (entry.ambiguous)
+            {
+                ++ambiguous;
+                summary << "ambiguous";
+                sLog.outError("[ProfessionGrant] rank-table skill=%u req=%u result=ambiguous_spell (more than one follow-rank teaching spell; no grant)",
+                    key.first, key.second);
+            }
+            else
+            {
+                ++ok;
+                entry.spell = rows[std::make_tuple(key.first, key.second, spell)];
+                summary << spell << "@L" << entry.spell.reqLevel;
+            }
+            built[key.first].push_back(entry);
+        }
+        sLog.outBasic("[ProfessionGrant] rank-table ranks=%u ambiguous=%u%s", ok, ambiguous, summary.str().c_str());
+        return built;
+    }();
+    return table;
+}
+}
+
+void RandomPlayerbotMgr::GrantPersistentRosterFollowRanks(Player* bot, bool login)
+{
+    if (!bot || !ai::profession_grant::FollowRanksApplies(sPlayerbotAIConfig.professionTrainingGrantFollowRanks, bot->GetGUIDLow()))
+        return;
+
+    uint32 const guid = bot->GetGUIDLow();
+    if (login)
+    {
+        for (auto it = followRankFinal.lower_bound(std::make_tuple(guid, 0u, 0u)); it != followRankFinal.end() && std::get<0>(*it) == guid;)
+            it = followRankFinal.erase(it);
+        for (auto it = followRankExpensiveLogged.lower_bound(std::make_tuple(guid, 0u, 0u)); it != followRankExpensiveLogged.end() && std::get<0>(*it) == guid;)
+            it = followRankExpensiveLogged.erase(it);
+    }
+
+    uint32 const pair = GetProfessionPair(guid);
+    ai::profession::Definition const* plan = ai::profession::Find(static_cast<ai::profession::Pair>(pair));
+    if (!plan || !IsPersistentRosterMember(guid))
+        return;
+    if (bot->InBattleGround() || bot->GetLevel() < sPlayerbotAIConfig.professionTrainingStartLevel)
+        return;
+
+    auto const& table = FollowRankTable();
+    for (uint32 const skill : { plan->first, plan->second })
+    {
+        if (!bot->HasSkill(skill))
+            continue;
+        auto const ranks = table.find(skill);
+        if (ranks == table.end())
+            continue;
+
+        for (FollowRankEntry const& rank : ranks->second)
+        {
+            TrainerSpell const& tSpell = rank.spell;
+            auto const key = std::make_tuple(guid, skill, uint32(tSpell.spell));
+            if (rank.ambiguous || followRankFinal.count(key))
+                continue;
+            // The core state check of TrainerAction::Iterate and GrantOnInit: GREEN = the skill value of the row reached,
+            // the previous rank held, the row's reqlevel met. A rank below its threshold (RED) or known (GRAY) is skipped
+            // without a line - the normal state.
+            if (bot->GetTrainerSpellState(&tSpell, tSpell.reqLevel) != TRAINER_SPELL_GREEN)
+                continue;
+            SpellEntry const* proto = sServerFacade.LookupSpellInfo(tSpell.spell);
+            if (!proto)
+                continue;
+
+            // Cost as TrainerAction::Learn: free with FreeForPersistentRoster (the roster trainer action's UsesFreeTraining;
+            // the plan is valid here), with AutoTrainSpells = free or with the gold cheat; else the trainer row's spellcost
+            // from the bot's money (no reputation discount: no trainer is involved).
+            PlayerbotAI* const botAi = GetBotAI(bot);
+            bool const freeTraining = sPlayerbotAIConfig.professionTrainingFreeForPersistentRoster ||
+                sPlayerbotAIConfig.autoTrainSpells == "free" || (botAi && botAi->HasCheat(BotCheatMask::gold));
+            uint32 const cost = freeTraining ? 0 : tSpell.spellCost;
+
+            using ai::profession_grant::FollowResult;
+            FollowResult result = FollowResult::Ok;
+            if (!freeTraining && bot->GetMoney() < cost)
+                result = FollowResult::TooExpensive;
+            else
+            {
+                if (cost)
+                    bot->ModifyMoney(-int32(cost));
+                // TrainerAction::Learn (MANGOSBOT_ZERO), as GrantOnInit: learn each spell the teaching spell teaches; no cast.
+                for (uint32 j = 0; j < MAX_EFFECT_INDEX; ++j)
+                    if (proto->Effect[j] == SPELL_EFFECT_LEARN_SPELL)
+                        bot->learnSpell(proto->EffectTriggerSpell[j], false);
+                // ok only with every taught spell there (the table admits only teaching spells whose effect 0 teaches one).
+                for (uint32 j = 0; j < MAX_EFFECT_INDEX; ++j)
+                    if (proto->Effect[j] == SPELL_EFFECT_LEARN_SPELL && !bot->HasSpell(proto->EffectTriggerSpell[j]))
+                        result = FollowResult::LearnFailed;
+            }
+
+            // learn_failed is final until the next login; too_expensive is retried on every check, logged once per login.
+            bool log = true;
+            if (result == FollowResult::LearnFailed)
+                followRankFinal.insert(key);
+            else if (result == FollowResult::TooExpensive)
+                log = followRankExpensiveLogged.insert(key).second;
+            if (log)
+                sLog.outBasic("[ProfessionGrant] rank guid=%u level=%u pair=%u skill=%u spell=%u req=%u source=%s result=%s value=%u max=%u cost=%u free=%u",
+                    guid, bot->GetLevel(), pair, skill, uint32(tSpell.spell), tSpell.reqSkillValue, login ? "login" : "tick",
+                    ai::profession_grant::ToString(result), uint32(bot->GetSkillValuePure(skill)), uint32(bot->GetSkillMaxPure(skill)),
+                    cost, freeTraining ? 1u : 0u);
+            break;   // at most one rank per skill per check
+        }
+    }
 }
 
 namespace
