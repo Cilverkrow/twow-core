@@ -132,7 +132,7 @@ void Driver::StartExit(Run& run, char const* reason, uint32_t now)
     run.exit = ExitState();
     run.exit.since = now;
     EnterPhase(run, Phase::Exiting, now);
-    Log("abort_or_end", run, run.reason.c_str());
+    Log("exit", run, run.reason.c_str());
 }
 
 void Driver::StepExit(Run& run, GroupFacts const& facts, uint32_t now)
@@ -281,6 +281,13 @@ void Driver::Update()
             dungeon_run::RunEndMailbox().Post({ r.groupId, r.serial, "no_dungeon_clear_hook" });
             continue;
         }
+        // #751 follow-up (OB-10 condition 2): without A's hold hook B can never see the hold - fail-closed up front.
+        if (!dungeon_run::GroupRegistered().inRunHold)
+        {
+            sLog.outBasic("[DungeonRun] state=refused group=%u map=%u reason=no_hold_hook", r.groupId, r.dungeonMap);
+            dungeon_run::RunEndMailbox().Post({ r.groupId, r.serial, "no_hold_hook" });
+            continue;
+        }
         Begin(r, now);
     }
     for (dungeon_run::Disbanded const& d : disbanded)
@@ -305,6 +312,12 @@ void Driver::Update()
                 {
                     std::string stale;
                     TakeEnd(run, stale);
+                    // #751 follow-up (OB-10 condition 1): tell A before B takes over; a refused post = no start (fail-closed).
+                    if (!dungeon_run::StartedMailbox().Post({ run.ready.groupId, run.ready.serial }))
+                    {
+                        StartExit(run, "started_post_failed", now);
+                        break;
+                    }
                     EnterPhase(run, Phase::Starting, now);
                     Log("start", run, "");
                 }
@@ -319,6 +332,26 @@ void Driver::Update()
                 {
                     StartExit(run, d.reason, now);
                     break;
+                }
+                // #751 follow-up (OB-10 condition 2, no overlap): StartRun is B's first movement write; it waits for A's hold.
+                if (!run.holdSeen)
+                {
+                    HoldStep const hold = NextHoldStep(dungeon_run::GroupRegistered().inRunHold != nullptr,
+                        dungeon_run::InRunHold(run.ready.groupId, run.ready.serial), run.phaseSince, now);
+                    if (hold == HoldStep::NoHook)
+                    {
+                        StartExit(run, "no_hold_hook", now);
+                        break;
+                    }
+                    if (hold == HoldStep::Timeout)
+                    {
+                        StartExit(run, "hold_timeout", now);
+                        break;
+                    }
+                    if (hold == HoldStep::Wait)
+                        break;
+                    run.holdSeen = true;
+                    Log("hold", run, "");
                 }
                 if (d.verdict == Verdict::Wait)
                 {

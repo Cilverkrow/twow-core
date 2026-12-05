@@ -2492,7 +2492,9 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
     if (sPlayerbotAIConfig.rosterFarMoveLevelGuardSkipHarmless)
         ai::level_guard::RefreshActiveEvents();   // twow-repo#575 LevelGuard.SkipHarmless: active-event snapshot (world thread)
     ReportTankKit();        // twow-repo#602: [TankKit] once per minute (AiPlayerbot.Rotation.TankKitFromLevel)
-    ai::dungeon_driver::Instance().Update();   // twow-repo#751: DUNGEON run driver (AiPlayerbot.DungeonRun.Enable; off = boxes drained)
+    // twow-repo#751: DUNGEON run driver (AiPlayerbot.DungeonRun.Enable; off = boxes drained). Here on the world thread with the
+    // map threads idle (after sMapMgr.Update): StopRun, revive, teleport out and the reset act on members of any map.
+    ai::dungeon_driver::Instance().Update();
     ReportParkSleep();    // twow-repo#541: core switches + cell source lines once per minute (AiPlayerbot.Park.CellSourceStats)
     ReportCombatIdle();   // twow-repo#541 (audit A17): [CombatIdle] once per minute (AiPlayerbot.Perf.CombatIdleYield)
     ReportHunterMelee();  // twow-repo#602: [HunterMelee] once per minute (AiPlayerbot.Rotation.HunterMeleeStart)

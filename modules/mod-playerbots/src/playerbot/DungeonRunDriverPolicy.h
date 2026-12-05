@@ -20,7 +20,8 @@ constexpr uint32_t ForcedExitSeconds = 120;  // after the forced teleport; then 
 constexpr uint32_t DisbandAckSeconds = 120; // RunEnd posted -> A's Disbanded ack; else disband_timeout, no reset
 constexpr uint32_t MaxReportAgeSeconds = 10; // v1.1 A3: an older member report counts as unknown
 constexpr uint32_t GroupSize = 5;
-// The A <-> B messages (ReadyMailbox, RunEndMailbox, ReleasedMailbox) live in DungeonRunBridge.h next to EndedMailbox.
+// The A <-> B messages (ReadyMailbox, StartedMailbox, RunEndMailbox, DisbandedMailbox) live in DungeonRunBridge.h next to
+// EndedMailbox.
 
 enum class Phase : uint8_t { Gather, Starting, Running, Exiting, Done };
 
@@ -172,6 +173,22 @@ inline bool Wiped(uint32_t dead, uint32_t size, uint32_t deadSince, uint32_t now
 inline bool Elapsed(uint32_t since, uint32_t seconds, uint32_t now)
 {
     return now >= since + seconds;
+}
+
+// twow-repo#751 follow-up (OB-10 condition 2, no overlap): in Starting B writes movement (StartRun) only once part A's hold
+// for this group id and serial is visible. Not visible within HoldWaitSeconds of entering Starting = hold_timeout; no hook =
+// no_hold_hook. Both end the run via exit (fail-closed).
+constexpr uint32_t HoldWaitSeconds = 30;
+
+enum class HoldStep : uint8_t { Go, Wait, Timeout, NoHook };
+
+inline HoldStep NextHoldStep(bool hookRegistered, bool holdVisible, uint32_t startingSince, uint32_t now)
+{
+    if (!hookRegistered)
+        return HoldStep::NoHook;
+    if (holdVisible)
+        return HoldStep::Go;
+    return Elapsed(startingSince, HoldWaitSeconds, now) ? HoldStep::Timeout : HoldStep::Wait;
 }
 
 // Exit (design v1 section 3 + OB-10 v1-a/v1-b): StopRun first; dead members are revived before they leave; reset only
