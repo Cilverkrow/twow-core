@@ -227,6 +227,20 @@ add_test(NAME quest_turnin_defer_policy
   COMMAND quest_turnin_defer_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
+# U1 (Food.EatAtCritical): EatCriticalPolicy.h, the [EatCritical] counting episode.
+add_executable(eat_critical_policy_tests
+  "${PB_MODULE_DIR}/t/eat_critical_policy_tests.cpp")
+
+target_include_directories(eat_critical_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(eat_critical_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME eat_critical_policy
+  COMMAND eat_critical_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
 # twow-repo#485: turn-ins that keep failing are parked - the park book (policy) and the
 # hooks that count failures, skip parked turn-ins and refuse a parked taker (contract).
 add_executable(quest_turnin_park_policy_tests
