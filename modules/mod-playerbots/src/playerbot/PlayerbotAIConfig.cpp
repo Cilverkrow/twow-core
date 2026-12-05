@@ -915,6 +915,13 @@ bool PlayerbotAIConfig::Initialize()
     deathLoopEscape = config.GetBoolDefault("AiPlayerbot.DeathLoop.Escape", false);
     deathLoopHostileAreaOutsideDungeons = config.GetBoolDefault("AiPlayerbot.DeathLoop.HostileAreaOutsideDungeons", false);
     // twow-repo#601/#602 G2: an unknown mode is off (CohortPolicy.h: 0 off, 1 all, 2 cohort B).
+    // U1 (upstream idea a2ae599e): an unknown mode is off (CohortPolicy.h).
+    deathAcceptResurrectFirst = config.GetIntDefault("AiPlayerbot.Death.AcceptResurrectFirst", 0);
+    if (deathAcceptResurrectFirst > 3)
+    {
+        sLog.outError("[ResOffer] config key=Death.AcceptResurrectFirst value=%u result=off (0 off, 1 all, 2 cohort B, 3 cohort A)", deathAcceptResurrectFirst);
+        deathAcceptResurrectFirst = 0;
+    }
     deathLoopFarEscape = config.GetIntDefault("AiPlayerbot.DeathLoop.FarEscape", 0);
     if (deathLoopFarEscape > 2)
     {
@@ -2674,6 +2681,7 @@ bool PlayerbotAIConfig::Initialize()
             {"Crafting.Survival", Value(craftingSurvival)},
             {"CustomRaceStartZones", Value(customRaceStartZones)},
             {"DangerMap.CountAddDeaths", Value(dangerMapCountAddDeaths)},
+            {"Death.AcceptResurrectFirst", Value(deathAcceptResurrectFirst)},
             {"DeathLoop.Escape", Value(deathLoopEscape)},
             {"DeathLoop.FarEscape", Value(deathLoopFarEscape)},
             {"DeathLoop.HostileAreaOutsideDungeons", Value(deathLoopHostileAreaOutsideDungeons)},
