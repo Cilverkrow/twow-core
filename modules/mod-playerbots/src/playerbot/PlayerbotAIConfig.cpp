@@ -162,6 +162,12 @@ bool PlayerbotAIConfig::S3For(uint32 guidLow) const
     return ai::r01_cohort::Applies(questFirstProgressionS3Cohort, guidLow);
 }
 
+// QFEAS-C (OB-10 05.12.2026): QuestFeasibility.Cohort, the same r01 rule (other values: no bot).
+bool PlayerbotAIConfig::FeasibilityFor(uint32 guidLow) const
+{
+    return ai::r01_cohort::Applies(questFeasibilityCohort, guidLow);
+}
+
 bool PlayerbotAIConfig::Initialize()
 {
     // twow-repo#594 / P3-b: the direct targets are built on the first call only (the boot); a reload calls this again.
@@ -1620,6 +1626,10 @@ bool PlayerbotAIConfig::Initialize()
     }
     // twow-repo#601 S3a: feasibility at accept time (QuestFeasibilityPolicy.h), all off by default.
     questFeasibilityEnable = config.GetBoolDefault("AiPlayerbot.QuestFeasibility.Enable", false);
+    // QFEAS-C: the Enable group's own cohort (r01 rule); an unknown value acts for no bot and is echoed as read.
+    questFeasibilityCohort = config.GetIntDefault("AiPlayerbot.QuestFeasibility.Cohort", 0);
+    if (questFeasibilityCohort > 3)
+        sLog.outError("[QuestFeasibility] config key=Cohort value=%u result=none (0 or 1 all, 2 cohort B, 3 cohort A; other values act for no bot)", questFeasibilityCohort);
     // twow-repo#750: craft-only quest items (QuestCraftOnlyPolicy.h), its own key; an unknown mode is off.
     questFeasibilityCraftOnlySkip = config.GetIntDefault("AiPlayerbot.QuestFeasibility.CraftOnlySkip", 1);
     if (questFeasibilityCraftOnlySkip > 3)
@@ -2799,6 +2809,7 @@ bool PlayerbotAIConfig::Initialize()
             {"QuestElite.SoloLevelsAbove", Value(questEliteSoloLevelsAbove)},
             {"QuestFeasibility.Blocklist.count", Value(uint32(questFeasibilityBlocklist.size()))},
             {"QuestFeasibility.BlocklistWhileNoCustomStarts.count", Value(uint32(questFeasibilityBlocklistWhileNoCustomStarts.size()))},
+            {"QuestFeasibility.Cohort", Value(questFeasibilityCohort)},
             {"QuestFeasibility.CraftOnlySkip", Value(questFeasibilityCraftOnlySkip)},
             {"QuestFeasibility.Enable", Value(questFeasibilityEnable)},
             {"QuestFeasibility.SoloSkipEscortIds.count", Value(uint32(questFeasibilitySoloSkipEscortIds.size()))},

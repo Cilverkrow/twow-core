@@ -2511,6 +2511,12 @@ AiPlayerbot.QuestFirstProgression.BandQueuedFreeMinutes = 0
 # giver_inactive= once a minute; skips= and giver_inactive= count checks (one quest can count several times a minute),
 # not distinct quests. 0 = off (default).
 AiPlayerbot.QuestFeasibility.Enable = 0
+# Cohort (QFEAS-C, OB-10 05.12.2026): for which bots the Enable group above (the two lists and the solo rules) acts, on top
+# of QuestFirstProgression.S3Cohort (both must apply). It lets a cohort unit switch the feasibility rule per bot while
+# S3Cohort stays 0, so the other S3 levers (ZoneExit.TurnInTravelStall, HubPreloopSameFilters) keep acting for every bot.
+# CraftOnlySkip below is not affected. 0 or 1 = every bot (default), 2 = only cohort B (odd low guid), 3 = only cohort A
+# (even low guid); other values: no bot (one error line). Restart-only.
+AiPlayerbot.QuestFeasibility.Cohort = 0
 # CraftOnlySkip (twow-repo#750; its own key, does NOT need Enable): a persistent roster bot on its own does not take a quest
 # whose required item has no source but profession recipes (no loot, vendor, quest reward or other create spell; built once
 # at start from the world DB + SkillLineAbility.dbc) and does not travel to its giver while it does not hold that item in
