@@ -2253,10 +2253,10 @@ AiPlayerbot.QuestElite.SoloLevelsAbove = 5
 AiPlayerbot.FarFollowMaxWalkDistance = 400
 # #779: when the real master takes a flight, a following bot within 31.6 yd of
 # the start node (the core's own reach) takes the same route (normal taxi gold;
-# the bot need not know the nodes). 0 (default until the GM acceptance) = old
+# the bot need not know the nodes). 1 = default (owner "Mitflug an", 05.12.2026). 0 = old
 # behaviour (only within 5 yd of the
 # flight master and only on nodes the bot knows).
-AiPlayerbot.FollowTaxi.Enable = 0
+AiPlayerbot.FollowTaxi.Enable = 1
 # #389 formations v2 (ring, vanguard/vorhut, rearguard/nachhut, spear/wedge,
 # triangle/dreieck, block, column/kolonne): distance between two slots in yards,
 # the cap around the leader for "ring", and the total extent of the other
