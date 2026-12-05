@@ -157,6 +157,9 @@ namespace ai
         // while it is unknown or not ready and the node has no alternative.
         virtual bool IsActive() override
         {
+            // twow-repo#602 ROT-01 (AiPlayerbot.Rotation.ArcanePowerManaGuard): held back while the start gate would block it.
+            if (!ai->ArcanePowerStartReady())
+                return false;
             const uint32 spellId = AI_VALUE2(uint32, "spell id", spell);
             if (!spellId || !bot->IsSpellReady(spellId))
                 return false;

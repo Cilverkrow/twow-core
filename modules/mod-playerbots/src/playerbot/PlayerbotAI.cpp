@@ -2658,6 +2658,11 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     if (sPlayerbotAIConfig.foodEatAtCritical)
         UpdateEatCriticalTrace();
 
+    // twow-repo#602 ROT-01 (AiPlayerbot.Rotation.ArcanePowerManaGuard): every mage samples its own Arcane Power aura, with the
+    // guard on or off (OB-10 05.12. (a)), so both arms count the deaths. Others: one class compare.
+    if (bot->getClass() == CLASS_MAGE)
+        UpdateArcanePowerSample();
+
     // twow-repo#541/#551 (rndbot park): a parked bot out of combat thinks every ai::park::AiIntervalMs.
     if (parked)
     {
@@ -8617,6 +8622,10 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, Unit* target, uint8 effectMask, b
     spell->SetCastItem(itemTarget ? itemTarget : aiObjectContext->GetValue<Item*>("item for spell", spellid)->Get());
     spell->m_targets.setItemTarget(spell->GetCastItem());
 
+    // twow-repo#602 ROT-01 (AiPlayerbot.Rotation.ArcanePowerManaGuard): Arcane Power start and casts while it is up. The verdict is
+    // taken here on the same Spell; it is applied after CheckCast, so the #541 block and its single restore stay as they are.
+    bool const arcanePowerGuardBlocks = sPlayerbotAIConfig.rotationArcanePowerManaGuard && ArcanePowerGuardBlocks(spellInfo, spell);
+
     // twow-repo#541 (audit A33, AiPlayerbot.CanCastSpell.CheckPower): CheckCast below compares the power
     // against m_powerCost, which only Spell::prepare fills, so here it is 0 and every cost passes.
     // Cost exactly as prepare computes it: the same Spell (SPELLMOD_COST incl. Clearcasting and
@@ -8644,6 +8653,13 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, Unit* target, uint8 effectMask, b
     if (checkResult)
     {
         *checkResult = result;
+    }
+
+    if (arcanePowerGuardBlocks)
+    {
+        if (checkResult)
+            *checkResult = SPELL_FAILED_NO_POWER;
+        return false;
     }
 
     bool canCast = false;
@@ -8790,6 +8806,15 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, GameObject* goTarget, uint8 effec
     spell->SetCastItem(aiObjectContext->GetValue<Item*>("item for spell", spellid)->Get());
     spell->m_targets.setItemTarget(spell->GetCastItem());
 
+    // twow-repo#602 ROT-01 (AiPlayerbot.Rotation.ArcanePowerManaGuard): Arcane Power start and casts while it is up.
+    if (sPlayerbotAIConfig.rotationArcanePowerManaGuard && ArcanePowerGuardBlocks(spellInfo, spell))
+    {
+        delete spell;
+        if (checkResult)
+            *checkResult = SPELL_FAILED_NO_POWER;
+        return false;
+    }
+
     SpellCastResult result = spell->CheckCast(true);
     delete spell;
     //if (oldSel)
@@ -8904,6 +8929,15 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, float x, float y, float z, uint8 
     spell->m_targets.setDestination(x, y, z);
     spell->SetCastItem(itemTarget ? itemTarget : aiObjectContext->GetValue<Item*>("item for spell", spellid)->Get());
     spell->m_targets.setItemTarget(spell->GetCastItem());
+
+    // twow-repo#602 ROT-01 (AiPlayerbot.Rotation.ArcanePowerManaGuard): Arcane Power start and casts while it is up.
+    if (sPlayerbotAIConfig.rotationArcanePowerManaGuard && ArcanePowerGuardBlocks(spellInfo, spell))
+    {
+        delete spell;
+        if (checkResult)
+            *checkResult = SPELL_FAILED_NO_POWER;
+        return false;
+    }
 
     SpellCastResult result = spell->CheckCast(true);
     delete spell;

@@ -70,6 +70,7 @@
 #include "playerbot/TeleHourPolicy.h"   // twow-repo#640 TELE-01 Stage B (Telemetry.Enable): 1 = on, every other value = off
 #include "playerbot/DeathContextPolicy.h"   // P2 review (ActivityTrace.DeathContext): 1 = on, every other value = off
 #include "playerbot/FeralStealthIdlePolicy.h"   // CLI-Deep 05911ee7 (Rotation.FeralStealthIdleDrop): the mode clamp
+#include "playerbot/ArcanePowerGuardPolicy.h"   // twow-repo#602 ROT-01 (Rotation.ArcanePowerManaGuard): the 0/1 clamp, the reserve clamp
 #include "playerbot/BotCostPolicy.h"    // BOT-COST-01 (twow-repo#808, BotCostTrace): 1 = on, every other value = off
 
 #include <iostream>
@@ -769,6 +770,14 @@ bool PlayerbotAIConfig::Initialize()
     if (rotationFollowUnstealth > 2)
         rotationFollowUnstealth = 0;   // an unknown mode is off (0 off, 1 all, 2 cohort B)
     rotationFeralStealthIdleDrop = ai::feral_stealth::ClampMode(config.GetIntDefault("AiPlayerbot.Rotation.FeralStealthIdleDrop", 0));   // CLI-Deep 05911ee7
+    {
+        // twow-repo#602 ROT-01 (OB-10 05.12. (6)): only 0 or 1; any other value leaves the guard off with an error line.
+        bool apGuardBad = false;
+        rotationArcanePowerManaGuard = ai::ap_guard::ClampMode(config.GetIntDefault("AiPlayerbot.Rotation.ArcanePowerManaGuard", 0), apGuardBad);
+        if (apGuardBad)
+            sLog.outError("[ArcanePowerGuard] AiPlayerbot.Rotation.ArcanePowerManaGuard takes only 0 or 1; the guard stays off (0)");
+    }
+    rotationArcanePowerReservePct = ai::ap_guard::ClampReservePct(config.GetIntDefault("AiPlayerbot.Rotation.ArcanePowerReservePct", 20));
     rotationUnreachableGiveUp = config.GetIntDefault("AiPlayerbot.Rotation.UnreachableGiveUp", 0);   // twow-repo#703 item 4
     if (rotationUnreachableGiveUp > 3)
     {
@@ -2960,6 +2969,8 @@ bool PlayerbotAIConfig::Initialize()
             {"RosterFarMove.LevelGuard.Radius", Value(rosterFarMoveLevelGuardRadius)},
             {"RosterFarMove.LevelGuard.SkipHarmless", Value(rosterFarMoveLevelGuardSkipHarmless)},
             {"RosterFarMove.LevelGuard.ZWindow", Value(rosterFarMoveLevelGuardZWindow)},
+            {"Rotation.ArcanePowerManaGuard", Value(rotationArcanePowerManaGuard)},
+            {"Rotation.ArcanePowerReservePct", Value(rotationArcanePowerReservePct)},
             {"Rotation.CastLosGate", Value(rotationCastLosGate)},
             {"Rotation.CastStopFirst", Value(rotationCastStopFirst)},
             {"Rotation.DarkRuneGate", Value(rotationDarkRuneGate)},
