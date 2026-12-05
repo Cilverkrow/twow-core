@@ -28,6 +28,8 @@
 #include "playerbot/TeleportAckThreadPolicy.h"   // twow-repo#563 X5 (ThreadSafeTeleportAck)
 #include "playerbot/Supervisor.h"   // A3 step 3 (AiPlayerbot.Supervisor): the per-bot supervisor scaffold
 #include "playerbot/PlannerWrite.h"   // A3 step 3 planner P-3a: the plan attempt's feasibility buffer (class P)
+#include "playerbot/BandTablePolicy.h"   // P2 review (ActivityTrace.DeathContext): the band row fields of the [DeathContext] line
+#include "playerbot/DeathContextPolicy.h"   // P2 review (ActivityTrace.DeathContext): the killer rule and the line format
 #include "playerbot/CombatRule.h"   // A3 step 5 (AiPlayerbot.CombatRule.ProgressGuard): limits, counters, CombatLoop event
 #include "playerbot/QuestBook.h"    // A3 step 2 (AiPlayerbot.QuestBook): the per-bot quest book core
 #include "playerbot/QuestNeedPolicy.h"    // A3 step 2 H5 (QuestBook.NeedPerObjective): the per-bot cap and hour lines
@@ -4319,6 +4321,13 @@ void PlayerbotAI::OnDeath()
                     ++deathAttackers;
             }
 
+            // P2 planner review 282711fa section 3 (OB-10 e8ed76b9; AiPlayerbot.ActivityTrace.DeathContext, default 0): one
+            // [DeathContext] line per death - the killer's entry, level, rank and elite flag, the planner's pick and tier, the quest level
+            // against the bot level and the bot's band row. Log only; deaths.csv above stays byte-identical. Here, before the consumers
+            // below change anything (danger map, grind avoid, OnDeathAtDestination expires the target, the current target is cleared).
+            if (sPlayerbotAIConfig.activityTraceDeathContext)
+                LogDeathContext();
+
             // Lever 2 shadow (CLI-ROT 22.11.2026, OB-10 d947fa34): one [Lever2] death line per death of a roster bot on its own in the
             // open world while CampBlock or the GrindAvoid lever computes - whether the death position lay in the bot's active camp ring
             // and whether the killer entry was lever-avoided, both BEFORE this death is recorded below, and whether the bot's last judged
@@ -6511,6 +6520,140 @@ bool PlayerbotAI::GetLatestLoopDeath(death_loop::Death& death, uint32& zoneId) c
     death = lastLoopDeath;
     zoneId = lastLoopDeathZone;
     return true;
+}
+
+// P2 planner review 282711fa section 3 (OB-10 e8ed76b9; AiPlayerbot.ActivityTrace.DeathContext, default 0): the [DeathContext] line,
+// called from OnDeath on the bot's own thread (the same UpdateAI pass as Supervisor::Tick). It reads this bot, units on its own map
+// (GetUnit), its own supervisor plan, quest templates and the published band table, and writes nothing but the log line.
+void PlayerbotAI::LogDeathContext()
+{
+    AiObjectContext* context = GetAiObjectContext();
+    ai::death_context::Fields f;
+    f.bot = bot->GetGUIDLow();
+    f.name = bot->GetName();
+    f.epoch = static_cast<unsigned long long>(time(nullptr));
+    f.level = bot->GetLevel();
+    uint32 const nextXp = bot->GetUInt32Value(PLAYER_NEXT_LEVEL_XP);
+    f.xpPct = nextXp ? uint32(uint64(bot->GetUInt32Value(PLAYER_XP)) * 100u / nextXp) : 0u;
+    f.cohort = ai::cohort::Letter(f.bot);
+    f.map = bot->GetMapId();
+    bot->GetZoneAndAreaId(f.zone, f.area);
+    f.x = bot->GetPositionX();
+    f.y = bot->GetPositionY();
+    f.z = bot->GetPositionZ();
+
+    // The killer (DeathContextPolicy.h KillerOf): the units of the fight as deaths.csv merges them (live victims, then the fresh
+    // snapshot, never the current target), each looked up once on the bot's map.
+    Unit* const target = AI_VALUE(Unit*, "current target");
+    std::list<ObjectGuid> const targets = AI_VALUE_LAZY(std::list<ObjectGuid>, "all targets");
+    std::vector<uint64> live;
+    for (ObjectGuid const& guid : targets)
+        if (Unit* unit = guid.IsCreature() ? GetUnit(guid) : nullptr; unit && unit->GetVictim() == bot)
+            live.push_back(guid.GetRawValue());
+    std::vector<uint64> const addGuids = ai::death_adds::MergeAdds(live, deathAdds, ai::death_adds::Fresh(deathAdds, WorldTimer::getMSTime()),
+        target ? target->GetObjectGuid().GetRawValue() : 0);
+    std::vector<Unit*> addUnits;
+    std::vector<ai::death_context::UnitFacts> addFacts;
+    for (uint64 const guid : addGuids)
+    {
+        Unit* const unit = GetUnit(ObjectGuid(guid));
+        if (!unit)
+            continue;
+        ai::death_context::UnitFacts facts;
+        facts.present = true;
+        facts.alive = unit->IsAlive();
+        facts.level = unit->GetLevel();
+        addUnits.push_back(unit);
+        addFacts.push_back(facts);
+        if (!facts.alive)
+            continue;
+        ++f.attackers;
+        f.addsMaxLevel = std::max(f.addsMaxLevel, facts.level);
+        Creature const* const creature = dynamic_cast<Creature const*>(unit);
+        if (creature && creature->GetCreatureInfo() && ai::death_context::EliteRank(creature->GetCreatureInfo()->Rank))
+            ++f.addsElite;
+    }
+    ai::death_context::UnitFacts targetFacts;
+    if (target)
+    {
+        targetFacts.present = true;
+        targetFacts.alive = target->IsAlive();
+        targetFacts.level = target->GetLevel();
+        if (targetFacts.alive)
+            ++f.attackers;
+    }
+    ai::death_context::KillerPick const pick = ai::death_context::KillerOf(targetFacts, addFacts.data(), addFacts.size());
+    f.src = pick.src;
+    Unit* const killer = pick.src == ai::death_context::KillerSrc::Add ? addUnits[pick.addIndex] :
+        pick.src == ai::death_context::KillerSrc::None ? nullptr : target;
+    if (killer)
+    {
+        f.killerEntry = killer->GetTypeId() == TYPEID_UNIT ? killer->GetEntry() : 0u;
+        f.killerLow = killer->GetGUIDLow();
+        f.killerPlayer = killer->GetTypeId() == TYPEID_PLAYER;
+        f.killerLevel = killer->GetLevel();
+        Creature const* const creature = dynamic_cast<Creature const*>(killer);
+        f.killerRank = creature && creature->GetCreatureInfo() ? uint32(creature->GetCreatureInfo()->Rank) : 0u;
+        f.killerElite = creature && ai::death_context::EliteRank(f.killerRank);
+        f.killerAlive = killer->IsAlive();
+        f.killerHpPct = uint32(killer->GetHealthPercent());
+    }
+
+    // The travel target as it is before OnDeathAtDestination below expires it.
+    if (TravelTarget* const travel = AI_VALUE(TravelTarget*, "travel target"))
+    {
+        f.travelStatus = uint32(travel->GetStatus());
+        if (TravelDestination const* const dest = travel->GetDestination())
+        {
+            f.travelPurpose = uint32(dest->GetPurpose());
+            f.travelEntry = dest->GetEntry();
+            if (QuestTravelDestination const* const quest = dynamic_cast<QuestTravelDestination const*>(dest))
+                f.travelQuest = quest->GetQuestId();
+        }
+    }
+
+    // The planner (own supervisor; GetSupervisor never creates one): the pick, the last plan's tier and the supervisor mode.
+    if (ai::supervisor::Supervisor* const sup = GetSupervisor())
+    {
+        ai::planner::PlanState const& plan = sup->Plan();
+        ai::planner::Pick const& planPick = plan.pick;
+        f.planHas = planPick.has;
+        if (planPick.has)
+        {
+            f.planKind = ai::planner::KindName(planPick.kind);
+            f.planQuest = planPick.questId;
+            f.planDest = planPick.destKey;
+            f.planZone = planPick.zone;
+            f.planAgeS = planPick.sinceMs ? uint32(WorldTimer::getMSTime() - planPick.sinceMs) / 1000u : 0u;
+            f.planForced = planPick.forced;
+        }
+        f.planTier = ai::death_context::TierText(plan.lastTier);
+        f.mode = ai::supervisor::ModeName(sup->CurrentMode());
+    }
+
+    // The quest: the planner's pick, else the travel target's; its level against the bot level.
+    f.questId = f.planQuest ? f.planQuest : f.travelQuest;
+    if (f.questId)
+        if (Quest const* const quest = sObjectMgr.GetQuestTemplate(f.questId))
+        {
+            f.questLevel = int32(quest->GetQuestLevel());
+            f.questMin = quest->GetMinLevel();
+            f.questDelta = ai::death_context::QuestDelta(f.questLevel, f.level);
+        }
+
+    // The bot's band row by the planner's own key and level rule (the planner stays the one band table reader).
+    if (ai::band_table::Row const* const row = ai::planner_shadow::BandRowOf(bot))
+    {
+        f.bandMin = row->minLevel;
+        f.bandMax = row->maxLevel;
+        f.bandZone = row->zoneId;
+        f.bandMob = row->mobLevel;
+    }
+
+    char line[ai::death_context::LineMax];
+    int const n = ai::death_context::Format(f, line, sizeof(line));
+    if (n > 0 && std::size_t(n) < sizeof(line))
+        sLog.outBasic("%s", line);
 }
 
 void PlayerbotAI::RecordDeathForSeries()

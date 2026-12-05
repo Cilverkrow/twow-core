@@ -1886,6 +1886,8 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
         ++c.questCandsBackLt60;
     if (p3)
         RollModeHour(st.modeHour, guid);
+    // P2 review 282711fa section 3 (OB-10): the tier of this plan for the [DeathContext] line; a store only, no decision reads it.
+    st.lastTier = std::uint8_t(std::uint8_t(tier.tier) + 1u);
 
     // ---- the hysteresis (section 4) ----
     Hold hold = Hold::Switch;
@@ -2294,6 +2296,12 @@ std::uint32_t ZoneOf(ai::WorldPosition const* point)
 void Count(std::uint32_t guidLow, PlanMinCounts const& c)
 {
     Flush(guidLow, c, -1);
+}
+
+ai::band_table::Row const* BandRowOf(Player const* bot)
+{
+    ai::band_table::Table const* const table = ai::band_table::Get();
+    return table && bot ? ai::band_table::Find(*table, BandKey(bot), bot->GetLevel()) : nullptr;
 }
 }
 

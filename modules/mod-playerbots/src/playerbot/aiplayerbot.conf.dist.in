@@ -4290,6 +4290,18 @@ AiPlayerbot.ActivityTrace.IdleDetail = 0
 # "[GrindIdleDetail] state=end bot= level= grind_idle_s= cause= next=<kind> gap= dropped=" (only after its start line, outside
 # the limit). At most 30 start lines a minute for all bots (its own budget). Log only, no behaviour change. 0 = off (default).
 AiPlayerbot.ActivityTrace.GrindIdleDetail = 0
+# P2 planner review 282711fa section 3 (OB-10 e8ed76b9): 1 = one line per bot death (the deaths.csv row cases: no active real
+# player master, not in a battleground), independent of AiPlayerbot.ActivityTrace and of deaths.csv, which stays byte-identical:
+# "[DeathContext] bot= name= epoch= level= xp_pct= cohort= map= zone= area= x= y= z= killer_src=target|add|dead_target|none
+# killer_entry= killer_low= killer_player= killer_level= killer_rank= killer_elite= killer_alive= killer_hp_pct= attackers=
+# adds_max_level= adds_elite= travel_purpose= travel_quest= travel_entry= travel_status= plan_has= plan_kind= plan_quest= plan_dest=
+# plan_zone= plan_age_s= plan_forced= plan_tier=A|B|C|- mode= quest_id= quest_level= quest_min= quest_delta= band_min= band_max=
+# band_zone= band_mob=" - the killer (the current target when it lives, else the highest-level living add of the fight snapshot,
+# else the dead target; rank = creature rank 0-4, elite = rank 1-3), the travel target before the death expires it, the planner's
+# pick, the last plan's tier and the supervisor mode, the quest of the pick (else of the travel target) with quest_delta = quest
+# level - bot level (0 without an own quest level), and the bot's band table row (Planner.BandTable; 0 without a table). Log only,
+# no behaviour change. 0 = off (default); any value other than 0 and 1 is off and logged at load.
+AiPlayerbot.ActivityTrace.DeathContext = 0
 # twow-repo#640 TELE-01 Stage B: 1 = one [BotHour] line per roster bot (no real player master) and clock hour, written on the
 # bot's own thread at its first pass in the next hour:
 # "[BotHour] bot= level= hour= online_s= xp= turnins_ok= deaths= slots_changed= upgrades= equip_loops= skill_ups= gs_delta=

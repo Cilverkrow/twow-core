@@ -4687,6 +4687,21 @@ add_test(NAME death_adds_source_contract
     "-DPB_SOURCE_DIR=${PB_MODULE_DIR}/src/playerbot"
     -P "${PB_MODULE_DIR}/t/death_adds_source_contract_tests.cmake")
 
+# P2 planner review 282711fa section 3 (OB-10 e8ed76b9; AiPlayerbot.ActivityTrace.DeathContext, default 0): the killer rule and the
+# [DeathContext] line format, no truncation at the widest values (DeathContextPolicy.h). The source contract self-registers (contracts.d).
+add_executable(death_context_policy_tests
+  "${PB_MODULE_DIR}/t/death_context_policy_tests.cpp")
+
+target_include_directories(death_context_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(death_context_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME death_context_policy
+  COMMAND death_context_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
 # twow-repo#342 (S1, AiPlayerbot.Path.TransportEdgeTrace, default 0): [TransportWait] state= lines per transport edge
 # episode (attempt / board / arrive / fail) and a summary; measurement only, the old [TransportWait] bot= line unchanged.
 add_executable(transport_edge_policy_tests
