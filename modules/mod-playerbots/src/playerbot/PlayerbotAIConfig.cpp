@@ -1509,6 +1509,7 @@ bool PlayerbotAIConfig::Initialize()
         questEliteSoloLevelsAbove = ai::elite_quest::DefaultSoloLevelsAbove;
     }
     farFollowMaxWalkDistance = config.GetFloatDefault("AiPlayerbot.FarFollowMaxWalkDistance", 400.0f);
+    followTaxiEnable = config.GetBoolDefault("AiPlayerbot.FollowTaxi.Enable", true);
     formationSpacing = config.GetFloatDefault("AiPlayerbot.Formation.Spacing", 2.0f);
     formationCircleMaxRadius = config.GetFloatDefault("AiPlayerbot.Formation.CircleMaxRadius", 15.0f);
     formationMaxExtent = config.GetFloatDefault("AiPlayerbot.Formation.MaxExtent", 30.0f);
@@ -2756,6 +2757,7 @@ bool PlayerbotAIConfig::Initialize()
             {"Equip.AfterRollWon", Value(equipAfterRollWon)},
             {"EquipDiagnostics.Trace", Value(equipDiagnosticsTrace)},
             {"Flee.RingDistance", Value(fleeRingDistance)},
+            {"FollowTaxi.Enable", Value(followTaxiEnable)},
             {"Food.EatAtCritical", Value(foodEatAtCritical)},
             {"Gather.FishingSkillCheck", Value(gatherFishingSkillCheck)},
             {"Gather.QuestHerbFilter", Value(gatherQuestHerbFilter)},
