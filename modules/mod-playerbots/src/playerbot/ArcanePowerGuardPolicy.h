@@ -3,8 +3,8 @@
 #include <atomic>
 #include <cstdint>
 
-// Arcane Power mana guard (twow-repo#602 ROT-01, HARM-UPSTREAM bug fix; design DESIGN-ARCANEPOWER-MANAGUARD-v0.3 c204fefe, OB-10 OK
-// 05.12.2026). AiPlayerbot.Rotation.ArcanePowerManaGuard (0 off = default until the acceptance unit, 1 on) and
+// Arcane Power mana guard (twow-repo#602 ROT-01, HARM-UPSTREAM bug fix; design DESIGN-ARCANEPOWER-MANAGUARD-v0.4 after the OB-10
+// review 05.12.2026). AiPlayerbot.Rotation.ArcanePowerManaGuard (0 off = default until the acceptance unit, 1 on) and
 // AiPlayerbot.Rotation.ArcanePowerReservePct.
 //
 // The bug: the Turtle Arcane Power (12042) cannot be cancelled, its effect 1 drains maxMana * amount / 100 mana per tick, and after
@@ -16,7 +16,8 @@
 //   margin, the reserve and what the bot's mana shields can still drain (remaining absorb x mana per damage: a shield drains mana on
 //   absorbed damage, outside any cast); the same rule holds the trigger back, so the node does not fail every tick;
 // - gate 2, while the aura is up: no spell with a mana cost that would take the mana below the floor plus the remaining ticks plus one
-//   tick margin, and no mana shield at all. Spells without a mana cost (potions, gems, drinking, Evocation) are never gated.
+//   tick margin plus what a shield already up can still drain, and no new mana shield. Spells without a mana cost (potions, gems,
+//   drinking, Evocation) are never gated.
 // The drain per tick is the script's expression on effect 1's amount: before the start the amount the core gives the aura at apply
 // (CalculateSpellDamage: base points, dice, level), while the aura is up the live aura's amount; the tick interval and the duration
 // come from the spell. Data that does not look like the scripted spell blocks the start (fail closed). Regen is ignored.
@@ -57,7 +58,7 @@ inline std::uint32_t ClampReservePct(std::int32_t value)
 struct SpellFacts
 {
     std::uint32_t auraType = 0;      // EffectApplyAuraName[1]
-    std::int32_t amount = 0;         // CalculateSimpleValue(EFFECT_INDEX_1): the script's "amount" (% of max mana per tick)
+    std::int32_t amount = 0;         // effect 1 as the core computes it at apply: the script's "amount" (% of max mana per tick)
     std::uint32_t amplitudeMs = 0;   // EffectAmplitude[1]
     std::int32_t durationMs = 0;     // GetSpellDuration
 };
@@ -119,9 +120,10 @@ inline bool StartAllowed(SpellFacts const& f, std::uint32_t mana, std::uint32_t 
     return std::uint64_t(mana - cost) >= need;
 }
 
-// Gate 2: may the bot cast a spell with this mana cost while the aura is up? isManaShield: the spell adds a mana shield aura.
+// Gate 2: may the bot cast a spell with this mana cost while the aura is up? isManaShield: the spell adds a mana shield aura;
+// shieldDrain: what a shield already up can still take (kept like the ticks, so casts never spend what gate 1 reserved for it).
 inline bool CastAllowed(std::uint32_t mana, std::uint32_t maxMana, std::uint32_t cost, std::uint64_t tick, std::uint64_t ticksLeft,
-    bool isManaShield)
+    bool isManaShield, std::uint64_t shieldDrain)
 {
     if (isManaShield)
         return false;
@@ -129,20 +131,20 @@ inline bool CastAllowed(std::uint32_t mana, std::uint32_t maxMana, std::uint32_t
         return true;
     if (mana < cost)
         return false;
-    return std::uint64_t(mana - cost) >= Keep(maxMana, tick, ticksLeft);
+    return std::uint64_t(mana - cost) >= Keep(maxMana, tick, ticksLeft) + shieldDrain;
 }
 
 // Mana already under what the remaining ticks need, before any cast of the bot: an external loss (Mana Burn, drains) or a path
 // outside CanCastSpell. Counted on its own, not as a guard failure (OB-10 05.12. (3)).
-inline bool LowBeforeCast(std::uint32_t mana, std::uint32_t maxMana, std::uint64_t tick, std::uint64_t ticksLeft)
+inline bool LowBeforeCast(std::uint32_t mana, std::uint32_t maxMana, std::uint64_t tick, std::uint64_t ticksLeft, std::uint64_t shieldDrain)
 {
-    return std::uint64_t(mana) < KillFloor(maxMana) + ticksLeft * tick;
+    return std::uint64_t(mana) < KillFloor(maxMana) + ticksLeft * tick + shieldDrain;
 }
 
-// Near the kill floor: the next tick may kill.
-inline bool NearKill(std::uint32_t mana, std::uint32_t maxMana, std::uint64_t tick)
+// Near the kill floor: the next tick (plus what a shield up can still drain) may kill.
+inline bool NearKill(std::uint32_t mana, std::uint32_t maxMana, std::uint64_t tick, std::uint64_t shieldDrain)
 {
-    return std::uint64_t(mana) < KillFloor(maxMana) + tick;
+    return std::uint64_t(mana) < KillFloor(maxMana) + tick + shieldDrain;
 }
 
 // The bot's own sample of the aura (written and read on its map thread only).
@@ -158,13 +160,18 @@ struct Sample
     std::int32_t amount = 0;       // the aura's effect-1 amount (% of max mana per tick) at the first tick
     std::uint32_t amplitudeMs = 0; // its tick interval
     std::uint32_t casts = 0;       // gate-2 checks the guard let through in this window (0 with the guard off)
+    std::int32_t durStart = 0;     // the aura's remaining ms at the first sample (exact ticks: Ticks(durStart) - Ticks(durEnd))
+    std::int32_t durEnd = 0;       // ... at the last sample
+    std::uint64_t shieldMax = 0;   // largest mana shield drain left seen in the window (> 0: the drop is not pure drain)
 };
 
-// Whole ticks between the first and the last sample of a window line; the smoke divides the measured drop by them and compares the
-// result with tick_formula (OB-10 05.12. (3)).
-inline std::uint64_t WindowTicks(std::uint32_t windowMs, std::uint32_t amplitudeMs)
+// Ticks that ended between the first and the last sample of a window line, from the aura's remaining duration at both (exact,
+// unlike elapsed ms / interval); the smoke divides the measured drop by them and compares with tick_formula (OB-10 05.12. (3)).
+inline std::uint64_t WindowTicks(std::int32_t durStart, std::int32_t durEnd, std::uint32_t amplitudeMs)
 {
-    return amplitudeMs ? windowMs / amplitudeMs : 0;
+    std::uint64_t const first = Ticks(durStart, amplitudeMs);
+    std::uint64_t const last = Ticks(durEnd, amplitudeMs);
+    return first > last ? first - last : 0;
 }
 
 // The death rule (OB-10 05.12. (4)): the aura is gone when the bot is dead, so a death counts when the aura was seen within
@@ -181,7 +188,7 @@ struct Counters
     std::atomic<std::uint64_t> startHeld {};        // trigger checks that held Arcane Power back (per check, not per decision)
     std::atomic<std::uint64_t> blockedStart {};     // gate 1 blocked in CanCastSpell (paths past the trigger)
     std::atomic<std::uint64_t> blockedCast {};      // gate 2 blocked a mana spell
-    std::atomic<std::uint64_t> blockedShield {};    // mana shield blocked (either direction)
+    std::atomic<std::uint64_t> blockedShield {};    // a new mana shield blocked while the aura is up (per check)
     std::atomic<std::uint64_t> badData {};          // gate 1 (trigger or CanCastSpell) blocked: the data did not look like the script
     std::atomic<std::uint64_t> lowManaSeen {};      // gate 2 found the mana already too low before the cast
     std::atomic<std::uint64_t> apSeen {};           // sampler: aura starts seen (switch on or off)
