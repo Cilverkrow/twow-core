@@ -1082,6 +1082,9 @@ bool UseAction::UseGameObject(Player* requester, Event& event, GameObject* gameO
             scriptFacts.countAfter = it->second.m_creatureOrGOcount[scriptRow->objective];
         }
         sLog.outBasic("%s", ai::quest_script_credit::FormatUseLine(scriptFacts).c_str());
+        // A credit clears the counter (review QSC-2): the cap bounds failed uses, a re-taken quest starts again.
+        if (ai::quest_script_credit::Credited(scriptFacts))
+            SET_AI_VALUE2(int, "manual int", ai::quest_script_credit::UsesQualifier(*scriptRow), 0);
     }
     
     std::ostringstream out; out << "Using " << chat->formatGameobject(gameObject);

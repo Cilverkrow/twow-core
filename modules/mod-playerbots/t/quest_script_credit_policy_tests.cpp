@@ -21,9 +21,9 @@ void Require(bool condition, char const* message)
 }
 
 // The lookup is constexpr (OB-10 condition 4: no allocation in the trigger's entry test).
-static_assert(ai::quest_script_credit::RowForGo(2010700u) != nullptr, "constexpr lookup of the 40003 GO");
+static_assert(ai::quest_script_credit::RowForGo(2010700u)->quest == 40003u, "constexpr lookup of the 40003 GO");
 static_assert(ai::quest_script_credit::RowForGo(190767u) == nullptr, "190767 is not a table GO");
-static_assert(ai::quest_script_credit::RowForDestinationEntry(-2010700) != nullptr, "negative destination entry");
+static_assert(ai::quest_script_credit::RowForDestinationEntry(-2010700)->go == 2010700u, "negative destination entry");
 static_assert(ai::quest_script_credit::KeyOn(1u) && !ai::quest_script_credit::KeyOn(0u), "key 0/1");
 
 int main()

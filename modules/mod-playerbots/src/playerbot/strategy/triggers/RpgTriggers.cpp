@@ -705,8 +705,13 @@ bool RpgQuestUseTrigger::IsActive()
 // twow-repo#568 (D68): same entry test before the RpgTrigger pre-check values; a set event flag runs the old path.
 Event RpgQuestUseTrigger::Check()
 {
-    if (!triggered && getGuidP().GetEntry() != 190767 && !ScriptCreditRow(getGuidP().GetEntry()))
-        return Event();
+    if (!triggered)
+    {
+        // AiPlayerbot.QuestScriptCredit: one read of the rpg target, the key tested inside ScriptCreditRow only for entries != 190767.
+        uint32 const useEntry = getGuidP().GetEntry();
+        if (useEntry != 190767 && !ScriptCreditRow(useEntry))
+            return Event();
+    }
 
     return RpgUseTrigger::Check();
 }
