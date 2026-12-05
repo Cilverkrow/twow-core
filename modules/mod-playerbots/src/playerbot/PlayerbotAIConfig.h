@@ -778,6 +778,7 @@ public:
     uint32 rotationReachLosClose = 0;  // twow-repo#594 (Linalella, 23.10.): a hostile reach target out of sight is chased to half the distance until in sight, never inside the floor (ReachLosPolicy.h); 0 off, 1 all, 2 cohort B (odd guid)
     uint32 rotationReachPlayerMaster = 1;  // twow-repo#630 GRP-REACH-01: the reach progress check (hotfix 8.2) also for a bot with a real player as master, own target only, 30 s ignore; 0 off, 1 all, 2 cohort B (odd guid)
     uint32 rotationReachDropEngagement = 0;  // twow-repo#630 follow-up (owner repro 25.10.): that drop also clears attack/pull/old target, selection and swing (combat ends, follow resumes; ReachDropPolicy.h); 0 off, 1 all, 2 cohort B
+    uint32 rotationFeralStealthIdleDrop = 0;  // CLI-Deep 05911ee7 (OB-10 go 05.12.2026): a stealthed feral out of combat drops Prowl unless attacked, near enemy players, in a BG/dungeon or with a stealthed master (its non-combat engine had no unstealth trigger and "stealthed" blocks every move); 0 off, 1 all, 2 cohort B, 3 cohort A, > 3 = 1, < 0 = 0
     uint32 rotationFollowUnstealth = 0;  // twow-repo#630 follow-up: a rogue following a real player out of combat, dungeons and BGs drops stealth while the master moves or it catches up, above follow (ReachDropPolicy.h); 0 off, 1 all, 2 cohort B
     uint32 rotationUnreachableGiveUp = 0;  // twow-repo#703 item 4: cohort mode (0 off, 1 all, 2 cohort B, 3 cohort A; other -> 0): a roster bot on its own (no group or not its leader) gives up a target after 3 [Unreachable] on its guid within 30 min - engagement dropped, 1800 s ignore, quest camp marked 1800 s (UnreachableGiveUpPolicy.h)
     uint32 rotationUnreachableLock = 0;  // twow-repo#703 item 4b: cohort mode (0 off, 1 all, 2 cohort B, 3 cohort A; other -> 0): after that give-up a bot on its own (no group) does not pick the guid, nor its entry within 100 yd of the spot, for 1800 s, self-defence excepted; needs Rotation.UnreachableGiveUp (UnreachableGiveUpPolicy.h)
@@ -890,6 +891,9 @@ public:
     // twow-repo#601/#602 G2 (OB-00 go 26.10.2026): short life after a revive is a loop; an evacuation point at the loop
     // is replaced by the race's safe start (0 off, 1 all, 2 cohort B).
     uint32 deathLoopFarEscape = 0;
+    // Upstream idea a2ae599e (U1, OB-00 05.12.2026): an offered resurrection wins the dead bot's tick. Cohort mode 0 off
+    // (default), 1 all, 2 cohort B, 3 cohort A.
+    uint32 deathAcceptResurrectFirst = 0;
     // Owner order 27.10.2026 (via OB-00, code default 1, 0 = rollback): a bot revived by a spirit healer comes back at full
     // health and mana without Resurrection Sickness (SpiritHealerRevivePolicy.h); 0 off, 1 all, 2 cohort B.
     uint32 reviveSpiritHealerFull = 1;
@@ -1032,6 +1036,9 @@ public:
     // OB-10 02a595ac): the mode guard of writing bots, one bit per part (PlannerShadowPolicy.h). Bit 1: an over-budget plan
     // asks for no QUEST -> GRIND. A value with a bit not built yet is 0 (off) with one error line.
     uint32 plannerModeGuard = 15;
+    // BH-1 #1(a) (OB-10 / OB-00 04.12.; AiPlayerbot.Planner.NoGrindTripDeny, default 0): 1 denies the expire of the live target for a
+    // grind pick of a bot without grind trips (PlayerbotAI::IsQuestNoGrindTrip), counted as expire_denied_no_grind.
+    uint32 plannerNoGrindTripDeny = 0;
     uint32 plannerMaxCandidates = 32;
     uint32 plannerBudgetMs = 2;
     uint32 plannerDeadWaitMaxSec = 600;
@@ -1048,6 +1055,9 @@ public:
     float plannerTurnInWorkSec = 0.0f;
     float plannerGrindKillsPerMin = 2.0f;
     uint32 plannerMaxHoldSec = 1800;
+    // twow-repo#776 max-hold quality pair (OB-10 938aa77b; AiPlayerbot.Planner.MaxHoldQuality, default 0): which due turn-in max_hold
+    // may force (PlannerShadowPolicy.h kMaxHold*). 0 = the old rule (the first due turn-in in value order).
+    uint32 plannerMaxHoldQuality = 0;
     uint32 plannerRepeatableRetakeSec = 1800;
     uint32 plannerRepeatableMaxPerHour = 1;
     float plannerRelocMinYards = 60.0f;
@@ -1282,6 +1292,10 @@ public:
     // rollback), 1 all, 2 cohort B, 3 cohort A (the shared guid parity); .AboveLevels 1..3, default 2.
     uint32 questFirstProgressionStartZoneObjectiveWindow = 0;
     uint32 questFirstProgressionStartZoneObjectiveWindowAbove = 2;
+    // twow-repo#601 Q233 (OB-10 05.12.2026, ZoneKeepPolicy.h): the taker pre-check counts a taker the start-zone gate holds as "not now"
+    // (not routable, never parked), so the request keeps its giver / objective fetches and the grind. Mode 0 off (default), 1 all,
+    // 2 cohort B, 3 cohort A.
+    uint32 questFirstProgressionStartZoneTakerCheck = 0;
     // twow-repo#601 S5a F4 (OB-00 24.10.2026, owner D1 "rumstehen ist keine Option"): from this many quest searches in a row
     // without a route on (the F1 streak), a search that does not step walks toward the rung the step would take until the
     // route backoff ends. 0 = off (default), 1..10; other values act like 0.
@@ -1349,6 +1363,7 @@ public:
     bool pathPartialNoop = false;  // twow-repo#575 (QFO 41747): a partial path whose end the bot already stands at makes MoveTo2 fail, 0 = off
     float pathPartialNoopReach = 2.0f;  // yards bot -> path end that count as "already there", clamped 0.5..10
     float pathPartialNoopGap = 5.0f;  // yards path end -> target above which the path counts as partial, clamped 1..100
+    bool pathHearthFromBotNode = false;  // twow-repo#575 F4-2 (upstream d5fd5877): the hearthstone fallback routes from the bot node, gated (walk > 10 min, progress, goal map), 0 = off
     bool pathStartZoneExactBounds = false;  // twow-repo#575 (PATH-01 #4): Blackstone / Thalassian exclusion uses the zone boxes, 0 = old boxes
     bool pathRpgTargetSnap = false;  // twow-repo#575 (PATH-01 #5): rpg moves go to the navmesh-snapped point around the target, 0 = off
     bool pathPosStuck = false;  // twow-repo#594 (OB-00 23.10.): position guard - a travel target the bot gets no closer to parks, then local unstuck, then home bind, 0 = off

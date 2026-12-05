@@ -25,6 +25,7 @@ void TrainerAction::Learn(uint32 cost, ObjectGuid trainerGuid, uint32 spellId, T
         if (AI_VALUE2(uint32, "free money for", moneyKey) < cost || (ridingTraining && bot->GetMoney() < cost))
         {
             msg << " - too expensive";
+            OnTrainerSpellOutcome(trainerGuid, tSpell, cost, "too_expensive");
             return;
         }
 
@@ -33,7 +34,10 @@ void TrainerAction::Learn(uint32 cost, ObjectGuid trainerGuid, uint32 spellId, T
 
     SpellEntry const* proto = sServerFacade.LookupSpellInfo(tSpell->spell);
     if (!proto)
+    {
+        OnTrainerSpellOutcome(trainerGuid, tSpell, cost, "no_spell_info");
         return;
+    }
 
 #ifdef MANGOSBOT_ZERO
     if (tSpell->learnedSpell)
@@ -75,6 +79,7 @@ void TrainerAction::Learn(uint32 cost, ObjectGuid trainerGuid, uint32 spellId, T
         sLog.outBasic("[Riding] train bot=%u level=%u spell=%u cost=%u skill=%u",
             bot->GetGUIDLow(), bot->GetLevel(), proto->Id, cost, uint32(bot->GetSkillValuePure(SKILL_RIDING)));
 
+    OnTrainerSpellOutcome(trainerGuid, tSpell, cost, "learned");
     msg << " - learned";
 }
 

@@ -4842,6 +4842,19 @@ void PlayerbotAI::TraceTransportDeckDiag()
         onDeck ? 1u : 0u, fixedRide ? 1u : 0u, used ? 1u : 0u, GetMaster() ? 1u : 0u, bot->GetTransOffsetZ());
 }
 
+// U1 (AiPlayerbot.Death.AcceptResurrectFirst, mode != 0): the bot answered an offer; waited_ms since the offer arrived.
+void PlayerbotAI::NoteResurrectAccepted()
+{
+    if (!sPlayerbotAIConfig.deathAcceptResurrectFirst)
+        return;
+    uint32 const offeredMs = resurrectOfferMs.exchange(0);
+    if (!offeredMs)
+        return;
+    sLog.outBasic("[ResOffer] state=accepted bot=%u applied=%u waited_ms=%u", bot->GetGUIDLow(),
+        ai::cohort::Applies(sPlayerbotAIConfig.deathAcceptResurrectFirst, bot->GetGUIDLow()) ? 1u : 0u,
+        uint32(WorldTimer::getMSTimeDiff(offeredMs, WorldTimer::getMSTime())));
+}
+
 void PlayerbotAI::HandleTeleportAck()
 {
     if (IsRealPlayer() && bot->IsBeingTeleportedFar())
@@ -5736,6 +5749,13 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
 					bot->GetGUIDLow(), bot->GetLevel(), itemId, count, proto ? proto->Quality : 0, proto ? proto->Class : 0,
 					proto ? proto->SubClass : 0, proto && proto->IsConjuredConsumable() ? 1 : 0, proto && proto->HasSignature() ? 1 : 0);
 			}
+		}
+		// U1 (AiPlayerbot.Death.AcceptResurrectFirst, mode != 0): count offered resurrections in both cohorts (applied=0|1).
+		if (sPlayerbotAIConfig.deathAcceptResurrectFirst && packet.GetOpcode() == SMSG_RESURRECT_REQUEST && bot)
+		{
+			resurrectOfferMs = std::max<uint32>(WorldTimer::getMSTime(), 1u);
+			sLog.outBasic("[ResOffer] state=offered bot=%u applied=%u", bot->GetGUIDLow(),
+				ai::cohort::Applies(sPlayerbotAIConfig.deathAcceptResurrectFirst, bot->GetGUIDLow()) ? 1u : 0u);
 		}
 		botOutgoingPacketHandlers.AddPacket(packet);
 	}

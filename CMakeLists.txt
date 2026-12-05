@@ -1000,6 +1000,15 @@ if(BUILD_TESTING AND CMAKE_SOURCE_DIR STREQUAL TW_CORE_ROOT)
     COMMAND "${CMAKE_COMMAND}"
       "-DTW_CORE_ROOT=${TW_CORE_ROOT}"
       -P "${TW_CORE_ROOT}/t/check_world_tick_541_contract.cmake")
+  # twow-repo#807 (OB30-CELLS-SPIKE-01): MapUpdate.UpdateCellsMaxDiff - limit of the cells step after an
+  # empty-region skip; default 0 = Map::UpdateCells unchanged.
+  add_executable(cells_diff_clamp_807_test
+    "${TW_CORE_ROOT}/t/cells_diff_clamp_807_test.cpp")
+  add_test(NAME cells_diff_clamp_807_test COMMAND cells_diff_clamp_807_test)
+  add_test(NAME cells_diff_clamp_807_contract
+    COMMAND "${CMAKE_COMMAND}"
+      "-DTW_CORE_ROOT=${TW_CORE_ROOT}"
+      -P "${TW_CORE_ROOT}/t/check_cells_diff_clamp_807_contract.cmake")
   # twow-repo#597 (TICK-01): core tick diagnostics - [WorldTickSlow], [TerrainCleanup]/[TerrainReload],
   # [StallWatch], [LogWait], [ResultsSlow], [MapTickRegion]; every switch default 0, off path unchanged.
   add_executable(tick_diag_597_test

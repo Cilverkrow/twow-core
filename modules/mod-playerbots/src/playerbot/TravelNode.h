@@ -376,7 +376,8 @@ namespace ai
         TravelNode* getRandomNode(WorldPosition pos) { std::vector<TravelNode*> rNodes = getNodes(pos); if (rNodes.empty()) return nullptr; return  rNodes[urand(0, rNodes.size() - 1)]; }
 
         //Finds the best nodePath between two nodes
-        TravelNodeRoute getRoute(TravelNode* start, TravelNode* goal, Unit* unit = nullptr);
+        // twow-repo#575 F4-2: botNode set = start is the hearthstone fallback's bot node (AiPlayerbot.Path.HearthFromBotNode), its stubs gated.
+        TravelNodeRoute getRoute(TravelNode* start, TravelNode* goal, Unit* unit = nullptr, ai::path_fail::HearthTrace* botNode = nullptr);
 
         //Find the best node between two positions
         TravelNodeRoute getRoute(WorldPosition startPos, WorldPosition endPos, std::vector<WorldPosition>& startPath, std::vector<WorldPosition>& endPath, Unit* unit = nullptr, ai::path_fail::RouteFailDetail* outDetail = nullptr);

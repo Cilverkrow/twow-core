@@ -1,6 +1,7 @@
 #pragma once
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/SpellNamePolicy.h"
+#include "playerbot/FeralStealthIdle.h"
 
 namespace ai
 {
@@ -416,6 +417,7 @@ namespace ai
                 ai->ChangeStrategy("+stealthed", BotState::BOT_STATE_COMBAT);
                 ai->ChangeStrategy("+stealthed", BotState::BOT_STATE_NON_COMBAT);
                 bot->InterruptSpell(CURRENT_MELEE_SPELL);
+                ai::feral_stealth::NoteProwlCast(ai);   // CLI-Deep 05911ee7: Prowl casts and drop -> recast pairs (switch on only)
             }
 
             return true;
