@@ -517,6 +517,8 @@ public:
     void HandleMasterIncomingPacket(const WorldPacket& packet);
     void HandleMasterOutgoingPacket(const WorldPacket& packet);
 	void HandleTeleportAck();
+    // U1: logs an accepted resurrection offer (only with AiPlayerbot.Death.AcceptResurrectFirst set).
+    void NoteResurrectAccepted();
     // twow-repo#563 X5 (AiPlayerbot.ThreadSafeTeleportAck): a master's holder (other thread) hands the near teleport over; the
     // bot's own UpdateAI acks it.
     void RequestTeleportAck() { teleportAckRequested.store(true, std::memory_order_release); }
@@ -1198,6 +1200,8 @@ protected:
     // and the next time a machine_walk_fallback line may be written.
     uint32 machineWalkUntil = 0;
     uint32 machineWalkFallbackLog = 0;
+    // U1 (AiPlayerbot.Death.AcceptResurrectFirst): when the last resurrection offer arrived (0 = none); only with the key set.
+    std::atomic<uint32> resurrectOfferMs{ 0 };
     // twow-repo#575 (PATH-01 F2): set by an island hub rescue, cleared by the bot's next progress.
     std::atomic<bool> islandHubRescuePending{ false };
     // twow-repo#575 R2 (b) (QuestRescue.StartValleyFix): the last rescue target (written and read on the world thread only) and two
