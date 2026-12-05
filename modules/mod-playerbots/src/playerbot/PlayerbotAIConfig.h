@@ -1200,6 +1200,9 @@ public:
     // travel filter (the objective destinations' IsPossible in the group state of c) and the manager forms a QUEST group only
     // around a member that can lead it (the highest level of those); a leader without a goal target after 600 s leaves (no_lead).
     uint32 questGroupsManagerLeadCheck = 0;
+    // twow-repo#627 H-NP1 lead reach (OB-10 a4981514; default 0; LeadProbePolicy.h ReachRule): 0 off, 100-5000 yd (only with
+    // LeadCheck 1) = a lead-probe destination counts only with a creature target on the bot's map within N yd, not orange / red.
+    uint32 questGroupsManagerLeadReach = 0;
     // twow-repo#627 keep-together lever (OB-10 7b38e913; default 0; KeepTogetherPolicy.h): 0 off, 1 all, 2 cohort B, 3 cohort A of
     // the manager's bots. K-a: a member whose objectives of the group quest are complete stays as a helper while another member is
     // open (not timed / escort quests); K-b: the QUEST leader starts no attack while a living member is > 74 yd (max 20 s per wait).

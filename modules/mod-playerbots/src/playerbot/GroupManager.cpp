@@ -137,6 +137,7 @@ void WorldThreadManager::RunDirectives(std::map<std::uint32_t, Player*> const& b
     rules.deadQuestHours = sPlayerbotAIConfig.questGroupsManagerDeadQuestHours;
     rules.wishSkipBlocked = sPlayerbotAIConfig.questGroupsManagerWishSkipBlocked != 0;   // twow-repo#627 GRP2030 wish skip (OB-00 28.11. R1)
     rules.leadCheck = sPlayerbotAIConfig.questGroupsManagerLeadCheck != 0;   // twow-repo#627 H-NP0 (OB-10 37a3bd1e)
+    rules.leadReach = sPlayerbotAIConfig.questGroupsManagerLeadReach != 0;   // twow-repo#627 H-NP1 (OB-10 a4981514)
     rules.keepTogether = sPlayerbotAIConfig.questGroupsManagerKeepTogether != 0;   // twow-repo#627 keep-together (OB-10 7b38e913)
     // WS30-ELITE-QUEST-01 E4 (QuestElite.Defer, default 0): the form floor and the cohort bit of the QUEST buckets, only with the key on.
     rules.eliteFormOk = sPlayerbotAIConfig.questEliteDefer ? &PlayerbotAI::EliteMayForm : nullptr;

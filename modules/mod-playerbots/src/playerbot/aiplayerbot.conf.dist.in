@@ -2184,6 +2184,14 @@ AiPlayerbot.QuestGroups.Manager.WishSkipBlocked = 0
 # form_reject_no_dest= probes= probe_us= probe_can_lead= and probe_rej_<reason>= (increments); with 0 the line is as before.
 # Other values = 0 (one error line).
 AiPlayerbot.QuestGroups.Manager.LeadCheck = 0
+# twow-repo#627 H-NP1 (OB-10 a4981514; default 0 = no behaviour change). Only with LeadCheck = 1 (else no effect, one note line).
+# LeadReach: 0 = off; N = 100-5000 yd: in the lead probe a destination that passed the travel filter counts only when its target
+# is a creature (not a gameobject), its nearest point on the bot's own map is at most N yd away (no route through a portal to
+# another map counts) and the creature's MaxLevel is at most the bot's level + 2 (not orange / red). A bot without such a
+# destination cannot lead that quest (it can still join as a member). The "[GroupMgr] minute2" line then appends, after the
+# LeadCheck fields, probe_rej_no_enemy= probe_rej_no_enemy_go= probe_rej_far= probe_rej_color= (increments); with 0 the line is
+# as before. Other values = 0 (one error line). Arm G value (observation only, OB-10): 1000.
+AiPlayerbot.QuestGroups.Manager.LeadReach = 0
 # twow-repo#627 keep-together lever (OB-10 review 7b38e913, default 0): 0 off, 1 all, 2 cohort B (odd guids), 3 cohort A (even
 # guids) of the bots the manager owns. K-a hold: a member of a manager QUEST group whose own objectives of the group quest are
 # complete does not travel to the quest taker alone; it stays in the group as a helper (follows, fights) while another member on
