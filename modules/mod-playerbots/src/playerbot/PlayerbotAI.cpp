@@ -2652,6 +2652,10 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     if (sPlayerbotAIConfig.botSaveIntervalSeconds)
         UpdateBotSave();
 
+    // U1 (AiPlayerbot.Food.EatAtCritical): count critical-health episodes in both cohorts. Off: one config read.
+    if (sPlayerbotAIConfig.foodEatAtCritical)
+        UpdateEatCriticalTrace();
+
     // twow-repo#541/#551 (rndbot park): a parked bot out of combat thinks every ai::park::AiIntervalMs.
     if (parked)
     {
@@ -4847,6 +4851,34 @@ void PlayerbotAI::NoteResurrectAccepted()
     sLog.outBasic("[ResOffer] state=accepted bot=%u applied=%u waited_ms=%u", bot->GetGUIDLow(),
         ai::cohort::Applies(sPlayerbotAIConfig.deathAcceptResurrectFirst, bot->GetGUIDLow()) ? 1u : 0u,
         uint32(WorldTimer::getMSTimeDiff(offeredMs, WorldTimer::getMSTime())));
+}
+
+// U1 (AiPlayerbot.Food.EatAtCritical, only with mode != 0): [EatCritical] state=start (applied=1, the food node is active) or
+// state=would (applied=0, control), the same condition for both, then state=end after 30 s or at death. Log only.
+void PlayerbotAI::UpdateEatCriticalTrace()
+{
+    if (!bot->IsInWorld())
+        return;
+    bool const alive = bot->IsAlive();
+    uint8 const hpPct = alive && bot->GetMaxHealth() ?
+        uint8(static_cast<float>(bot->GetHealth()) / bot->GetMaxHealth() * 100) : 0;   // as the "health" value
+    bool const candidate = alive && currentState == BotState::BOT_STATE_NON_COMBAT && hpPct < sPlayerbotAIConfig.criticalHealth;
+    bool const eating = alive && !bot->IsStandState() &&
+        (bot->HasAuraType(SPELL_AURA_MOD_REGEN) || bot->HasAuraType(SPELL_AURA_OBS_MOD_HEALTH));
+    ai::eat_critical::Step const step =
+        ai::eat_critical::Advance(eatCritical, WorldTimer::getMSTime(), alive, candidate, eating);
+    if (step == ai::eat_critical::Step::None)
+        return;
+
+    bool const applied = ai::cohort::Applies(sPlayerbotAIConfig.foodEatAtCritical, bot->GetGUIDLow());
+    if (step == ai::eat_critical::Step::Start)
+        sLog.outBasic("[EatCritical] state=%s bot=%u applied=%u hp_pct=%u combat=%u attackers=%u has_food=%u",
+            applied ? "start" : "would", bot->GetGUIDLow(), applied ? 1u : 0u, uint32(hpPct), bot->IsInCombat() ? 1u : 0u,
+            uint32(bot->GetAttackers().size()),
+            aiObjectContext->GetValue<std::list<Item*>>("inventory items", "food")->Get().empty() ? 0u : 1u);
+    else
+        sLog.outBasic("[EatCritical] state=end bot=%u applied=%u hp_pct_end=%u dead_within_30s=%u ate_ms=%d",
+            bot->GetGUIDLow(), applied ? 1u : 0u, uint32(hpPct), alive ? 0u : 1u, eatCritical.ateMs);
 }
 
 void PlayerbotAI::HandleTeleportAck()
