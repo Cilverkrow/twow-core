@@ -69,6 +69,7 @@
 #include "playerbot/RepeatableTurnInPolicy.h"   // twow-repo#716 BOT-16 (QuestTurnIn.RepeatableAutoComplete): the mode clamp
 #include "playerbot/TeleHourPolicy.h"   // twow-repo#640 TELE-01 Stage B (Telemetry.Enable): 1 = on, every other value = off
 #include "playerbot/DeathContextPolicy.h"   // P2 review (ActivityTrace.DeathContext): 1 = on, every other value = off
+#include "playerbot/BotCostPolicy.h"    // BOT-COST-01 (twow-repo#808, BotCostTrace): 1 = on, every other value = off
 
 #include <iostream>
 #include <numeric>
@@ -575,6 +576,18 @@ bool PlayerbotAIConfig::Initialize()
     // twow-repo#597 (TICK-01): log-only extensions of [BotUpdateSlow] and [WorldBots], default 0.
     botUpdateTraceTick = config.GetBoolDefault("AiPlayerbot.BotUpdateTraceTick", false);
     botUpdateTraceCohort = config.GetBoolDefault("AiPlayerbot.BotUpdateTraceCohort", false);   // A3 step 0 (e), twow-repo#601
+    // BOT-COST-01 (twow-repo#808, log only, default 0): fail closed (1 = on, every other value off). It reuses the BotUpdateTrace
+    // clock, so without BotUpdateTrace = 1 it is inert: off, logged here, echoed as 0.
+    botCostTrace = ai::bot_cost::Enabled(config.GetIntDefault("AiPlayerbot.BotCostTrace", 0));
+    if (int32 const costTrace = config.GetIntDefault("AiPlayerbot.BotCostTrace", 0); costTrace != 0 && !botCostTrace)
+        sLog.outError("[BotCost] config key=BotCostTrace value=%d result=0 (0 off, 1 on)", costTrace);
+    else if (botCostTrace && !botUpdateTrace)
+    {
+        sLog.outError("[BotCost] config key=BotCostTrace value=1 result=0 (inert: needs AiPlayerbot.BotUpdateTrace = 1)");
+        botCostTrace = false;
+    }
+    botCostTraceSampleMod = uint32(std::max<int32>(0, config.GetIntDefault("AiPlayerbot.BotCostTrace.SampleMod", 8)));
+    botCostTraceLoopPerMinute = uint32(std::max<int32>(1, config.GetIntDefault("AiPlayerbot.BotCostTrace.LoopPerMinute", 30)));
     worldBotsHookTrace = config.GetBoolDefault("AiPlayerbot.WorldBotsHookTrace", false);
     botUpdateTraceTriggers = config.GetBoolDefault("AiPlayerbot.BotUpdateTraceTriggers", false);
     gatherFishingSkillCheck = config.GetBoolDefault("AiPlayerbot.Gather.FishingSkillCheck", false);
@@ -1203,6 +1216,14 @@ bool PlayerbotAIConfig::Initialize()
     plannerMaxCandidates = uint32(config.GetIntDefault("AiPlayerbot.Planner.MaxCandidates", 32));
     plannerBudgetMs = uint32(config.GetIntDefault("AiPlayerbot.Planner.BudgetMs", 2));
     plannerDeadWaitMaxSec = plannerSec("AiPlayerbot.Planner.DeadWaitMaxSec", 600, 0, 3600);
+    // twow-repo#776 (review 282711fa #2): the W8 wait belongs to one objective pick (PlannerShadowPolicy.h DeadWaitCounts); 0 or 1,
+    // anything else is 0 (off) with one error line.
+    plannerDeadWaitReset = uint32(config.GetIntDefault("AiPlayerbot.Planner.DeadWaitReset", 0));
+    if (!ai::planner::ValidDeadWaitReset(plannerDeadWaitReset))
+    {
+        sLog.outError("[Planner] config key=Planner.DeadWaitReset value=%u result=0 (0 off, 1 on)", plannerDeadWaitReset);
+        plannerDeadWaitReset = 0;
+    }
     plannerDeadProbeYards = config.GetFloatDefault("AiPlayerbot.Planner.DeadProbeYards", 40.0f);
     plannerRouteFactor = config.GetFloatDefault("AiPlayerbot.Planner.RouteFactor", 1.3f);
     plannerDangerCells = uint32(config.GetIntDefault("AiPlayerbot.Planner.DangerCells", 8));
@@ -2592,6 +2613,9 @@ bool PlayerbotAIConfig::Initialize()
             {"ActivityTrace.StuckDetail", Value(activityTraceStuckDetail)},
             {"ActivityTrace.StuckReason", Value(activityTraceStuckReason)},
             {"BotCheats", Value(botCheatMask)},
+            {"BotCostTrace", Value(botCostTrace)},
+            {"BotCostTrace.LoopPerMinute", Value(botCostTraceLoopPerMinute)},
+            {"BotCostTrace.SampleMod", Value(botCostTraceSampleMod)},
             {"BotGroups.AdHoc.HelpUntilDone", Value(botGroupsAdhocHelpUntilDone)},
             {"BotGroups.AdHoc.SameCohort", Value(botGroupsAdhocSameCohort)},
             {"BotGroups.AdHoc.ScanBudgetUs", Value(botGroupsAdhocScanBudgetUs)},
@@ -2703,6 +2727,7 @@ bool PlayerbotAIConfig::Initialize()
             {"Planner.DangerTopN", Value(plannerDangerTopN)},
             {"Planner.DeadProbeYards", Value(plannerDeadProbeYards)},
             {"Planner.DeadWaitMaxSec", Value(plannerDeadWaitMaxSec)},
+            {"Planner.DeadWaitReset", Value(plannerDeadWaitReset)},
             {"Planner.GiverIndex", Value(plannerGiverIndex)},
             {"Planner.GiverIndexVerify", Value(plannerGiverIndexVerify)},
             {"Planner.GiverPrefilter", Value(plannerGiverPrefilter)},

@@ -691,6 +691,9 @@ public:
     bool botUpdateTrace = false;  // twow-repo#541: [BotUpdate] per-minute distribution of PlayerbotAI::UpdateAI wall time
     bool botUpdateTraceTick = false;  // twow-repo#597 (TICK-01): [BotUpdateSlow] ends with " tick=<world loop> region=<map>.<inst>"
     bool botUpdateTraceCohort = false;  // A3 step 0 (e), twow-repo#601: with BotUpdateTrace, two [BotUpdateCohort] lines (A, B) per minute
+    bool botCostTrace = false;  // BOT-COST-01 (twow-repo#808): AiPlayerbot.BotCostTrace - [BotCostTop]/[BotCostSplit]/[BotCostLoop] per minute (needs BotUpdateTrace; log only, default 0)
+    uint32 botCostTraceSampleMod = 8;  // BOT-COST-01: AiPlayerbot.BotCostTrace.SampleMod - the per-action name work for 1 in N bots per minute (0/1 = all)
+    uint32 botCostTraceLoopPerMinute = 30;  // BOT-COST-01: AiPlayerbot.BotCostTrace.LoopPerMinute - K, the loop flag at >= K executions of one action a minute
     bool worldBotsHookTrace = false;  // twow-repo#597 (TICK-01): [WorldBots] ends with hook_ms= remote_ms= ahbot_ms= dungeonclear_ms=
     bool botUpdateTraceTriggers = false;  // twow-repo#596 D: with BotUpdateTrace, the TIME entry names the 3 slowest trigger checks of a pass >= 20 ms
     bool gatherFishingSkillCheck = false;  // twow-repo#596 / P3-b review: fishing destinations need the zone's fishing skill (shadowed variable fixed)
@@ -1032,6 +1035,9 @@ public:
     uint32 plannerMaxCandidates = 32;
     uint32 plannerBudgetMs = 2;
     uint32 plannerDeadWaitMaxSec = 600;
+    // twow-repo#776 (CLI-ROT review 282711fa #2; AiPlayerbot.Planner.DeadWaitReset, default 0): 1 = the W8 wait counts only for its
+    // own objective pick, a pick switch / back_to_band clears it, a close outside the plan zone does not hold tier A back.
+    uint32 plannerDeadWaitReset = 0;
     float plannerDeadProbeYards = 40.0f;
     float plannerRouteFactor = 1.3f;
     uint32 plannerDangerCells = 8;

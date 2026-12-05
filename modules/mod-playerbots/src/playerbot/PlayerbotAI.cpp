@@ -1123,10 +1123,17 @@ bool PlayerbotAI::CheckReachProgress(Unit* target, float distance)
     if (!lastUnreachableLog || now - lastUnreachableLog >= ai::unreachable::LogSeconds)
     {
         lastUnreachableLog = now;
+        // twow-repo#575 (live pin 3s, 04.12.2026, AiPlayerbot.Path.RouteFailDetail): with the trace on, the target's guid and its
+        // height above the bot at the end, so a loop on one mob can be told from several mobs of one entry, and a ledge or water
+        // target shows. Off: empty, the line as before.
+        char reachDiag[48] = "";
+        if (sPlayerbotAIConfig.pathRouteFailDetail)
+            snprintf(reachDiag, sizeof(reachDiag), " guid=%u dz=%.1f", target->GetGUIDLow(), target->GetPositionZ() - bot->GetPositionZ());
         sLog.outBasic("[Unreachable] bot=%u level=%u target_entry=%u distance=%.1f seconds=%u map=%u zone=%u master=%s ignore_s=%u"
-            " cohort=%c",
+            " cohort=%c%s",
             bot->GetGUIDLow(), bot->GetLevel(), target->GetEntry(), distance, ai::unreachable::WindowSeconds,
-            bot->GetMapId(), bot->GetZoneId(), playerMaster ? "player" : "bot", ignoreSeconds, ai::cohort::Letter(bot->GetGUIDLow()));
+            bot->GetMapId(), bot->GetZoneId(), playerMaster ? "player" : "bot", ignoreSeconds, ai::cohort::Letter(bot->GetGUIDLow()),
+            reachDiag);
     }
     // twow-repo#703 item 4 (AiPlayerbot.Rotation.UnreachableGiveUp): every [Unreachable] result counts per guid; the key first, so
     // mode 0 keeps no state. The 300 s ignore above stays until K.
