@@ -34,6 +34,7 @@
 #include "playerbot/PlannerShadow.h"      // A3 step 3 planner P-2b: the reward note and the relocation source (plain data)
 #include "playerbot/ManagerInboxPolicy.h"   // A3 step 6 T30-0: the last group edge this bot posted (plain data)
 #include "playerbot/EliteQuestPolicy.h"   // WS30-ELITE-QUEST-01: the scope entry of EliteQuestScope (plain data)
+#include "playerbot/ArcanePowerGuardPolicy.h"   // twow-repo#602 ROT-01 (Rotation.ArcanePowerManaGuard): the own aura sample
 #include <atomic>
 #include <functional>
 #include <mutex>
@@ -1210,6 +1211,11 @@ protected:
     // U1 (AiPlayerbot.Food.EatAtCritical, mode != 0): the open [EatCritical] counting episode (bot thread only).
     ai::eat_critical::Episode eatCritical;
     void UpdateEatCriticalTrace();
+    // twow-repo#602 ROT-01 (AiPlayerbot.Rotation.ArcanePowerManaGuard): the bot's own Arcane Power sample (bot thread only; counts
+    // with the switch off too) and the guard of every CanCastSpell overload (switch on only; ArcanePowerGuardPolicy.h).
+    ai::ap_guard::Sample apSample;
+    void UpdateArcanePowerSample();
+    bool ArcanePowerGuardBlocks(SpellEntry const* spellInfo, Spell* spell);
     // twow-repo#575 (PATH-01 F2): set by an island hub rescue, cleared by the bot's next progress.
     std::atomic<bool> islandHubRescuePending{ false };
     // twow-repo#575 R2 (b) (QuestRescue.StartValleyFix): the last rescue target (written and read on the world thread only) and two
