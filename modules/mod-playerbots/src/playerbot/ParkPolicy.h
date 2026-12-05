@@ -265,6 +265,33 @@ inline bool RestoreRetries(char const* reason, std::uint32_t attempts)
     return attempts < RestoreAttempts && reason && (std::string_view(reason) == "busy" || std::string_view(reason) == "no_ai");
 }
 
+// twow-repo#561 follow-up c1 (owner 05.12.2026, precedence GM/console > player park > rotation): who parked the bot. Kept in
+// the value of the existing "park" event row (no schema change; Park.Persist rows of earlier runs carry 1 = Console, the safe
+// reading). A player unparks only a bot a player parked; a GM/console park of a player-parked bot takes it over. The rotation
+// never parks or unparks; the owner's login does not wake a parked bot (only an unpark does).
+enum class Source : std::uint8_t { Console = 1, Player = 2 };
+
+inline Source SourceOf(std::uint32_t value)
+{
+    return value == std::uint32_t(Source::Player) ? Source::Player : Source::Console;
+}
+
+inline char const* SourceName(Source source)
+{
+    return source == Source::Player ? "player" : "console";
+}
+
+inline bool PlayerMayUnpark(Source current)
+{
+    return current == Source::Player;
+}
+
+// A park request on a bot that is already parked: true = the request takes the bot over (GM/console over a player park).
+inline bool TakesOver(Source incoming, Source current)
+{
+    return incoming == Source::Console && current == Source::Player;
+}
+
 // twow-repo#551 (owner 11.10.2026, AiPlayerbot.Park.Seats, default 1, 0 = rollback): parked bots sit on real chairs of the inn, not
 // in a ring on the floor or the street. A seat is one slot of a CHAIR gameobject (benches have several, on a line at
 // right angles to the object, size apart - as GameObject::GetClosestChairSlotPosition), within SeatRadiusYards of the

@@ -56,6 +56,7 @@ bool Eligible(Player* bot)
         return false;
     PlayerbotAI* ai = Ai(bot);
     return ai && sRandomPlayerbotMgr.IsPersistentRosterMember(bot->GetGUIDLow()) && !ai->HasRealPlayerMaster() &&
+        !ai->IsParkLeavePending() &&   // twow-repo#561: leaving its group to be parked
         !bot->InBattleGround() && !bot->InBattleGroundQueue() && !bot->GetMap()->IsDungeon() &&
         !group_mgr::Blocks(bot->GetGUIDLow());   // G5 (T30-1): the group manager owns or holds the bot
 }
