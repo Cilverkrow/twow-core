@@ -462,9 +462,10 @@ class Map : public GridRefManager<NGridType>
         inline void UpdateActiveCellsCallback(uint32 diff, uint32 now, uint32 threadId, uint32 totalThreads, uint32 step);
         inline void UpdateCells(uint32 diff);
         // twow-repo#807 (PerformanceLog.CellsSlowMs): the [CellsSlow] sample of one cells phase and its line.
-        uint64 BeginCellsSlow(uint32 diff, bool async);
+        uint64 BeginCellsSlow(uint32 rawDiff, uint32 diff, bool resumedFromSkip, bool async);
         void EndCellsSlow(uint64 startUs, uint64 objectsEndUs);
         void LogCellsSlow(uint32 cellsMs);
+        void LogCellsClamp();   // twow-repo#807 (MapUpdate.UpdateCellsMaxDiff): [CellsClamp]
         void UpdateSync(const uint32);
         void UpdatePlayers();
         void DoUpdate(uint32 maxDiff);
@@ -1024,8 +1025,13 @@ class Map : public GridRefManager<NGridType>
         std::atomic<uint32> m_cellsSlowCreatures{ 0 };
         std::atomic<uint32> m_cellsSlowGos{ 0 };
         std::atomic<uint32> m_cellsSlowGrids{ 0 };
+        std::atomic<uint32> m_cellsSlowRespawns{ 0 };   // dead creatures with a passed respawn time (ObjectUpdater)
         cells_slow::Sample m_cellsSlow;
         tick_diag::RateLimiter m_cellsSlowLimiter{ cells_slow::kLinesPerMinute };
+        // twow-repo#807 (MapUpdate.UpdateCellsMaxDiff): set by ShouldUpdateMap (MapManager thread) when the empty map
+        // is skipped, consumed by the next UpdateCells; the [CellsClamp] lines have their own rate limit.
+        std::atomic<bool> m_skippedWhileEmpty{ false };
+        tick_diag::RateLimiter m_cellsClampLimiter{ cells_slow::kClampLinesPerMinute };
         uint32 _lastCellsUpdate;
 
         int8 _updateIdx;

@@ -51,6 +51,16 @@ inline void MaNGOS::ObjectUpdater::Visit(CreatureMapType &m)
         creaturesToUpdate.push_back(iter.getSource());
     if (i_creatures)   // twow-repo#807 (PerformanceLog.CellsSlowMs)
         i_creatures->fetch_add(uint32(creaturesToUpdate.size()), std::memory_order_relaxed);
+    if (i_respawnsDue)   // twow-repo#807: counted before the update; the time test of Creature::Update (case DEAD) only,
+                         // so a linked spawn held back by its master (CanSpawn false) is counted as due too
+    {
+        uint32 due = 0;
+        for (Creature const* c : creaturesToUpdate)
+            if (c->GetDeathState() == DEAD && c->GetRespawnTime() <= i_nowSec)
+                ++due;
+        if (due)
+            i_respawnsDue->fetch_add(due, std::memory_order_relaxed);
+    }
 
     for (const auto& it : creaturesToUpdate)
     {
