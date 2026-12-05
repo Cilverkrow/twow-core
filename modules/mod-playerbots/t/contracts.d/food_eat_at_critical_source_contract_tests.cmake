@@ -26,7 +26,7 @@ need("${dist}" "\nAiPlayerbot.Food.EatAtCritical = 0\n" "dist default 0")
 need("${config_h}" "    uint32 foodEatAtCritical = 0;" "member default 0")
 need("${config_cpp}" "config.GetIntDefault(\"AiPlayerbot.Food.EatAtCritical\", 0)" "read with default 0")
 need("${config_cpp}" "    if (foodEatAtCritical > 3)" "unknown mode is off")
-need("${config_cpp}" "            {\"Flee.RingDistance\", Value(fleeRingDistance)},\n            {\"Food.EatAtCritical\", Value(foodEatAtCritical)}," "[ConfigEcho] sorted")
+need("${config_cpp}" "            {\"FollowTaxi.Enable\", Value(followTaxiEnable)},\n            {\"Food.EatAtCritical\", Value(foodEatAtCritical)}," "[ConfigEcho] sorted")
 need("${food}" "        \"low health\",\n        NextAction::array(0, new NextAction(\"food\", 6.0f), NULL)));" "old food node unchanged")
 
 set(KEYED "    if (ai::cohort::Applies(sPlayerbotAIConfig.foodEatAtCritical, ai->GetBot()->GetGUIDLow()))\n    {\n        triggers.push_back(new TriggerNode(\n            \"critical health\",\n            NextAction::array(0, new NextAction(\"food\", 6.0f), NULL)));\n    }\n")

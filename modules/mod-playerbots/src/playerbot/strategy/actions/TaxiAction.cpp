@@ -3,6 +3,7 @@
 #include "TaxiAction.h"
 #include "Database/DBCStructure.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
+#include "playerbot/PathFailPolicy.h"
 
 using namespace ai;
 
@@ -21,6 +22,48 @@ bool TaxiAction::Execute(Event& event)
         movement.Set(NULL);
         ai->TellPlayer(requester, "I am ready for the next flight");
         return true;
+    }
+
+    // twow-repo#779 (AiPlayerbot.FollowTaxi.Enable): the real master just took a flight ("remember taxi" stored the route and the
+    // master's flight master). A bot within the core's start reach of the start node (TaxiStartReach, not the 5 yd interaction
+    // distance) takes the same route at normal taxi gold; nocheck = the bot need not know the nodes (owner wish 26.11.: bots know
+    // all flight paths). Farther away the bot keeps the #303 behaviour (follow, hold, summon whisper).
+    if (sPlayerbotAIConfig.followTaxiEnable && param.empty() && movement.taxiNodes.size() >= 2 && movement.taxiMaster &&
+        ai->HasRealPlayerMaster() && requester && requester == ai->GetMaster())
+    {
+        Creature* const npc = bot->GetMap()->GetAnyTypeCreature(movement.taxiMaster);
+        TaxiNodesEntry const* const node = sObjectMgr.GetTaxiNodeEntry(movement.taxiNodes[0]);
+        float dist = -1.0f;
+        char const* result = "noNpc";
+        if (npc && node && npc->HasFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_FLIGHTMASTER) && node->map_id == bot->GetMapId())
+        {
+            dist = bot->GetDistance(node->x, node->y, node->z, SizeFactor::None);   // raw 3D, as the core's own reach check
+            if (dist > path_fail::TaxiStartReach)
+                result = "tooFar";
+            else if (bot->IsInCombat())
+                result = "combat";
+            else
+            {
+                if (bot->IsMounted())
+                    bot->RemoveSpellsCausingAura(SPELL_AURA_MOUNTED);
+                bot->GetMotionMaster()->Clear();
+                result = bot->ActivateTaxiPathTo(movement.taxiNodes, npc, 0, true) ? "ok" : "failed";
+            }
+        }
+        sLog.outBasic("[FollowTaxi] bot=%u master=%u from=%u to=%u result=%s dist=%.1f money=%u", bot->GetGUIDLow(),
+            requester->GetGUIDLow(), movement.taxiNodes.front(), movement.taxiNodes.back(), result, dist, bot->GetMoney());
+        std::string const outcome(result);
+        if (outcome == "ok")
+            return true;
+        if (outcome == "failed")
+        {
+            movement.taxiNodes.clear();
+            movement.Set(NULL);
+            if (sServerFacade.GetDistance2d(bot, requester) < sPlayerbotAIConfig.reactDistance)
+                ai->TellPlayerNoFacing(requester, "I can't fly with you");
+            return false;
+        }
+        // noNpc / tooFar / combat: the stock 5 yd path below runs unchanged (it finds no flight master and keeps its old reply).
     }
 
     std::list<ObjectGuid> units = *context->GetValue<std::list<ObjectGuid> >("nearest npcs");
