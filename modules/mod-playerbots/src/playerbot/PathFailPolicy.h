@@ -113,6 +113,12 @@ struct HearthTrace
     std::uint32_t noProgress = 0;
     std::uint32_t otherMap = 0;
     std::uint32_t badEnd = 0;
+    // twow-repo#575 F4-2 follow-up (OB-10 05.12., for the key-1 acceptance): the fallback's cost, only for the minute summary
+    // (HearthCost below); the per-fallback line keeps its fields. astar = node A* runs from the bot node, astarGated = those runs
+    // in which the gate refused at least one stub, us = the fallback's wall time in microseconds up to its line.
+    std::uint32_t astar = 0;
+    std::uint32_t astarGated = 0;
+    std::uint64_t us = 0;
 
     void Note(HearthGate gate)
     {
@@ -124,6 +130,17 @@ struct HearthTrace
             case HearthGate::NoProgress: ++noProgress; break;
             case HearthGate::OtherMap: ++otherMap; break;
         }
+    }
+
+    // Stubs the gate refused so far (every verdict but Allow).
+    std::uint32_t Gated() const { return noRoute + shortWalk + noProgress + otherMap; }
+
+    // One node A* run from the bot node; gatedBefore = Gated() before the run.
+    void NoteAStar(std::uint32_t gatedBefore)
+    {
+        ++astar;
+        if (Gated() > gatedBefore)
+            ++astarGated;
     }
 };
 
@@ -219,6 +236,60 @@ inline Counters& SharedCounters() { static Counters counters; return counters; }
 
 // twow-repo#575 F4-2: [HearthRoute] (failed = fallbacks, logged = lines).
 inline Counters& HearthCounters() { static Counters counters; return counters; }
+
+// twow-repo#575 F4-2 follow-up (OB-10 05.12.): the cost of every fallback of the minute (logged or not) for the summary line.
+// Taken by the caller whose HearthCounters().Roll won; a fallback on another thread at the minute edge may land in the
+// neighbouring minute's cost while its count lands in this one (diagnostics only).
+struct HearthCostTotals
+{
+    std::uint32_t astar = 0;
+    std::uint32_t astarGated = 0;
+    std::uint64_t usSum = 0;
+    std::uint32_t usMax = 0;
+};
+
+struct HearthCost
+{
+    std::atomic<std::uint32_t> astar{0};
+    std::atomic<std::uint32_t> astarGated{0};
+    std::atomic<std::uint64_t> usSum{0};
+    std::atomic<std::uint32_t> usMax{0};
+
+    void Add(HearthTrace const& t)
+    {
+        astar.fetch_add(t.astar, std::memory_order_relaxed);
+        astarGated.fetch_add(t.astarGated, std::memory_order_relaxed);
+        usSum.fetch_add(t.us, std::memory_order_relaxed);
+        std::uint32_t const us = t.us > 0xFFFFFFFFull ? 0xFFFFFFFFu : std::uint32_t(t.us);
+        std::uint32_t seen = usMax.load(std::memory_order_relaxed);
+        while (us > seen && !usMax.compare_exchange_weak(seen, us, std::memory_order_relaxed))
+        {
+        }
+    }
+
+    HearthCostTotals Take()
+    {
+        HearthCostTotals totals;
+        totals.astar = astar.exchange(0, std::memory_order_relaxed);
+        totals.astarGated = astarGated.exchange(0, std::memory_order_relaxed);
+        totals.usSum = usSum.exchange(0, std::memory_order_relaxed);
+        totals.usMax = usMax.exchange(0, std::memory_order_relaxed);
+        return totals;
+    }
+};
+
+inline HearthCost& HearthCosts() { static HearthCost cost; return cost; }
+
+// The summary line's fields after "[HearthRoute] summary": the two old ones first, the cost appended.
+inline std::string FormatHearthSummary(std::uint32_t fallbacks, std::uint32_t logged, HearthCostTotals const& c)
+{
+    char buf[160];
+    int const w = std::snprintf(buf, sizeof(buf), " fallbacks=%u logged=%u astar=%u astar_gated=%u us_sum=%llu us_max=%u", fallbacks,
+        logged, c.astar, c.astarGated, static_cast<unsigned long long>(c.usSum), c.usMax);
+    if (w <= 0)
+        return std::string();
+    return std::string(buf, std::size_t(w) < sizeof(buf) ? std::size_t(w) : sizeof(buf) - 1);
+}
 
 // twow-repo#575 (QFO 41747, AiPlayerbot.Path.PartialNoop): a target on a navmesh island (Tower of Azora, 22.10.2026) gets a
 // partial path that ends short of it; once the bot stands at that end every MoveTo built the same path again, moved nowhere

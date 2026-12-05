@@ -206,6 +206,48 @@ int main()
         Require(FormatHearthTrace(t) == " allow=1 gate_no_route=1 gate_short_walk=2 gate_no_progress=1 gate_other_map=1 bad_end=3",
             "trace fields");
 
+        // twow-repo#575 F4-2 follow-up: the cost fields stay out of the per-fallback line.
+        t.astar = 4;
+        t.astarGated = 2;
+        t.us = 1234;
+        Require(FormatHearthTrace(t) == " allow=1 gate_no_route=1 gate_short_walk=2 gate_no_progress=1 gate_other_map=1 bad_end=3",
+            "cost not on the per-fallback line");
+
+        // An A* run counts as gated only when the gate refused a stub during it.
+        HearthTrace a;
+        Require(a.Gated() == 0u, "fresh trace: nothing gated");
+        std::uint32_t before = a.Gated();
+        a.Note(HearthGate::Allow);
+        a.NoteAStar(before);
+        before = a.Gated();
+        a.Note(HearthGate::ShortWalk);
+        a.Note(HearthGate::OtherMap);
+        a.NoteAStar(before);
+        before = a.Gated();
+        a.NoteAStar(before);
+        Require(a.astar == 3u && a.astarGated == 1u && a.Gated() == 2u, "3 runs, 1 gated (2 stubs refused in it)");
+
+        // The minute's cost: sums, max, taken once.
+        HearthCost cost;
+        HearthTrace c1, c2, c3;
+        c1.astar = 2; c1.astarGated = 1; c1.us = 300;
+        c2.astar = 1; c2.astarGated = 0; c2.us = 5000;
+        c3.us = 0x1FFFFFFFFull;   // above uint32: the max clamps, the sum keeps it
+        cost.Add(c1);
+        cost.Add(c2);
+        HearthCostTotals const t1 = cost.Take();
+        Require(t1.astar == 3u && t1.astarGated == 1u && t1.usSum == 5300u && t1.usMax == 5000u, "sums and max");
+        HearthCostTotals const t0 = cost.Take();
+        Require(t0.astar == 0u && t0.astarGated == 0u && t0.usSum == 0u && t0.usMax == 0u, "taken: back to zero");
+        cost.Add(c3);
+        HearthCostTotals const t3 = cost.Take();
+        Require(t3.usSum == 0x1FFFFFFFFull && t3.usMax == 0xFFFFFFFFu, "max clamped to uint32, sum not");
+
+        Require(FormatHearthSummary(7, 5, t1) == " fallbacks=7 logged=5 astar=3 astar_gated=1 us_sum=5300 us_max=5000",
+            "summary: the two old fields first, the cost appended");
+        Require(FormatHearthSummary(0, 0, HearthCostTotals()) == " fallbacks=0 logged=0 astar=0 astar_gated=0 us_sum=0 us_max=0",
+            "empty minute");
+
         RouteFailDetail d;
         Require(FormatHearthField(d).empty(), "switch off: no field, the line as before");
         d.hearth = 0;
