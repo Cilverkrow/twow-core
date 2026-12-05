@@ -512,6 +512,9 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                             }
                         }
                         logOutcome(action, "IMPOSSIBLE", actionStartUs);
+                        // twow-repo#602 T3 (CombatRule.TankTargetTrace): mf_imp of a healer priest in a group fight.
+                        if (sPlayerbotAIConfig.combatRuleTankTargetTrace)
+                            ai->NoteTankTargetImpossible(actionNode->getName());
                         MultiplyAndPush(actionNode->getAlternatives(), relevance + 0.03, false, event, "alt", true);
                     }
                 }

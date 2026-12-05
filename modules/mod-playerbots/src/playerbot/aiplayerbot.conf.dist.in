@@ -1938,6 +1938,16 @@ AiPlayerbot.CombatRule.PriestOverlay = 0
 # set-ups, not distinct bots). Mode: 0 = off (default, rollback: the overlay as it is), 1 = every bot, 2 = only cohort B (odd low
 # guid), 3 = only cohort A (even low guid). Any other value acts like 0.
 AiPlayerbot.CombatRule.TankOverlay = 0
+# Part TankTargetTrace (twow-repo#602 T3, PREREG-T3-OVERLAY §3, log only - no behaviour change): the measure of the TankOverlay /
+# PriestOverlay A/B. Per group fight of free bots in a bot-only group with a tank kit ("tank assist") or a healer priest (tab 0/1),
+# the last member out of combat writes one line "[CombatRule] part=TankTarget group= size= same_map= off_map= fighters= dur_s=
+# tanks=A/B priests=A/B switch=A/B switch_off=A/B lost=A/B tank_s=A/B heal=A/B dmg=A/B mf_imp=A/B grp_deaths= mixed= map=". Tank
+# fields by the tank's cohort: target changes, changes to a mob on nobody of the group, mobs lost from the tank to a member, sampled
+# combat seconds; priest fields by the priest's cohort: heal casts, damage casts, mind flay IMPOSSIBLE. mixed=1 = tanks or priests of
+# both cohorts. Minute line "[CombatRule] part=TankTargetSum exits= ends= emitted= dropped_disband= dropped_realplayer= dropped_nokit=
+# dedup= mixed= off_map_fights= claims=" (increments; ends = emitted + dropped_* + dedup). A 1 s sample per bot in a group fight;
+# off = one check. Mode: 1 = on; 0 (default) and every other value = off.
+AiPlayerbot.CombatRule.TankTargetTrace = 0
 # Part RestBeforePull (A3-AKTIONS-VERDRAHTUNG §1.4, F7): without RestGate a bot eats only with HP in [20, 50) and drinks below 65 %
 # mana; below 20 % HP out of combat nothing runs, and it pulls the next mob at any HP. With the part on, a solo free bot (no group,
 # no real player, not in a battleground) out of combat and not attacked does not start a pull (attack anything) below RestStartHp,
