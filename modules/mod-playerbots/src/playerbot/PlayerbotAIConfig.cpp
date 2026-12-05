@@ -1481,15 +1481,15 @@ bool PlayerbotAIConfig::Initialize()
     }
     // twow-repo#627 H-NP1 (OB-10 a4981514; default 0): LeadReach 0 or 100-5000 yd (other = 0 + error line, OB-10 (5)); it narrows
     // the lead probe, so without LeadCheck 1 it has no effect (one note line, the value kept for the echo).
+    questGroupsManagerLeadReach = uint32(config.GetIntDefault("AiPlayerbot.QuestGroups.Manager.LeadReach", 0));
+    if (!ai::lead_probe::ReachValid(int32(questGroupsManagerLeadReach)))
     {
-        int32 const leadReach = config.GetIntDefault("AiPlayerbot.QuestGroups.Manager.LeadReach", 0);
-        questGroupsManagerLeadReach = ai::lead_probe::ReachValid(leadReach) ? uint32(leadReach) : 0;
-        if (!ai::lead_probe::ReachValid(leadReach))
-            sLog.outError("[GroupMgr] config key=QuestGroups.Manager.LeadReach value=%d result=0 (0 or 100-5000)", leadReach);
-        else if (questGroupsManagerLeadReach && !questGroupsManagerLeadCheck)
-            sLog.outError("[GroupMgr] config key=QuestGroups.Manager.LeadReach value=%u note=no_effect (needs LeadCheck 1)",
-                questGroupsManagerLeadReach);
+        sLog.outError("[GroupMgr] config key=QuestGroups.Manager.LeadReach value=%d result=0 (0 or 100-5000)", int32(questGroupsManagerLeadReach));
+        questGroupsManagerLeadReach = 0;
     }
+    else if (questGroupsManagerLeadReach && !questGroupsManagerLeadCheck)
+        sLog.outError("[GroupMgr] config key=QuestGroups.Manager.LeadReach value=%u note=no_effect (needs LeadCheck 1)",
+            questGroupsManagerLeadReach);
     // twow-repo#627 keep-together lever (OB-10 7b38e913; default 0): 0 off, 1 all, 2 cohort B, 3 cohort A (other = 0 + error line).
     questGroupsManagerKeepTogether = uint32(config.GetIntDefault("AiPlayerbot.QuestGroups.Manager.KeepTogether", 0));
     if (!ai::keep_together::ModeValid(int32(questGroupsManagerKeepTogether)))
