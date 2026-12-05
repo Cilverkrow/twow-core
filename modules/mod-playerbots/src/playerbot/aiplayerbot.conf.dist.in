@@ -3044,6 +3044,22 @@ AiPlayerbot.ProfessionTraining.StartLevel = 1
 # 0 = off (rollback; granted skills and tools stay on the characters), 1 = every roster bot (default), 2 = only cohort B
 # (odd low guid), 3 = only cohort A (even low guid). Any other value acts like 1 (with an error line).
 AiPlayerbot.ProfessionTraining.GrantOnInit = 1
+# twow-repo#333 F1 GrantFollowRanks: the follow ranks (Journeyman, Expert, Artisan) of the two planned primaries a
+# persistent roster bot already has. A rank is granted when the core trainer state is GREEN: the skill value the trainer
+# row needs is reached, the previous rank is held and the trainer row's reqlevel is met. No trainer visit; at most one rank
+# per skill per check (at login and on the periodic roster check). The ranks come from the tradeskill trainer lists
+# (npc_trainer and npc_trainer_template; a row with a primary reqskill, a reqskillvalue > 0 and a taught spell that
+# steps or trains that skill), read once; the strictest row (reqlevel) per teaching spell; a (skill, reqskillvalue) with more than one teaching
+# spell gets no grant and an error line. Cost exactly as ProfessionTraining.FreeForPersistentRoster says at the trainer:
+# free with 1 (or AutoTrainSpells = free, or the bot's gold cheat), else the trainer spellcost is taken from the bot's
+# money (no reputation discount: no trainer is involved); with too little money there is no grant and one line per rank
+# and login (retried on every check). Lines: "[ProfessionGrant] rank-table ranks= ambiguous= <skill>:<req>=<spell>@L<level>|ambiguous ..."
+# once, and "[ProfessionGrant] rank guid= level= pair= skill= spell= req= source=login|tick result=ok|learn_failed|too_expensive
+# value= max= cost= free=". A learn_failed rank is not retried before the next login.
+# BEHAVIOUR CHANGE when on: roster bots raise their profession caps without visiting a trainer.
+# 0 = off (default, no change), 1 = every roster bot, 2 = only cohort B (odd low guid), 3 = only cohort A (even low guid).
+# An A/B lever: default 1 only after a frozen-PREREG ADOPT. Any other value acts like 0 (with an error line).
+AiPlayerbot.ProfessionTraining.GrantFollowRanks = 0
 # A planned profession never creates autonomous travel. Persistent roster bots
 # add tradeskill trainers within LocalTrainerRadius (yards) to their ordinary
 # RPG candidates, beyond the generic AiPlayerbot.RpgDistance reach, so a bot
