@@ -1047,6 +1047,9 @@ public:
     float plannerTurnInWorkSec = 0.0f;
     float plannerGrindKillsPerMin = 2.0f;
     uint32 plannerMaxHoldSec = 1800;
+    // twow-repo#776 max-hold quality pair (OB-10 938aa77b; AiPlayerbot.Planner.MaxHoldQuality, default 0): which due turn-in max_hold
+    // may force (PlannerShadowPolicy.h kMaxHold*). 0 = the old rule (the first due turn-in in value order).
+    uint32 plannerMaxHoldQuality = 0;
     uint32 plannerRepeatableRetakeSec = 1800;
     uint32 plannerRepeatableMaxPerHour = 1;
     float plannerRelocMinYards = 60.0f;

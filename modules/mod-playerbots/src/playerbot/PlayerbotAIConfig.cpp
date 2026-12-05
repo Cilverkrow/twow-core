@@ -1229,6 +1229,15 @@ bool PlayerbotAIConfig::Initialize()
     plannerTurnInWorkSec = config.GetFloatDefault("AiPlayerbot.Planner.TurnInWorkSec", 0.0f);
     plannerGrindKillsPerMin = config.GetFloatDefault("AiPlayerbot.Planner.GrindKillsPerMin", 2.0f);
     plannerMaxHoldSec = plannerSec("AiPlayerbot.Planner.MaxHoldSec", 1800, 0, 86400);
+    // twow-repo#776 max-hold quality (PlannerShadowPolicy.h kMaxHold*): bits 1 reachable, 2 not parked, 4 value > 0, 8 due incumbent;
+    // an unknown bit makes it 0 (off) with one error line.
+    plannerMaxHoldQuality = uint32(config.GetIntDefault("AiPlayerbot.Planner.MaxHoldQuality", 0));
+    if (!ai::planner::ValidMaxHoldQuality(plannerMaxHoldQuality))
+    {
+        sLog.outError("[Planner] config key=Planner.MaxHoldQuality value=%u result=0 (bits 1 reachable, 2 not parked, 4 value, "
+            "8 incumbent)", plannerMaxHoldQuality);
+        plannerMaxHoldQuality = 0;
+    }
     plannerRepeatableRetakeSec = plannerSec("AiPlayerbot.Planner.RepeatableRetakeSec", 1800, 0, 86400);
     plannerRepeatableMaxPerHour = uint32(config.GetIntDefault("AiPlayerbot.Planner.RepeatableMaxPerHour", 1));
     plannerRelocMinYards = config.GetFloatDefault("AiPlayerbot.Planner.RelocMinYards", 60.0f);
@@ -2737,6 +2746,7 @@ bool PlayerbotAIConfig::Initialize()
             {"Planner.GrindKillsPerMin", Value(plannerGrindKillsPerMin)},
             {"Planner.Margin", Value(plannerMargin)},
             {"Planner.MaxCandidates", Value(plannerMaxCandidates)},
+            {"Planner.MaxHoldQuality", Value(plannerMaxHoldQuality)},
             {"Planner.MaxHoldSec", Value(plannerMaxHoldSec)},
             {"Planner.MaxIdleSec", Value(plannerMaxIdleSec)},
             {"Planner.MinBindSec", Value(plannerMinBindSec)},

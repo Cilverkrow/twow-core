@@ -380,6 +380,90 @@ inline bool MaxHoldDue(std::uint32_t completeSinceMs, std::uint32_t nowMs, std::
     return canReward && maxHoldMs && completeSinceMs && nowMs - completeSinceMs >= maxHoldMs;
 }
 
+// twow-repo#776 max-hold quality pair (OB-10 P2 review Nachtrag 2 938aa77b + design answer 04.12., CLI-Deep 05911ee7, CLI-ROT
+// review 282711fa #16 F1-6; AiPlayerbot.Planner.MaxHoldQuality, default 0): which due turn-in max_hold may force. One bit per part,
+// each on its own; a turn-in the bits refuse stays an ordinary candidate (only the force goes). P1 arm S: 89 max_hold stretches
+// >= 6 h in 67 bots, on turn-ins quest-first does not route (parked structural_zone_level / cross_map, or the ender elsewhere).
+constexpr std::uint32_t kMaxHoldReachable = 1;   // the ender on the bot's map and that map not a dungeon/raid/battleground
+constexpr std::uint32_t kMaxHoldNotParked = 2;   // not while quest-first has this turn-in parked for this bot (55002, 41169)
+constexpr std::uint32_t kMaxHoldValue = 4;       // no forced turn-in at value <= 0 (5042, 50000)
+constexpr std::uint32_t kMaxHoldIncumbent = 8;   // #16: a due incumbent wins over the first due turn-in (order, not force)
+constexpr std::uint32_t kMaxHoldQualityKnown = kMaxHoldReachable | kMaxHoldNotParked | kMaxHoldValue | kMaxHoldIncumbent;
+
+inline bool ValidMaxHoldQuality(std::uint32_t value)
+{
+    return (value & ~kMaxHoldQualityKnown) == 0;
+}
+
+struct MaxHoldFacts
+{
+    bool sameMap = false;       // the turn-in point lies on the bot's map (another map = another continent or an instance)
+    bool instanceMap = false;   // the turn-in point's map is a dungeon, raid or battleground map
+    bool parked = false;        // quest-first has this turn-in parked for this bot now
+    float value = 0.0f;         // the candidate's planner value
+};
+
+// The bits that refuse to force this due turn-in (0 = max_hold may force it). Quality 0 refuses nothing (the old rule).
+inline std::uint32_t MaxHoldRefused(std::uint32_t quality, MaxHoldFacts const& f)
+{
+    std::uint32_t r = 0;
+    if ((quality & kMaxHoldReachable) != 0 && (!f.sameMap || f.instanceMap))
+        r |= kMaxHoldReachable;
+    if ((quality & kMaxHoldNotParked) != 0 && f.parked)
+        r |= kMaxHoldNotParked;
+    if ((quality & kMaxHoldValue) != 0 && !(f.value > 0.0f))
+        r |= kMaxHoldValue;
+    return r;
+}
+
+inline char const* MaxHoldRefusedName(std::uint32_t refused)
+{
+    if (refused & kMaxHoldReachable)
+        return "not_reachable";
+    if (refused & kMaxHoldNotParked)
+        return "parked";
+    if (refused & kMaxHoldValue)
+        return "value0";
+    return "-";
+}
+
+// Which forceable due turn-in max_hold takes (indexes in value order, -1 = none): the first one, or with bit 8 the incumbent when it
+// is among them (no A -> B -> A flip between two overdue turn-ins). Bit 8 changes the order only, never whether one is forced.
+inline int MaxHoldChoice(std::uint32_t quality, int firstDue, int incumbentDue)
+{
+    if ((quality & kMaxHoldIncumbent) != 0 && incumbentDue >= 0)
+        return incumbentDue;
+    return firstDue;
+}
+
+// One [PlanMaxHold] line per quest and change: each bot keeps the last logged bits per quest (refused bits, or kMaxHoldIncumbent for
+// incumbent_kept) in kMaxHoldMarks slots; a quest is logged again only when its bits change, or after its slot was reused (more than
+// kMaxHoldMarks quests with lines). Keyed by quest, so two refused quests or a refused and a kept one never overwrite each other.
+constexpr std::size_t kMaxHoldMarks = 8;
+
+struct MaxHoldMark
+{
+    std::uint32_t questId = 0;
+    std::uint32_t bits = 0;
+};
+
+inline bool MaxHoldLineNew(MaxHoldMark* marks, std::size_t n, std::uint32_t& next, std::uint32_t questId, std::uint32_t bits)
+{
+    for (std::size_t i = 0; i < n; ++i)
+        if (marks[i].questId == questId)
+        {
+            if (marks[i].bits == bits)
+                return false;
+            marks[i].bits = bits;
+            return true;
+        }
+    MaxHoldMark& slot = marks[next % n];
+    next = (next + 1) % std::uint32_t(n);
+    slot.questId = questId;
+    slot.bits = bits;
+    return true;
+}
+
 // ---- repeatable quests (BOT-16 point 3) ------------------------------------------------------------------------------------
 struct RepeatEntry
 {
