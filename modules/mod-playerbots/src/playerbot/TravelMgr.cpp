@@ -688,12 +688,31 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
     return true;
 }
 
+// AiPlayerbot.QuestScriptCredit (default 0): the bots the script-credit GO use serves - a roster bot on its own (as
+// SetRelationRpgTarget; no real or active player master: "rpg use" cannot fire for the latter) with uses left (kMaxUses per bot and
+// quest in this session; the counter is cleared on a credit). The travel side (QuestObjectiveTravelDestination::IsActive) and the
+// use side (TravelTarget::SetQuestScriptUseRpgTarget) share it, so no holder gets a trip it cannot finish (review QSC-1).
+static bool QuestScriptCreditServes(Player* bot, PlayerbotAI* botAI, ai::quest_script_credit::Row const& row)
+{
+    if (!sRandomPlayerbotMgr.IsPersistentRosterMember(bot->GetGUIDLow()) || botAI->HasRealPlayerMaster() || botAI->HasActivePlayerMaster() ||
+        bot->GetGroup())
+        return false;
+    int32 const uses = botAI->GetAiObjectContext()->GetValue<int>("manual int", ai::quest_script_credit::UsesQualifier(row))->Get();
+    return uint32(std::max(0, uses)) < ai::quest_script_credit::kMaxUses;
+}
+
 bool QuestObjectiveTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) const {
     PlayerbotAI* ai = GetBotAI(bot);
     AiObjectContext* context = ai->GetAiObjectContext();
 
     if (!IsPossible(info))
         return false;
+
+    // AiPlayerbot.QuestScriptCredit (default 0): a script-credit GO objective is active only for a bot its use serves (QSC-1).
+    if (GetEntry() < 0 && ai::quest_script_credit::KeyOn(sPlayerbotAIConfig.questScriptCredit))
+        if (ai::quest_script_credit::Row const* const row = ai::quest_script_credit::RowForDestinationEntry(GetEntry()))
+            if (!QuestScriptCreditServes(bot, ai, *row))
+                return false;
 
     bool forceThisQuest = info.HasFocusQuest();
 
@@ -1452,9 +1471,8 @@ void TravelTarget::SetRelationRpgTarget()
 // "rpg use" next, so the use runs at once instead of a weighted random rpg pick, which never picks a GO_STATE_ACTIVE object
 // (ChooseRpgTargetAction skips it). arrival = true: a new WORK phase (the re-assert bound starts again). arrival = false (H3b, in
 // WORK): only when the target was dropped (MoveToRpgTarget, RpgCancel), at most once per kReassertGapMs and kMaxReasserts per phase
-// (OB-10 d-1); at the cap one reassert_cap line and the bot leaves the GO for this phase. Only a roster bot on its own (as
-// SetRelationRpgTarget), with no active player master ("rpg use" cannot fire for it), alive, out of combat, while the objective is
-// open and the bot has used the GO fewer than kMaxUses times for the quest.
+// (OB-10 d-1); at the cap one reassert_cap line and the bot leaves the GO for this phase. Only for a bot QuestScriptCreditServes
+// (a roster bot on its own with uses left), alive, out of combat, while the objective is open.
 void TravelTarget::SetQuestScriptUseRpgTarget(bool arrival)
 {
     ai::quest_script_credit::Row const* const row =
@@ -1465,20 +1483,18 @@ void TravelTarget::SetQuestScriptUseRpgTarget(bool arrival)
     if (arrival)
         questScriptReassert = ai::quest_script_credit::ReassertState();
 
-    if (!sRandomPlayerbotMgr.IsPersistentRosterMember(bot->GetGUIDLow()) || ai->HasRealPlayerMaster() || ai->HasActivePlayerMaster() ||
-        bot->GetGroup() || !bot->IsAlive() || bot->IsInCombat())
+    if (!QuestScriptCreditServes(bot, ai, *row) || !bot->IsAlive() || bot->IsInCombat())
         return;
 
     if (!AI_VALUE2(bool, "need quest objective", ai::quest_script_credit::NeedQualifier(*row)))
         return;
 
-    uint32 const uses = uint32(std::max(0, AI_VALUE2(int, "manual int", ai::quest_script_credit::UsesQualifier(*row))));
-    if (uses >= ai::quest_script_credit::kMaxUses)
-        return;
-
-    // Still the GO: nothing to set (a re-assert counts only a real re-set).
+    // Still the GO: nothing to set (a re-assert counts only a real re-set). In WORK only a dropped target is set again; a target the
+    // bot chose itself (a taker or vendor next to the GO) stays (review QSC-4).
     GuidPosition const current = context->GetValue<GuidPosition>("rpg target")->Get();
     if (current && current.IsGameObject() && current.GetEntry() == row->go)
+        return;
+    if (!arrival && current)
         return;
 
     if (!arrival)
@@ -1488,8 +1504,8 @@ void TravelTarget::SetQuestScriptUseRpgTarget(bool arrival)
         case ai::quest_script_credit::Reassert::Set:
             break;
         case ai::quest_script_credit::Reassert::Cap:
-            sLog.outBasic("%s", ai::quest_script_credit::FormatCapLine(bot->GetGUIDLow(), bot->GetLevel(), *row,
-                questScriptReassert.count, uses).c_str());
+            sLog.outBasic("%s", ai::quest_script_credit::FormatCapLine(bot->GetGUIDLow(), bot->GetLevel(), *row, questScriptReassert.count,
+                uint32(std::max(0, AI_VALUE2(int, "manual int", ai::quest_script_credit::UsesQualifier(*row))))).c_str());
             return;
         default:
             return;

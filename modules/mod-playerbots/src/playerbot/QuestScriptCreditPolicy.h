@@ -26,7 +26,8 @@ inline constexpr Row kTable[] = {
     {40003u, 0u, 60301u, 2010700u},   // Hookah for Your Troubles / Shagu's Shisha (go_shagu_shisha)
 };
 
-inline constexpr std::uint32_t kMaxUses = 2;            // uses per bot and quest (OB-10 D3 i: no use loop)
+inline constexpr std::uint32_t kMaxUses = 2;            // failed uses per bot and quest (OB-10 D3 i: no use loop); in memory for the
+                                                        // session, cleared on a credit, a relog starts again
 inline constexpr std::uint32_t kMaxReasserts = 5;       // rpg target re-asserts per WORK phase (OB-10 d-1)
 inline constexpr std::uint32_t kReassertGapMs = 10000;  // at most one re-assert per 10 s (OB-10 d-1)
 inline constexpr float kSearchYards = 20.0f;            // GO search around the bot, on its own map

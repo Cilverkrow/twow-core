@@ -79,12 +79,14 @@ require_order("${ai_chat_active}" "if (sPlayerbotAIConfig.llmEnabled == 0)\n    
 
 # rpg quest use: entry test first in IsActive and Check, old body after it.
 region("${rpg_triggers_cpp}" "bool RpgQuestUseTrigger::IsActive()" "\n}\n" quest_use_active)
-set(entry_gate "if (getGuidP().GetEntry() != 190767)\n        return false;")
+# AiPlayerbot.QuestScriptCredit (twow-repo#601): the entry test also lets a script-credit table GO through (nullptr with the key 0).
+set(entry_gate "if (useEntry != 190767 && !scriptRow)\n        return false;")
 require_text("${quest_use_active}" "${entry_gate}" "D68 quest use entry test")
 require_order("${quest_use_active}" "${entry_gate}" "if (!RpgUseTrigger::IsActive())" "D68 entry test before the game object lookups")
 require_text("${quest_use_active}" "case 190767: return AI_VALUE2(bool, \"need quest objective\", \"12701\");" "quest use only true case unchanged")
 region("${rpg_triggers_cpp}" "Event RpgQuestUseTrigger::Check()" "\n}\n" quest_use_check)
-require_text("${quest_use_check}" "if (!triggered && getGuidP().GetEntry() != 190767)\n        return Event();" "D68 quest use Check short cut")
+require_text("${quest_use_check}" "    if (!triggered)\n    {\n" "D68 quest use Check: the short cut only without the event flag")
+require_text("${quest_use_check}" "if (useEntry != 190767 && !ScriptCreditRow(useEntry))\n            return Event();" "D68 quest use Check short cut (QuestScriptCredit table GO passes)")
 require_text("${quest_use_check}" "return RpgUseTrigger::Check();" "D68 quest use falls back to the old Check")
 
 message(STATUS "diet D68 rpg dead triggers source contract passed")
