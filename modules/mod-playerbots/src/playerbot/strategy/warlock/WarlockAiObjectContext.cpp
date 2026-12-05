@@ -241,6 +241,7 @@ namespace ai
                 creators["shadowburn pvp"] = [](PlayerbotAI* ai) { return new ShadowburnPvpTrigger(ai); };  // twow-repo#568 (D24)
                 creators["dark pact"] = [](PlayerbotAI* ai) { return new DarkPactTrigger(ai); };  // twow-repo#568 (D24)
                 creators["demonic sacrifice"] = [](PlayerbotAI* ai) { return new DemonicSacrificeTrigger(ai); };
+                creators["soul link"] = [](PlayerbotAI* ai) { return new SoulLinkTrigger(ai); };  // twow-repo#602 ROT-01 B2 (Rotation.MageWarlockTriggerFix)
                 creators["no imp"] = [](PlayerbotAI* ai) { return new NoImpTrigger(ai); };
                 creators["no voidwalker"] = [](PlayerbotAI* ai) { return new NoVoidwalkerTrigger(ai); };
                 creators["no succubus"] = [](PlayerbotAI* ai) { return new NoSuccubusTrigger(ai); };
