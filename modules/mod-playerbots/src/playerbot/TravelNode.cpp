@@ -12,6 +12,7 @@
 #include "playerbot/PathUnitlessBotPolicy.h"
 #include "playerbot/TransportBoardPolicy.h"   // twow-repo#342 (S3b-1): Path.TransportBoardFix (D2 dock-hop entry)
 
+#include <chrono>
 #include <iomanip>
 #include <regex>
 
@@ -2001,6 +2002,13 @@ static bool HearthEndLeg(WorldPosition endNodePosition, WorldPosition endPos, Un
     return hasPath;
 }
 
+// twow-repo#575 F4-2 follow-up: the fallback's wall time so far, in microseconds (for the [HearthRoute] summary).
+static uint64 HearthElapsedUs(std::chrono::steady_clock::time_point start)
+{
+    auto const us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
+    return us > 0 ? uint64(us) : 0;
+}
+
 // twow-repo#575 F4-2: one [HearthRoute] line per fallback within the minute's budget (30), a summary of the previous minute.
 // route = the found route (null: none). via= the first stub's spell (8690 hearthstone, else a mage teleport), land_* where it
 // lands, transport_legs= ship / zeppelin legs after it - a map change by hearthstone and one by transport stay apart.
@@ -2008,9 +2016,12 @@ static void LogHearthRoute(Player* bot, WorldPosition const& from, WorldPosition
     ai::path_fail::HearthTrace const& trace)
 {
     ai::path_fail::Counters& counters = ai::path_fail::HearthCounters();
+    ai::path_fail::HearthCost& cost = ai::path_fail::HearthCosts();
     uint32 fallbacks = 0, logged = 0, unused = 0;
     if (counters.Roll(uint64(time(nullptr)), fallbacks, logged, unused))
-        sLog.outBasic("[HearthRoute] summary fallbacks=%u logged=%u", fallbacks, logged);
+        sLog.outBasic("[HearthRoute] summary%s", ai::path_fail::FormatHearthSummary(fallbacks, logged, cost.Take()).c_str());
+    // twow-repo#575 F4-2 follow-up: every fallback's cost counts, also beyond the line budget.
+    cost.Add(trace);
     if (!counters.Take(ai::path_fail::DefaultLinesPerMinute))
         return;
 
@@ -2574,6 +2585,9 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
             // never competes with a transport. One [HearthRoute] line per fallback. Off: the bot node stops at the reach check.
             bool const hearthFromBot = sPlayerbotAIConfig.pathHearthFromBotNode;
             ai::path_fail::HearthTrace hearthTrace;
+            // twow-repo#575 F4-2 follow-up: the fallback's cost for the summary (clock and A* count only with the switch).
+            std::chrono::steady_clock::time_point const hearthStart =
+                hearthFromBot ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
             startPath.clear();
             TravelNode* botNode = new TravelNode(startPos, "Bot Pos", false);
             botNode->setPoint(startPos);
@@ -2586,7 +2600,10 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
                     continue;
                 }
 
+                uint32 const gatedBefore = hearthTrace.Gated();
                 TravelNodeRoute route = getRoute(botNode, endNode, bot, hearthFromBot ? &hearthTrace : nullptr);
+                if (hearthFromBot)
+                    hearthTrace.NoteAStar(gatedBefore);
 
                 if (hearthFromBot && !route.isEmpty() && !HearthEndLeg(*endNode->getPosition(), endPos, unit, endPath))
                 {
@@ -2598,7 +2615,10 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
                 if (!route.isEmpty())
                 {
                     if (hearthFromBot)
+                    {
+                        hearthTrace.us = HearthElapsedUs(hearthStart);
                         LogHearthRoute(bot, startPos, endPos, &route, hearthTrace);
+                    }
                     route.addTempNodes({botNode});
                     std::vector<WorldPosition> routePoints;
                     for (auto& p : route.getNodes())
@@ -2612,6 +2632,7 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
 
             if (hearthFromBot)   // twow-repo#575 F4-2: the fallback ran and found nothing
             {
+                hearthTrace.us = HearthElapsedUs(hearthStart);
                 LogHearthRoute(bot, startPos, endPos, nullptr, hearthTrace);
                 if (outDetail)
                     outDetail->hearth = 1;
