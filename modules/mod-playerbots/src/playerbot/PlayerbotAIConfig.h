@@ -892,6 +892,9 @@ public:
     // Upstream idea a2ae599e (U1, OB-00 05.12.2026): an offered resurrection wins the dead bot's tick. Cohort mode 0 off
     // (default), 1 all, 2 cohort B, 3 cohort A.
     uint32 deathAcceptResurrectFirst = 0;
+    // Upstream idea 00131ee2 (U1, OB-00 05.12.2026): "low health" ends at the critical threshold; on, a bot below it eats too.
+    // Cohort mode 0 off (default), 1 all, 2 cohort B, 3 cohort A.
+    uint32 foodEatAtCritical = 0;
     // Owner order 27.10.2026 (via OB-00, code default 1, 0 = rollback): a bot revived by a spirit healer comes back at full
     // health and mana without Resurrection Sickness (SpiritHealerRevivePolicy.h); 0 off, 1 all, 2 cohort B.
     uint32 reviveSpiritHealerFull = 1;
