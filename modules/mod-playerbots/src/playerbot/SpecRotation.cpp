@@ -59,7 +59,9 @@ bool HealthFunnelTrigger::IsActive()
 
     uint32 const spellId = AI_VALUE2(uint32, "spell id", "health funnel");
     Unit* const target = AI_VALUE(Unit*, "current target");
-    bool const enemyTargetsBot = target && target->GetVictim() == bot;
+    // twow-repo#602 c1 (OB-10 P1 review 65672770): any attacker on the bot blocks the channel, not only its current target (an
+    // add hitting a channelling warlock was not seen before). The bot's own attacker set, no other unit is read.
+    bool const enemyTargetsBot = !bot->GetAttackers().empty() || (target && target->GetVictim() == bot);
     if (!spec_rotation::FunnelWanted(spellId != 0, !AI_VALUE2(bool, "dead", "pet target"), AI_VALUE2(uint8, "health", "pet target"),
         AI_VALUE2(uint8, "health", "self target"), sPlayerbotAIConfig.mediumHealth, enemyTargetsBot,
         AI_VALUE2(bool, "mounted", "self target")))

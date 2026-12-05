@@ -87,7 +87,7 @@ function(check policy rot_cpp mage frost fire arcane mage_ctx demo affli lock_ct
   need("${rot_cpp}" "    if (!ai->CanCastSpell(\"arcane surge\", target, true, nullptr, true))\n        return false;\n\n    spec_rotation::Global().surge.fetch_add(1, std::memory_order_relaxed);" "Surge only after its cast check (no retry spam)")
   need("${rot_cpp}" "bool HealthFunnelTrigger::IsActive()\n{\n    if (!sPlayerbotAIConfig.rotationSpecWarlock)\n        return false;" "Funnel quiet with the key off")
   need("${rot_cpp}" "bool AfflictionDrainLifeTrigger::IsActive()\n{\n    if (!sPlayerbotAIConfig.rotationSpecWarlock)\n        return false;" "Drain Life quiet with the key off")
-  need("${rot_cpp}" "    bool const enemyTargetsBot = target && target->GetVictim() == bot;" "Funnel: no enemy on the bot")
+  need("${rot_cpp}" "    bool const enemyTargetsBot = !bot->GetAttackers().empty() || (target && target->GetVictim() == bot);" "Funnel: no attacker on the bot (c1: any attacker)")
   need("${lock_act}" "        CastHealthFunnelAction(PlayerbotAI* ai) : CastSpellAction(ai, \"health funnel\") {}\n        virtual std::string GetTargetName() override { return \"pet target\"; }" "Health Funnel on the own pet")
 
   # 5. Registrations.
@@ -153,6 +153,7 @@ probe("arcane nodes without the key" arcane "    if (sPlayerbotAIConfig.rotation
 probe("demonology nodes without the key" demo "    if (sPlayerbotAIConfig.rotationSpecWarlock)\n    {" "    {")
 probe("Surge counts before its cast check" rot_cpp "    if (!ai->CanCastSpell(\"arcane surge\", target, true, nullptr, true))\n        return false;\n" "")
 probe("Funnel on with the key off" rot_cpp "bool HealthFunnelTrigger::IsActive()\n{\n    if (!sPlayerbotAIConfig.rotationSpecWarlock)\n        return false;" "bool HealthFunnelTrigger::IsActive()\n{")
+probe("Funnel checks only its target (c1)" rot_cpp "!bot->GetAttackers().empty() || (target && target->GetVictim() == bot)" "target && target->GetVictim() == bot")
 probe("Funnel on the target" lock_act "virtual std::string GetTargetName() override { return \"pet target\"; }\n    };\n}" "\n    };\n}")
 probe("Surge trigger not registered" mage_ctx "creators[\"arcane surge\"] = [](PlayerbotAI* ai) { return new ArcaneSurgeTrigger(ai); };" "")
 probe("mage default on" dist "\nAiPlayerbot.Rotation.SpecMage = 0\n" "\nAiPlayerbot.Rotation.SpecMage = 1\n")

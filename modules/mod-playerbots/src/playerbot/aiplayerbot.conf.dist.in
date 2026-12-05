@@ -4734,8 +4734,8 @@ AiPlayerbot.Rotation.SpecFromPath = 0
 # is 0 with an error line.
 AiPlayerbot.Rotation.SpecMage = 0
 # twow-repo#602 ROT-01 P1 spec rotations warlock (BEHAVIOUR CHANGE, same design): W2: demonology keeps Immolate up and casts
-# Health Funnel on its own pet below 40 % health while the bot is at or above medium health, no enemy it fights targets the bot
-# and it is not mounted. W3: affliction casts Drain Life below medium health while its own Corruption and Curse of Agony are on
+# Health Funnel on its own pet below 40 % health while the bot is at or above medium health, no enemy attacks the bot (any
+# attacker, not only its target; c1) and it is not mounted. W3: affliction casts Drain Life below medium health while its own Corruption and Curse of Agony are on
 # the target. Counts in the [SpecRotation] line above. 0 = off (default), 1 = on; any other value is 0 with an error line.
 AiPlayerbot.Rotation.SpecWarlock = 0
 # twow-repo#602 ROT-01 tank count (OB-00 28.10.2026, BEHAVIOUR CHANGE, A/B with 2 before any profile): the tank kit ("protection",
