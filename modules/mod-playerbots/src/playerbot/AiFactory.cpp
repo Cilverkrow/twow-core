@@ -817,7 +817,9 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
         //engine->removeStrategy("threat");
 
         // A3 step 5 (CombatRule.PriestOverlay, default 0 = the overlay unchanged): a discipline / holy priest gets it without "+dps".
-        combatEngine->ChangeStrategy(ai::combat_rule::CombatOverlay(player, tab, sPlayerbotAIConfig.randomBotCombatStrategies));
+        // twow-repo#602 T3 (CombatRule.TankOverlay, default 0 = the overlay unchanged): a tank kit gets it without "+dps assist".
+        combatEngine->ChangeStrategy(ai::combat_rule::TankOverlay(player, combatEngine->HasStrategy("tank assist"),
+            ai::combat_rule::CombatOverlay(player, tab, sPlayerbotAIConfig.randomBotCombatStrategies)));
     }
     else
     {

@@ -1114,6 +1114,9 @@ public:
     // PriestOverlay: a discipline / holy priest gets the RandomBotCombatStrategies overlay without "+dps" (which swaps its tree for
     // the shadow placeholder). 0 off (default, overlay unchanged), 1 all, 2 cohort B, 3 cohort A; other = 0.
     uint32 combatRulePriestOverlay = 0;
+    // TankOverlay (twow-repo#602 T3): a tank kit (combat engine with "tank assist") gets the RandomBotCombatStrategies overlay without
+    // "+dps assist". 0 off (default, overlay unchanged), 1 all, 2 cohort B, 3 cohort A; other = 0.
+    uint32 combatRuleTankOverlay = 0;
     // RestBeforePull: a solo free bot does not pull below RestStartHp (or RestStartMana with a mana pool) and eats / drinks first through
     // the rule's rest node (strategy "combat rule", added only where the part applies). 0 off (default), 1 all, 2 cohort B, 3 cohort A.
     uint32 combatRuleRestBeforePull = 0;
