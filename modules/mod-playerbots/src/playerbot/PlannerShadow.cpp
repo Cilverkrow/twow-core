@@ -2199,6 +2199,10 @@ void PlanTickImpl(ai::supervisor::Supervisor& sup, PlayerbotAI* ai_, PlanState& 
     }
 
     Flush(guid, c, int(ms));
+    // BOT-COST-01 (twow-repo#808, AiPlayerbot.BotCostTrace): this plan's measured ms as the bot's planner_of value (an "of which"
+    // part of its UpdateAI total, not a bucket); bot thread, the bot's own record, no clock read of its own.
+    if (sPlayerbotAIConfig.botCostTrace)
+        ai_->CostRecord().plannerUs += std::uint64_t(ms) * 1000u;
 }
 }
 
