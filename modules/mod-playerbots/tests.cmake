@@ -1775,7 +1775,7 @@ add_test(NAME unreachable_source_contract
     "-DPB_SOURCE_DIR=${PB_MODULE_DIR}/src/playerbot"
     -P "${PB_MODULE_DIR}/t/unreachable_source_contract_tests.cmake")
 
-# twow-repo#703 item 4 (A3-PLAN-ZIEL, default 0 until its A/B): AiPlayerbot.Rotation.UnreachableGiveUp, the give-up of a target
+# twow-repo#703 item 4 (A3-PLAN-ZIEL, default 1 since the UGL-C ADOPT 06.12.2026): AiPlayerbot.Rotation.UnreachableGiveUp, the give-up of a target
 # that stays unreachable (UnreachableGiveUpPolicy.h); source contract in t/contracts.d.
 add_executable(unreachable_giveup_policy_tests
   "${PB_MODULE_DIR}/t/unreachable_giveup_policy_tests.cpp")
