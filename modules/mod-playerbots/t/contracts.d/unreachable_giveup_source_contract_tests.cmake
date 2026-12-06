@@ -1,7 +1,7 @@
 # twow-repo#703 item 4 (A3-PLAN-ZIEL, owner standing approval 09.11.2026; design v2 85574eca, OB-10 OK 11.11.2026; default 1 since the UGL-C ADOPT 06.12.2026, was 0
 # until its A/B): AiPlayerbot.Rotation.UnreachableGiveUp, the endless fight on an unreachable target. Hotfix 8.2 ignored such a
 # target for 300 s and the bot picked the same mob again (ARB N1 bot 798: 12x [Unreachable] on entry 1501, about 260 min).
-# This contract pins the key (dist 0, member 0, read with 0, cohort clamp with its error line, [ConfigEcho] sorted), the pure
+# This contract pins the key (dist 1, member 1, read with 1 since the UGL-C ADOPT 06.12.2026, cohort clamp with its error line, [ConfigEcho] sorted), the pure
 # policy constants and rules, the hook in CheckReachProgress after the 300 s ignore with the key tested first (mode 0 = no
 # counting), the gate (cohort, roster bot, no real player master, no group or not its leader), the give-up steps (long ignore,
 # the engagement drop, the quest mark only for the current objective entry with a fixed duration and the 1 h guard), the
@@ -158,7 +158,7 @@ require_text("${tests}" "add_test(NAME unreachable_giveup_policy\n  COMMAND unre
 
 # 8. twow-repo#703 item 4b (AiPlayerbot.Rotation.UnreachableLock, design 20.11.2026 L1-L8; default 1 since the UGL-C ADOPT 06.12.2026): after a
 #    give-up a bot on its own does not pick that guid, nor the same entry within 100 yd of the spot, for 1800 s (self-defence
-#    per match type). Pins: the key in three places (dist 0, member 0, read with 0, clamp, inert line, the four-line echo), the
+#    per match type). Pins: the key in three places (dist 1, member 1, read with 1, clamp, inert line, the four-line echo), the
 #    pure rules, the read gate (key first, then solo), the arm only inside UnreachableGiveUp after its line (key first, no
 #    group), no threat or combat change in the arm and the read, each pick site at its anchor. The checks collect their reasons
 #    so the negative probes below can run them on mutated text.
