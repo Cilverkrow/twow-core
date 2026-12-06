@@ -50,7 +50,9 @@ endfunction()
 function(check_all roster embedded_h file_cpp conf out)
   set(r "")
   embedded_text("${embedded_h}" body)
-  if(NOT body STREQUAL roster)
+  # The raw string opens with the newline after the marker; the file follows byte for byte (a blank first line is
+  # skipped by the parser).
+  if(NOT body STREQUAL "\n${roster}")
     set(r "DcRosterEmbedded.h differs from data/dc_roster.txt - paste the .txt between the markers")
   endif()
   need("${file_cpp}" "#include \"DcRosterEmbedded.h\"" "embedded include")
