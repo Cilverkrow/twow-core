@@ -126,6 +126,8 @@ AC_ADD_CONFIG_FILE("${CMAKE_CURRENT_LIST_DIR}/conf/mod_dungeon_clear.conf.dist")
 # Value/DungeonClearHealTargetValue.{h,cpp}
 #   (LOS-blind, tank-biased most-hurt heal target — feeds the healer LOS
 #    reposition fix: DungeonClearHealReposition{Trigger,Action})
+# Data/Events/RazorfenKraulEvents.cpp
+#   (Razorfen Kraul: both Death's Head Ward Keepers 4625 before Agathelos' Ward 21099 - twow-repo#752)
 # Data/Events/DireMaulEvents.cpp
 #   (Dire Maul East: Ironbark the Redeemed anchored objective/event — gossip him
 #    to open the Conservatory Door to Alzzin; ordered just before Alzzin via the
