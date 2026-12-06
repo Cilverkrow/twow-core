@@ -64,7 +64,8 @@
 // would silently renumber encounters and is the kind of thing that only shows
 // up as a boss being skipped three hours into a run.
 //
-// Path comes from `DungeonClear.RosterFile`; `.reload config` re-reads it.
+// Path comes from `DungeonClear.RosterFile`; `.reload config` re-reads it. twow-repo#752: empty (the default) =
+// the built-in copy of data/dc_roster.txt (DcRosterEmbedded.h); "none" = the compiled baseline only.
 namespace DcRosterFile
 {
     // Compiled baseline plus whatever the file adds. Returned BY VALUE on
