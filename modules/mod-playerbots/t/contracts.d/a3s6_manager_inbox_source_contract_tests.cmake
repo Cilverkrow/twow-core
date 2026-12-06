@@ -231,7 +231,8 @@ function(check_hook ai_cpp ai_h all_sources out)
       "    if (!due && !edgeChanged && !placeChanged)\n        return;\n    if (!InQuestBookScope())\n        return;"
       "    if (due)\n    {\n        managerStatusLastMs = ai::manager_inbox::PostStamp(nowMs);"
       "        event.kind = ai::manager_inbox::Kind::Status;"
-      "        event.role = 0;"
+      # twow-repo#751 part A (T34, plan 2.7): the bot's own roster role only while the DUNGEON gate is live, else 0 as before.
+      "        event.role = ai::dungeon_link::LiveFromConfig() ? ai::dungeon_link::RoleFact(rosterSnapshot.load(std::memory_order_relaxed)) : 0;"
       "        ai::manager_inbox::Post(event);\n    }"
       "    if (gather && (due || placeChanged))\n        ai::manager_inbox::Post(ai::group_mgr::MakeGatherPlace(bot->GetGUIDLow(), place));"
       "    if (due || edgeChanged)\n        ai::manager_inbox::Post(ai::manager_inbox::MakeEdge(bot->GetGUIDLow(), edge, x, y));\n    if (!due)\n        return;"

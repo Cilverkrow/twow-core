@@ -68,7 +68,7 @@ set(N_ECHO "            {\"Supervisor.ArmLate\", Value(supervisorArmLate)},\n   
 set(N_CONF "\nAiPlayerbot.Supervisor.KeepPlayerMaster = 0\n")
 set(N_PLAN "inline UndoFollowPlan PlanUndoFollow(bool keyOn, bool realPlayerMaster)\n{\n    UndoFollowPlan p;\n    if (keyOn && realPlayerMaster)\n    {\n        p.clearMaster = false;\n        p.leaveReset = false;\n        p.kept = true;\n    }\n    return p;\n}")
 set(N_PLAN_DEF "struct UndoFollowPlan\n{\n    bool clearMaster = true;\n    bool leaveReset = true;\n    bool kept = false;")
-set(N_UNDO "void Supervisor::UndoFollow()\n{\n    ai_->SetQuestGroupRole(0);\n    bool const keepKey = sPlayerbotAIConfig.supervisorKeepPlayerMaster != 0;\n    UndoFollowPlan const plan = PlanUndoFollow(keepKey, keepKey && ai_->HasRealPlayerMaster());\n    if (plan.clearMaster)\n        ai_->SetMaster(nullptr);\n    if (plan.leaveReset)\n        ai_->RequestGroupAi(group_ai_refresh::LeaveReset);\n    if (plan.kept && ai_->GetBot())\n        GroupLine(ai_->GetBot(), groupArbiter_, \"ev=keep_player_master serial=%u\", unsigned(groupSerial_));\n    roleByHandler_ = false;")
+set(N_UNDO "void Supervisor::UndoFollow()\n{\n    ai_->SetQuestGroupRole(0);\n    bool const keepKey = sPlayerbotAIConfig.supervisorKeepPlayerMaster != 0;\n    UndoFollowPlan const plan = PlanUndoFollow(keepKey, keepKey && ai_->HasRealPlayerMaster());\n    if (plan.clearMaster && UndoClearsMaster(groupType_, MasterLow(ai_), leaderLow_))\n        ai_->SetMaster(nullptr);\n    if (plan.leaveReset)\n        ai_->RequestGroupAi(group_ai_refresh::LeaveReset);\n    if (plan.kept && ai_->GetBot())\n        GroupLine(ai_->GetBot(), groupArbiter_, \"ev=keep_player_master serial=%u\", unsigned(groupSerial_));\n    roleByHandler_ = false;")
 set(N_TEST_CALL "    TestKeepPlayerMaster();\n    std::cout << \"supervisor_group_policy_tests: OK")
 
 # ---- checks ----------------------------------------------------------------------------------------------------------------
@@ -191,7 +191,8 @@ expect_reason("plan keeps without the key" "${r}" "PlanUndoFollow keeps not only
 string(REPLACE "PlanUndoFollow(keepKey, keepKey && ai_->HasRealPlayerMaster())" "PlanUndoFollow(keepKey, ai_->HasRealPlayerMaster())" m "${group_cpp}")
 check_undo("${m}" r)
 expect_reason("master read at key 0" "${r}" "UndoFollow body changed")
-string(REPLACE "    if (plan.clearMaster)\n        ai_->SetMaster(nullptr);" "    ai_->SetMaster(nullptr);" m "${group_cpp}")
+# twow-repo#751 part A (T34): the guard also carries UndoClearsMaster (CLI-Projekt (c)); the probe drops the whole guard.
+string(REPLACE "    if (plan.clearMaster && UndoClearsMaster(groupType_, MasterLow(ai_), leaderLow_))\n        ai_->SetMaster(nullptr);" "    ai_->SetMaster(nullptr);" m "${group_cpp}")
 check_undo("${m}" r)
 expect_reason("unguarded SetMaster" "${r}" "UndoFollow body changed")
 string(REPLACE "    if (plan.leaveReset)\n        ai_->RequestGroupAi(group_ai_refresh::LeaveReset);" "    ai_->RequestGroupAi(group_ai_refresh::LeaveReset);" m "${group_cpp}")

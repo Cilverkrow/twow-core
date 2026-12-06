@@ -7,6 +7,7 @@
 #include "playerbot/GroupOpTiming.h"
 #include "playerbot/ThreadCpuClock.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/DungeonGroupLink.h"   // twow-repo#751 part A (T34): the DUNGEON join permit (LiveFromConfig)
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/Action.h"
 #include "Group/Group.h"
@@ -1012,15 +1013,17 @@ bool QueueManagerJoin(std::uint32_t inviteeLow, std::uint32_t inviterLow, std::u
     Player* inviter = FindPlayer(inviterLow);
     PlayerbotAI* inviteeAi = invitee ? GetBotAI(invitee) : nullptr;
     PlayerbotAI* inviterAi = inviter ? GetBotAI(inviter) : nullptr;
-    // DUNGEON groups come with T34; a bot cannot invite itself.
-    if (!inviteeAi || !inviterAi || inviteeLow == inviterLow || type == group_mgr::GroupType::Dungeon)
+    // DUNGEON only while the T34 gate is live (twow-repo#751 part A, plan 2.6, OB-10 Q4 (a)); a bot cannot invite itself.
+    if (!inviteeAi || !inviterAi || inviteeLow == inviterLow || (type == group_mgr::GroupType::Dungeon && !dungeon_link::LiveFromConfig()))
     {
         ++c.refused[J];
         return false;
     }
     Op op;
     op.kind = OpKind::Join;
-    op.reason = ManagerJoinReason(type == group_mgr::GroupType::Quest);
+    // twow-repo#751 part A (T34, OB-10 Q4 (a)): a DUNGEON join takes the QUEST join path (QuestGroups.MaxSize, same map and
+    // RecruitRadius, group loot); ADHOC unchanged.
+    op.reason = ManagerJoinReason(type != group_mgr::GroupType::Adhoc);
     op.source = std::uint8_t(OpSource::Manager);
     op.objective = objective;
     op.bot = inviteeLow;

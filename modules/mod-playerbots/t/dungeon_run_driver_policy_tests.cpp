@@ -153,6 +153,9 @@ int main()
     s.releasedAt = now + 10;
     Require(NextExitStep(s, 0, false, now + 11) == ExitStep::AwaitDisband, "no reset before the ack");
     Require(NextExitStep(s, 0, false, now + 10 + DisbandAckSeconds) == ExitStep::DisbandTimeout, "disband timeout");
+    // twow-repo#751 part A (T34, OB-10): the ack window covers A's ~160 s worst case; an ack at 160 s still finds the run.
+    Require(DisbandAckSeconds == 180 && DisbandAckSeconds > 160, "disband ack window above A's 160 s worst case");
+    Require(NextExitStep(s, 0, false, now + 10 + 160) == ExitStep::AwaitDisband, "no disband timeout at 160 s");
     s.disbanded = true;
     Require(NextExitStep(s, 0, false, now + 12) == ExitStep::Reset, "reset after the ack");
 

@@ -169,7 +169,7 @@ function(check_switch out)
       "conf_dist|\nAiPlayerbot.BotGroups.Manager.Types = 0\n"
       "gm_policy|    return statusSeconds ? SanitizeTypes(types) : 0u;"
       "gm_policy|    return SanitizeTypes(types) != 0 && Applies(mode, guidLow);"
-      "gm_policy|constexpr std::uint32_t kTypesActive = kTypeAdhoc | kTypeQuest;")
+      "gm_policy|constexpr std::uint32_t kTypesActive = kTypeAdhoc | kTypeQuest | kTypeDungeon;")
     string(FIND "${pair}" "|" bar)
     string(SUBSTRING "${pair}" 0 ${bar} var)
     math(EXPR bar "${bar} + 1")
@@ -309,7 +309,7 @@ endfunction()
 function(check_pure out)
   string(REGEX MATCHALL "#include [<\"][^>\"]+[>\"]" includes "${dpol}")
   foreach(inc IN LISTS includes)
-    if(NOT inc MATCHES "^#include (\"(GroupManagerPolicy|ManagerInboxPolicy|GroupGatherPolicy|AdhocGroupPolicy|QuestGroupPolicy|SupervisorPolicy|GroupOpPolicy|GroupDeadQuestPolicy|LeadProbePolicy|KeepTogetherPolicy)\\.h\"|<(algorithm|atomic|cstddef|cstdint|cstdio|cstring|iterator|mutex|unordered_map|vector)>)$")
+    if(NOT inc MATCHES "^#include (\"(GroupManagerPolicy|ManagerInboxPolicy|GroupGatherPolicy|AdhocGroupPolicy|QuestGroupPolicy|SupervisorPolicy|GroupOpPolicy|GroupDeadQuestPolicy|LeadProbePolicy|KeepTogetherPolicy|DungeonGroupPolicy)\\.h\"|<(algorithm|atomic|cstddef|cstdint|cstdio|cstring|iterator|mutex|unordered_map|vector)>)$")
       set(${out} "pure: GroupDirectivePolicy.h has a non-pure include: ${inc}" PARENT_SCOPE)
       return()
     endif()
@@ -591,8 +591,9 @@ function(check_serial out)
   count_text("${dcode}" "nextSeq_ =" n_seq)
   count_text("${dcode}" "nextSerial_ =" n_serial)
   count_text("${dcode}" "std::uint32_t const seq = NextSeq();" n_next)
-  if(NOT n_seq EQUAL 1 OR NOT n_serial EQUAL 2 OR NOT n_next EQUAL 2)
-    set(${out} "serial: a reset or another writer of the counters (nextSeq_ = ${n_seq}, nextSerial_ = ${n_serial}, NextSeq() users ${n_next}; 1, 2 and 2 expected)" PARENT_SCOPE)
+  # twow-repo#751 part A (T34, design note v0.3 section 2): the third NextSeq user is SendLeg, the DUNGEON leg Update (verb 2).
+  if(NOT n_seq EQUAL 1 OR NOT n_serial EQUAL 2 OR NOT n_next EQUAL 3)
+    set(${out} "serial: a reset or another writer of the counters (nextSeq_ = ${n_seq}, nextSerial_ = ${n_serial}, NextSeq() users ${n_next}; 1, 2 and 3 expected)" PARENT_SCOPE)
     return()
   endif()
   # The engine lives as long as the process: one static manager, never assigned or re-made.
@@ -1059,7 +1060,7 @@ probe(config_cpp "            {\"BotGroups.Manager.StatusSeconds\", Value(botGro
   "            {\"BotGroups.Manager.Types\", Value(botGroupsManagerTypes)},\n            {\"BotGroups.Manager.StatusSeconds\", Value(botGroupsManagerStatusSeconds)},\n" check_switch "echo entry" "echo out of order")
 probe(gm_policy "    return statusSeconds ? SanitizeTypes(types) : 0u;" "    return SanitizeTypes(types);" check_switch "switch: gm_policy" "Types without StatusSeconds (F9)")
 probe(config_cpp "        uint32 const masked = typesRaw < 0 ? 0u : ai::group_mgr::SanitizeTypes(botGroupsManagerTypes);"
-  "        uint32 const masked = ai::group_mgr::SanitizeTypes(botGroupsManagerTypes);" check_switch "switch: config_cpp" "a negative Types masked to 3 instead of 0")
+  "        uint32 const masked = ai::group_mgr::SanitizeTypes(botGroupsManagerTypes);" check_switch "switch: config_cpp" "a negative Types masked to 7 instead of 0")
 probe(config_cpp "    botGroupsManagerTypes = uint32(config.GetIntDefault(\"AiPlayerbot.BotGroups.Manager.Types\", 0));\n    int32 const typesRaw = int32(botGroupsManagerTypes);"
   "    int32 const typesRaw = int32(config.GetIntDefault(\"AiPlayerbot.BotGroups.Manager.Types\", 0));\n    botGroupsManagerTypes = typesRaw > 0 ? uint32(typesRaw) : 0u;" check_switch "switch: config_cpp" "the member not read straight from the key (config_echo)")
 # (b) the no-op.
@@ -1181,7 +1182,8 @@ expect_reason("a second gatherKind in DirectiveBits" "${r}" "gather: DirectiveBi
 string(REPLACE "    bool gatherFlag = false;" "" m "${dpol}")
 check_gather_bits("${m}" r)
 expect_reason("gatherFlag gone from DirectiveBits" "${r}" "gather: DirectiveBits names")
-string(REPLACE "d.verb != Verb::Exit ? ((std::uint32_t(d.gatherKind)" "true ? ((std::uint32_t(d.gatherKind)" m "${dpol}")
+# twow-repo#751 part A (T34): Pack carries the b9-12 leg in front of the gather bits (anchor follows the new pack line).
+string(REPLACE "d.verb != Verb::Exit ? leg | ((std::uint32_t(d.gatherKind)" "true ? leg | ((std::uint32_t(d.gatherKind)" m "${dpol}")
 check_gather_bits("${m}" r)
 expect_reason("Pack writes the gather bits for an Exit too" "${r}" "gather: pack does not touch")
 string(REPLACE "    if (d.verb != Verb::Exit)\n    {\n        d.gatherKind" "    if (true)\n    {\n        d.gatherKind" m "${dpol}")

@@ -53,11 +53,21 @@ inline char const* TypeName(GroupType type)
 }
 
 // ---- T30-1: AiPlayerbot.BotGroups.Manager.Types (design T30 v1.1 5.1, default 0) -------------------------------------------
-// A bit mask, bit = 1 << GroupType: 1 ADHOC, 2 QUEST. 4 DUNGEON (T34) and 8 FIXED (T31) are reserved and not active yet, so
-// they are masked like any unknown bit (the loader writes one error line). 0 = the manager forms nothing and no gate blocks.
+// A bit mask, bit = 1 << GroupType: 1 ADHOC, 2 QUEST, 4 DUNGEON (T34, twow-repo#751 part A). 8 FIXED (T31) is reserved and not
+// active yet, so it is masked like any unknown bit (the loader writes one error line). 0 = the manager forms nothing and no gate
+// blocks.
 constexpr std::uint32_t kTypeAdhoc = 1u << std::uint32_t(GroupType::Adhoc);
 constexpr std::uint32_t kTypeQuest = 1u << std::uint32_t(GroupType::Quest);
-constexpr std::uint32_t kTypesActive = kTypeAdhoc | kTypeQuest;
+constexpr std::uint32_t kTypeDungeon = 1u << std::uint32_t(GroupType::Dungeon);
+constexpr std::uint32_t kTypesActive = kTypeAdhoc | kTypeQuest | kTypeDungeon;
+
+// T34 Q1 (a) (OB-10 05.12.2026): DUNGEON needs the #751 part B driver (AiPlayerbot.DungeonRun.Enable) and the QUEST join path
+// at full size (QuestGroups.MaxSize 5, Q4 (a)). Without them the loader clears bit 4 (one error line), so Types 4 alone never
+// makes Owns() true while no DUNGEON group can form (fail closed).
+inline std::uint32_t DungeonTypeAllowed(std::uint32_t types, bool dungeonRunEnable, std::uint32_t questMaxSize)
+{
+    return (dungeonRunEnable && questMaxSize >= 5) ? types : (types & ~kTypeDungeon);
+}
 
 inline bool TypesValid(std::uint32_t raw)
 {

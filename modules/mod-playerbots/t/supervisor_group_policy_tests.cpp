@@ -87,6 +87,7 @@ struct Bot
     bool groupHeld = false;
     std::uint16_t groupSerial = 0;
     std::uint32_t groupQuest = 0;
+    std::uint8_t groupType = 0;   // twow-repo#751 part A (T34): the held group's type (QuestGoal gate of the getters below)
     std::uint32_t leaderLow = 0;
     std::uint8_t gatherKind = 0;
     bool gatherFlag = false;
@@ -147,9 +148,15 @@ struct Bot
         ++cnt.v[std::size_t(f)];
     }
 
+    // As Supervisor.h: a quest id only for Adhoc / Quest (QuestGoal() = QuestGoalType(groupType_), twow-repo#751 part A, T34).
     std::uint32_t GroupGoalQuest() const
     {
-        return mode == Mode::Group ? groupQuest : 0;
+        return mode == Mode::Group && QuestGoalType(groupType) ? groupQuest : 0;
+    }
+
+    std::uint32_t KeepHeldQuest(bool keepHeld) const
+    {
+        return mode == Mode::Group && keepHeld && QuestGoalType(groupType) ? groupQuest : 0;
     }
 
     bool Switch(Mode to, Requester who)
@@ -262,6 +269,7 @@ struct Bot
         groupHeld = false;
         groupSerial = 0;
         groupQuest = 0;
+        groupType = 0;
         leaderLow = 0;
         followPhase = std::uint8_t(FollowPhase::None);
         OrphanReset(orphanFalseSinceMs, orphanNextAskMs);
@@ -287,6 +295,7 @@ struct Bot
         groupHeld = true;
         groupSerial = d.serial;
         groupQuest = e.c;
+        groupType = std::uint8_t(d.type);
         gatherKind = d.gatherKind;
         gatherFlag = d.gatherFlag;
         leaderLow = newLeader;
@@ -661,7 +670,7 @@ void TestEnterOrder()
     // every check failing at once: the first in the order wins, then peel one at a time
     EnterFacts g = f;
     g.arbiter2 = false;
-    g.type = std::uint8_t(gm::GroupType::Dungeon);
+    g.type = std::uint8_t(gm::kGroupTypes);   // twow-repo#751 part A (T34): Dungeon is a mode now; 3 is the type the manager lacks
     g.inRescue = true;
     g.roleNotByHandler = true;
     g.startZoneHold = true;
@@ -699,9 +708,11 @@ void TestEnterOrder()
     Require(IsAck(EnterCheck(g), mi::kAckRefused, gm::kAckReasonFocusConflict), "(4) 3/25");
     g.focusQuest = 500;
     Require(IsAck(EnterCheck(g), mi::kAckApplied, kNone), "focus on c: 2/0");
-    g.type = std::uint8_t(gm::GroupType::Dungeon);
+    g.type = std::uint8_t(gm::kGroupTypes);
     g.sameSerial = true;
     Require(!EnterIdempotent(g), "a bad type is never idempotent");
+    g.type = std::uint8_t(gm::GroupType::Dungeon);
+    Require(!EnterIdempotent(g), "a Dungeon group with its gate off is never idempotent (T34)");
 
     // Decide mapped to the ack
     Require(IsAck(AckFromDecide(Decide(Mode::Quest, Mode::Group, Requester::GroupMgr, Phase::Plan, 0, kCad)), mi::kAckApplied, kNone),
@@ -1172,7 +1183,9 @@ void TestRefusals()
     b.focus = 0;
     b.Mail(Directive(7, gm::Verb::Enter, 7, 500, gm::GroupType::Dungeon));
     b.Tick(7000);
-    Require(IsAck(b.acks.back(), mi::kAckRefused, std::uint8_t(Deny::NotAMode)), "a dungeon type: 3/2");
+    // twow-repo#751 part A (T34, CLI-Projekt 2): the model's gate is off (no Types bit 4 / no start hook): 3/29, no reason field
+    Require(IsAck(b.acks.back(), mi::kAckRefused, gm::kAckReasonDungeonOff) && b.mode == Mode::Quest && !b.groupHeld,
+        "a dungeon type with its gate off: 3/29");
     b.writeOk = false;
     b.Mail(Directive(8, gm::Verb::Enter, 7, 500));
     b.Tick(8000);
@@ -1444,6 +1457,622 @@ void TestReleaseAndHandler()
     g_handlerKey = 0;
 }
 
+// ---- twow-repo#751 part A (T34, design note v0.3 sections 1-4 and 6; OB-10 + CLI-Projekt conditions 1-5, 06.12.2026) ----------
+EnterFacts DungeonEnter()
+{
+    EnterFacts f;
+    f.arbiter2 = true;
+    f.handlerOn = true;
+    f.type = std::uint8_t(gm::GroupType::Dungeon);
+    f.dungeonGate = true;
+    f.leg = gm::DungeonLeg::Follow;
+    f.c = 4711;   // an areatrigger id, never in the quest log
+    return f;
+}
+
+void TestDungeonEnter()
+{
+    // the gate as the bot sees it: Types bit 4 (sanitized) AND part B's start hook
+    Require(DungeonGateLive(gm::kTypeDungeon, true) && DungeonGateLive(gm::kTypesActive, true), "gate: Dungeon type on + hook = live");
+    Require(!DungeonGateLive(gm::kTypeDungeon, false), "gate: no start hook = off");
+    Require(!DungeonGateLive(gm::kTypeAdhoc | gm::kTypeQuest, true) && !DungeonGateLive(0, true), "gate: Types without bit 4 = off");
+    Require(QuestGoalType(std::uint8_t(gm::GroupType::Adhoc)) && QuestGoalType(std::uint8_t(gm::GroupType::Quest)) &&
+        !QuestGoalType(std::uint8_t(gm::GroupType::Dungeon)) && !QuestGoalType(std::uint8_t(gm::kGroupTypes)),
+        "c is a quest id for Adhoc / Quest only");
+
+    // gate on: 2/0 with c not in the log and a focus elsewhere (checks (3)/(4) skipped)
+    EnterFacts f = DungeonEnter();
+    f.goalInLog = false;
+    f.goalDone = true;
+    f.goalTurnedIn = true;
+    f.focusQuest = 99;
+    Require(IsAck(EnterCheck(f), mi::kAckApplied, kNone), "Dungeon, gate on: 2/0, (3)/(4) skipped");
+    f.c = 0;
+    Require(IsAck(EnterCheck(f), mi::kAckApplied, kNone), "Dungeon: c 0 is not a goal_not_in_log (no quest id)");
+    f.c = 4711;
+    // gate off: 3/29 dungeon_off, after 3/22 and before everything else
+    f.dungeonGate = false;
+    f.inRescue = true;
+    f.roleNotByHandler = true;
+    Require(IsAck(EnterCheck(f), mi::kAckRefused, gm::kAckReasonDungeonOff), "Dungeon, gate off: 3/29");
+    f.arbiter2 = false;
+    Require(IsAck(EnterCheck(f), mi::kAckRefused, gm::kAckReasonArbiterOff), "arbiter off still first: 3/22");
+    f.arbiter2 = true;
+    f.dungeonGate = true;
+    // (1) and (2) still apply
+    Require(IsAck(EnterCheck(f), mi::kAckRefused, std::uint8_t(Deny::RescueFirst)), "Dungeon in RESCUE: 3/7");
+    f.inRescue = false;
+    Require(IsAck(EnterCheck(f), mi::kAckRefused, gm::kAckReasonLegacyGroupRole), "Dungeon (1): 3/21");
+    f.roleNotByHandler = false;
+    f.startZoneHold = true;
+    Require(IsAck(EnterCheck(f), mi::kAckRefused, gm::kAckReasonStartZoneHold), "Dungeon (2): 3/16");
+    f.startZoneHold = false;
+    Require(IsAck(EnterCheck(f), mi::kAckApplied, kNone), "Dungeon all clear: 2/0");
+    // the Quest path is unchanged by the gate fields
+    EnterFacts q = f;
+    q.type = std::uint8_t(gm::GroupType::Quest);
+    q.dungeonGate = false;
+    Require(IsAck(EnterCheck(q), mi::kAckRefused, gm::kAckReasonGoalNotInLog), "Quest: (3) still applies, gate ignored");
+
+    // the total leg decoding: 0..5 on Dungeon are legs, 6..15 and any leg on another type are 3/30 (no movement)
+    for (std::uint8_t raw = 0; raw < 16; ++raw)
+    {
+        EnterFacts d = DungeonEnter();
+        d.leg = gm::DungeonLegOf(gm::GroupType::Dungeon, raw);
+        bool const known = raw <= 5;
+        Require(known ? IsAck(EnterCheck(d), mi::kAckApplied, kNone) : IsAck(EnterCheck(d), mi::kAckRefused, gm::kAckReasonLegUnknown),
+            "Dungeon leg 0..5 known, 6..15 3/30");
+        Require(known || DungeonMoveOf(d.leg) == DungeonMove::None, "an unknown leg moves nothing");
+        EnterFacts o = DungeonEnter();
+        o.type = std::uint8_t(gm::GroupType::Quest);
+        o.goalInLog = true;
+        o.c = 500;
+        o.leg = gm::DungeonLegOf(gm::GroupType::Quest, raw);
+        Require(raw == 0 ? IsAck(EnterCheck(o), mi::kAckApplied, kNone) : IsAck(EnterCheck(o), mi::kAckRefused, gm::kAckReasonLegUnknown),
+            "a leg on a Quest directive: 3/30");
+    }
+    // review rb-8 (CLI-GRP 06.12.2026): 3/30 comes before 3/7 (RESCUE) and before the idempotent 2/0 (GROUP, same serial)
+    EnterFacts r = DungeonEnter();
+    r.leg = gm::DungeonLegOf(gm::GroupType::Dungeon, 9);
+    r.inRescue = true;
+    Require(IsAck(EnterCheck(r), mi::kAckRefused, gm::kAckReasonLegUnknown), "Unknown leg in RESCUE: 3/30 before 3/7");
+    r.inRescue = false;
+    r.inGroup = true;
+    r.sameSerial = true;
+    Require(IsAck(EnterCheck(r), mi::kAckRefused, gm::kAckReasonLegUnknown) && !EnterIdempotent(r) && !EnterIsMove(r),
+        "Unknown leg in GROUP, same serial: 3/30 before the idempotent 2/0");
+    EnterFacts rq = r;
+    rq.type = std::uint8_t(gm::GroupType::Quest);
+    rq.goalInLog = true;
+    rq.c = 500;
+    rq.leg = gm::DungeonLegOf(gm::GroupType::Quest, 1);
+    Require(IsAck(EnterCheck(rq), mi::kAckRefused, gm::kAckReasonLegUnknown) && !EnterIdempotent(rq),
+        "a leg on a Quest Enter in GROUP, same serial: 3/30 before the idempotent 2/0");
+    rq.inGroup = false;
+    rq.sameSerial = false;
+    rq.inRescue = true;
+    Require(IsAck(EnterCheck(rq), mi::kAckRefused, gm::kAckReasonLegUnknown), "a leg on a Quest Enter in RESCUE: 3/30 before 3/7");
+    // the wire: b9-12 of a non-Dungeon Enter decode to Unknown; a Dungeon Enter carries its leg
+    gm::DirectiveBits w;
+    w.verb = gm::Verb::Enter;
+    w.type = gm::GroupType::Quest;
+    w.serial = 7;
+    gm::DirectiveBits const qd = gm::UnpackDirective(gm::PackDirective(w) | (3u << 9));
+    Require(gm::DungeonLegOf(qd.type, qd.leg) == gm::DungeonLeg::Unknown, "raw leg bits on a Quest Enter: Unknown");
+    w.type = gm::GroupType::Dungeon;
+    w.leg = std::uint8_t(gm::DungeonLeg::Wave2);
+    gm::DirectiveBits const dd = gm::UnpackDirective(gm::PackDirective(w));
+    Require(gm::DungeonLegOf(dd.type, dd.leg) == gm::DungeonLeg::Wave2, "a Dungeon Enter carries its leg");
+    Require(gm::AckReasonName(gm::kAckReasonDungeonOff) == std::string("dungeon_off") &&
+        gm::AckReasonName(gm::kAckReasonLegUnknown) == std::string("leg_unknown"), "ack reason names 29 / 30");
+    GrpField rf = GrpField::Count;
+    Require(!ReasonField(gm::kAckReasonDungeonOff, rf) && !ReasonField(gm::kAckReasonLegUnknown, rf),
+        "29 / 30 add no grp field (key 0 byte-identical)");
+}
+
+void TestDungeonUpdate()
+{
+    // a same-serial Update: ChangeCheck 2/0, only the leg and c change (DungeonLegApply); ack, role and membership are not
+    // its parameters
+    ChangeFacts c;
+    c.arbiter2 = true;
+    c.handlerOn = true;
+    c.inGroup = true;
+    c.sameSerial = true;
+    c.leg = gm::DungeonLeg::Meeting;
+    Require(IsAck(ChangeCheck(c), mi::kAckApplied, kNone), "same-serial leg Update: 2/0");
+    c.leg = gm::DungeonLegOf(gm::GroupType::Dungeon, 9);
+    Require(IsAck(ChangeCheck(c), mi::kAckRefused, gm::kAckReasonLegUnknown), "an Update with an unknown leg: 3/30");
+    c.leg = gm::DungeonLegOf(gm::GroupType::Quest, 2);
+    Require(IsAck(ChangeCheck(c), mi::kAckRefused, gm::kAckReasonLegUnknown), "an Update with a leg on Quest: 3/30");
+    c.leg = gm::DungeonLeg::Meeting;
+    c.sameSerial = false;
+    Require(IsAck(ChangeCheck(c), mi::kAckRefused, gm::kAckReasonNoOpenGroup), "a new serial is never an Update: 3/20");
+    c.sameSerial = true;
+    c.inGroup = false;
+    Require(IsAck(ChangeCheck(c), mi::kAckRefused, gm::kAckReasonNoOpenGroup), "an Update outside GROUP: 3/20");
+
+    // a new serial as an Enter in GROUP is the move path, the same serial the idempotent 2/0
+    EnterFacts f = DungeonEnter();
+    f.inGroup = true;
+    f.sameSerial = true;
+    Require(EnterIdempotent(f) && !EnterIsMove(f), "Dungeon Enter, same serial: idempotent");
+    f.sameSerial = false;
+    Require(!EnterIdempotent(f) && EnterIsMove(f), "Dungeon Enter, new serial: the move");
+
+    // DungeonLegApply: the leg clock and the one-shots
+    DungeonLegState s;
+    s.leg = std::uint8_t(gm::DungeonLeg::Follow);
+    s.legSinceMs = 1000;
+    Require(DungeonLegApply(s, gm::DungeonLeg::Meeting, 4711, 2000) && s.leg == 1 && s.trigger == 4711 && s.legSinceMs == 2000,
+        "leg 0 -> 1: leg, c and the clock change");
+    s.fired = true;
+    s.homebound = true;
+    Require(!DungeonLegApply(s, gm::DungeonLeg::Meeting, 4711, 3000) && s.legSinceMs == 2000 && s.fired && s.homebound,
+        "the same leg and c again: nothing changes (no clock restart, one-shot kept)");
+    Require(!DungeonLegApply(s, gm::DungeonLeg::Meeting, 4712, 4000) && s.trigger == 4712 && !s.fired && s.homebound &&
+        s.legSinceMs == 2000, "a new c alone: the trigger one-shot re-arms, the clock runs on");
+    s.fired = true;
+    Require(DungeonLegApply(s, gm::DungeonLeg::Exit, 99, 5000) && s.leg == 5 && !s.fired && !s.homebound && s.legSinceMs == 5000,
+        "a new leg: clock restart, one-shots re-armed");
+}
+
+void TestDungeonLeg()
+{
+    // what the bot itself does per leg; the run hold (4) and Unknown write no follow and no move (CLI-Projekt 5)
+    Require(DungeonMoveOf(gm::DungeonLeg::Follow) == DungeonMove::Follow, "leg 0: follow");
+    Require(DungeonMoveOf(gm::DungeonLeg::Meeting) == DungeonMove::Point, "leg 1: the anchor");
+    Require(DungeonMoveOf(gm::DungeonLeg::Wave1) == DungeonMove::Entry && DungeonMoveOf(gm::DungeonLeg::Wave2) == DungeonMove::Entry,
+        "legs 2/3: entry");
+    Require(DungeonMoveOf(gm::DungeonLeg::Hold) == DungeonMove::None, "leg 4: no follow, no move");
+    Require(DungeonMoveOf(gm::DungeonLeg::Exit) == DungeonMove::Exit, "leg 5: exit");
+    Require(DungeonMoveOf(gm::DungeonLeg::Unknown) == DungeonMove::None, "unknown: no movement");
+
+    // own facts only: outside a dungeon the bot's map never counts as the dungeon map (map 0 is a continent)
+    Require(OwnDungeonMap(true, 36) == 36 && OwnDungeonMap(false, 0) == kNoDungeonMap && OwnDungeonMap(false, 36) == kNoDungeonMap,
+        "OwnDungeonMap");
+
+    // leg 5 fallback: kExitHomebindSec after the leg started, still inside and alive, once
+    std::uint32_t const due = gm::kExitHomebindSec * 1000u;
+    Require(!ExitHomebindDue(gm::DungeonLeg::Exit, true, true, false, 1000, 1000 + due - 1), "homebind: not before the clock");
+    Require(ExitHomebindDue(gm::DungeonLeg::Exit, true, true, false, 1000, 1000 + due), "homebind: due at the clock");
+    Require(!ExitHomebindDue(gm::DungeonLeg::Exit, true, true, true, 1000, 1000 + 2 * due), "homebind: once");
+    Require(!ExitHomebindDue(gm::DungeonLeg::Exit, false, true, false, 1000, 1000 + due), "homebind: not when already outside");
+    Require(!ExitHomebindDue(gm::DungeonLeg::Exit, true, false, false, 1000, 1000 + due), "homebind: a dead bot releases first");
+    Require(!ExitHomebindDue(gm::DungeonLeg::Hold, true, true, false, 1000, 1000 + due), "homebind: leg 5 only");
+    Require(ExitHomebindDue(gm::DungeonLeg::Exit, true, true, false, 0xFFFFFF00u, 0xFFFFFF00u + due), "homebind: clock wrap");
+}
+
+// twow-repo#751 part A (T34, review rb-1, CLI-GRP 06.12.2026): leg 5 while in RESCUE is kept; after revive the exit step runs. A
+// held DUNGEON group takes its same-serial leg Update in RESCUE (2/0, only stored: ChangeGroup returns before the move), the
+// revival (RESCUE -> GROUP) runs ApplyMove with the stored leg; a denied write keeps the leg (the per-second step writes again).
+void TestDungeonRescueLeg()
+{
+    ChangeFacts c;
+    c.arbiter2 = true;
+    c.handlerOn = true;
+    c.inGroup = false;   // dead: RESCUE with the held DUNGEON group
+    c.inRescueHeld = true;
+    c.dungeonHeld = true;
+    c.sameSerial = true;
+    c.leg = gm::DungeonLeg::Exit;
+    Require(IsAck(ChangeCheck(c), mi::kAckApplied, kNone) && ChangeDeferredInRescue(c),
+        "leg 5 in RESCUE: 2/0, stored, the move deferred to RESCUE -> GROUP");
+    // the bot died in the run hold; the leg 5 Update arrives while it is dead
+    DungeonLegState s;
+    s.leg = std::uint8_t(gm::DungeonLeg::Hold);
+    s.legSinceMs = 1000;
+    Require(DungeonLegApply(s, c.leg, 4712, 5000) && s.leg == std::uint8_t(gm::DungeonLeg::Exit) && s.trigger == 4712 && !s.fired &&
+        !s.homebound && s.legSinceMs == 5000, "leg 5 in RESCUE is kept: leg, exit trigger, clock");
+    Require(RescueReturn(true, false, true, true) == RescueEnd::Stay && s.leg == std::uint8_t(gm::DungeonLeg::Exit),
+        "still dead: RESCUE stays, leg 5 stays");
+    // revived inside (a healer, a soulstone): back to GROUP, whose ApplyMove runs the stored leg
+    Require(RescueReturn(true, true, true, true) == RescueEnd::ToGroup, "revived with the held group: RESCUE -> GROUP");
+    Require(DungeonMoveOf(gm::DungeonLeg(s.leg)) == DungeonMove::Exit && !s.fired,
+        "after revive the exit step runs (the exit trigger not yet fired)");
+    std::uint32_t const due = gm::kExitHomebindSec * 1000u;
+    Require(!ExitHomebindDue(gm::DungeonLeg(s.leg), true, true, s.homebound, s.legSinceMs, 5000 + due - 1) &&
+        ExitHomebindDue(gm::DungeonLeg(s.leg), true, true, s.homebound, s.legSinceMs, 5000 + due),
+        "the homebind fallback counts from the leg 5 Update, also when it came in RESCUE");
+
+    // the limits: only a held DUNGEON group, only its serial, only a known leg, the arbiter first; GROUP moves at once
+    ChangeFacts q = c;
+    q.dungeonHeld = false;
+    Require(IsAck(ChangeCheck(q), mi::kAckRefused, gm::kAckReasonNoOpenGroup) && !ChangeDeferredInRescue(q),
+        "an Update in RESCUE for a Quest / Adhoc group: 3/20 as before");
+    ChangeFacts n = c;
+    n.sameSerial = false;
+    Require(IsAck(ChangeCheck(n), mi::kAckRefused, gm::kAckReasonNoOpenGroup), "another serial in RESCUE: 3/20");
+    ChangeFacts u = c;
+    u.leg = gm::DungeonLegOf(gm::GroupType::Dungeon, 9);
+    Require(IsAck(ChangeCheck(u), mi::kAckRefused, gm::kAckReasonLegUnknown), "an Unknown leg in RESCUE: 3/30");
+    ChangeFacts a = c;
+    a.arbiter2 = false;
+    Require(IsAck(ChangeCheck(a), mi::kAckRefused, gm::kAckReasonArbiterOff), "arbiter off in RESCUE: 3/22 first");
+    ChangeFacts g = c;
+    g.inGroup = true;
+    g.inRescueHeld = false;
+    Require(IsAck(ChangeCheck(g), mi::kAckApplied, kNone) && !ChangeDeferredInRescue(g), "the same leg Update in GROUP: 2/0, moves now");
+    ChangeFacts o = c;
+    o.inRescueHeld = false;
+    Require(IsAck(ChangeCheck(o), mi::kAckRefused, gm::kAckReasonNoOpenGroup), "a DUNGEON group neither in GROUP nor RESCUE: 3/20");
+
+    // a denied own write: a gather Update rolls back (3/23), a DUNGEON leg Update keeps its leg (2/0)
+    Require(ChangeRollsBack(false, false) && !ChangeRollsBack(false, true), "gather Update: rolled back only when the write is denied");
+    Require(!ChangeRollsBack(true, false) && !ChangeRollsBack(true, true), "DUNGEON leg Update: the leg is kept on a denied write");
+}
+
+// twow-repo#751 part A (T34, review rb-7): a DUNGEON line prints trigger=<c>; Adhoc / Quest keep their key and goal quest.
+void TestGoalLineKey()
+{
+    for (gm::GroupType type : {gm::GroupType::Adhoc, gm::GroupType::Quest})
+    {
+        std::uint8_t const t = std::uint8_t(type);
+        Require(GoalKey(t, "quest") == std::string("quest") && GoalKey(t, "c") == std::string("c") && GoalValue(t, 500, 4711) == 500,
+            "Adhoc / Quest lines: key and value as before T34");
+    }
+    std::uint8_t const d = std::uint8_t(gm::GroupType::Dungeon);
+    Require(GoalKey(d, "quest") == std::string("trigger") && GoalKey(d, "c") == std::string("trigger") && GoalValue(d, 0, 4711) == 4711,
+        "Dungeon lines: trigger=<c>");
+}
+
+// CLI-Projekt (06.12.2026): a positive test over ALL types. Adhoc and Quest with b9-12 = 0 move exactly as before T34: the leg
+// decodes to Follow, the type is no DUNGEON type, so ApplyMove's leg dispatch (DungeonType && DungeonMoveOf != Follow; its text
+// is pinned by the a3s3_supervisor_group contract, T34_DISPATCH) never takes them, and ChooseMove decides as before. The checks
+// of Enter and Update and the line key are those of before T34. A DUNGEON group moves by its leg (design note v0.3 section 1).
+void TestMoveAllTypes()
+{
+    for (gm::GroupType type : {gm::GroupType::Adhoc, gm::GroupType::Quest})
+    {
+        std::uint8_t const t = std::uint8_t(type);
+        gm::DungeonLeg const leg = gm::DungeonLegOf(type, 0);
+        bool const byLeg = DungeonType(t) && DungeonMoveOf(leg) != DungeonMove::Follow;   // the ApplyMove dispatch
+        Require(leg == gm::DungeonLeg::Follow && DungeonMoveOf(leg) == DungeonMove::Follow && !byLeg && QuestGoalType(t) &&
+            !gm::LegWritesNoMove(leg), "Adhoc / Quest, b9-12 = 0: no leg move, the quest goal reads stay on");
+        // the move decision before T34 (ChooseMove, not touched by T34)
+        for (std::uint8_t kind = 0; kind < 4; ++kind)
+            Require(ChooseMove(false, kind, true) == MoveKind::LeaderTravel && ChooseMove(false, kind, false) == MoveKind::Follow,
+                "Adhoc / Quest flag 0: the leader travels, the others follow");
+        Require(ChooseMove(true, kGatherAtLeader, false) == MoveKind::PointGo && ChooseMove(true, kGatherMeet, true, true) ==
+            MoveKind::PointWait && ChooseMove(true, kGatherMeet, true) == MoveKind::PointGo, "Adhoc / Quest gather points as before");
+        // Enter: the leg field passes, checks (3)/(4) still apply
+        EnterFacts f;
+        f.arbiter2 = true;
+        f.handlerOn = true;
+        f.type = t;
+        f.goalInLog = true;
+        f.c = 500;
+        f.leg = leg;
+        Require(IsAck(EnterCheck(f), mi::kAckApplied, kNone), "Adhoc / Quest Enter, b9-12 = 0: 2/0 as before");
+        f.goalInLog = false;
+        Require(IsAck(EnterCheck(f), mi::kAckRefused, gm::kAckReasonGoalNotInLog), "Adhoc / Quest Enter: (3) as before");
+        f.goalInLog = true;
+        f.focusQuest = 9;
+        Require(IsAck(EnterCheck(f), mi::kAckRefused, gm::kAckReasonFocusConflict), "Adhoc / Quest Enter: (4) as before");
+        // Update: GROUP same serial 2/0, RESCUE 3/20, a denied write rolls back - as before
+        ChangeFacts c;
+        c.arbiter2 = true;
+        c.handlerOn = true;
+        c.inGroup = true;
+        c.sameSerial = true;
+        c.leg = leg;
+        Require(IsAck(ChangeCheck(c), mi::kAckApplied, kNone) && !ChangeDeferredInRescue(c), "Adhoc / Quest Update in GROUP: 2/0");
+        c.inGroup = false;
+        c.inRescueHeld = true;
+        Require(IsAck(ChangeCheck(c), mi::kAckRefused, gm::kAckReasonNoOpenGroup), "Adhoc / Quest Update in RESCUE: 3/20 as before");
+        Require(ChangeRollsBack(false, false), "Adhoc / Quest Update: a denied write rolls back (3/23) as before");
+        Require(GoalKey(t, "quest") == std::string("quest") && GoalValue(t, 500, 4711) == 500, "Adhoc / Quest lines as before");
+    }
+
+    // DUNGEON: leg 0 follows like Adhoc (no leg move), legs 1-5 move by the leg, leg 4 and Unknown write no move
+    struct LegCase
+    {
+        std::uint8_t raw;
+        DungeonMove move;
+        bool byLeg;
+    };
+    LegCase const legs[] = {
+        {0, DungeonMove::Follow, false},
+        {1, DungeonMove::Point, true},
+        {2, DungeonMove::Entry, true},
+        {3, DungeonMove::Entry, true},
+        {4, DungeonMove::None, true},
+        {5, DungeonMove::Exit, true},
+    };
+    std::uint8_t const d = std::uint8_t(gm::GroupType::Dungeon);
+    for (LegCase const& k : legs)
+    {
+        gm::DungeonLeg const leg = gm::DungeonLegOf(gm::GroupType::Dungeon, k.raw);
+        Require(DungeonMoveOf(leg) == k.move && (DungeonType(d) && DungeonMoveOf(leg) != DungeonMove::Follow) == k.byLeg &&
+            gm::LegWritesNoMove(leg) == (k.raw == 4) && !QuestGoalType(d), "Dungeon legs 0..5 as specified");
+    }
+    for (std::uint8_t raw = 6; raw < 16; ++raw)
+    {
+        gm::DungeonLeg const leg = gm::DungeonLegOf(gm::GroupType::Dungeon, raw);
+        Require(leg == gm::DungeonLeg::Unknown && DungeonMoveOf(leg) == DungeonMove::None && gm::LegWritesNoMove(leg),
+            "Dungeon legs 6..15: Unknown, no move");
+    }
+}
+
+// twow-repo#751 part A (T34, CLI-Projekt (1), 06.12.2026): UndoFollow runs only on a real leg change and only for a DUNGEON group;
+// a same-serial, same-leg Update is a no-op (2/0, no move application, no write, clock and one-shots untouched). A caller model of
+// SupervisorGroup.cpp's DUNGEON path from the pure functions, as the contract pins it: ChangeGroup (ChangeCheck, legChanged =
+// DungeonLegApply, ChangeDeferredInRescue, LegUpdateMoves, then ApplyMove once), ApplyMove's leg dispatch (DungeonType &&
+// DungeonMoveOf != Follow -> DungeonLegMove(true)), DungeonLegMove's one UndoFollow behind LegUndoesFollow.
+struct LegModel
+{
+    DungeonLegState s;
+    bool roleByHandler = false;
+    int undo = 0;       // UndoFollow calls
+    int applies = 0;    // DungeonLegMove(atApply = true): the leg's application with its write
+    int follows = 0;    // leg 0: ApplyMove -> StartFollow
+    // twow-repo#751 part A (T34, CLI-Projekt (c) 06.12.2026): the held type, the bot's own master low guid (0 = none), the held
+    // group's leader; UndoFollow clears the master only by UndoClearsMaster.
+    std::uint8_t type = std::uint8_t(gm::GroupType::Dungeon);
+    std::uint32_t master = 0;
+    std::uint32_t leader = 0;
+    int masterClears = 0;
+
+    void UndoFollowModel()
+    {
+        roleByHandler = false;
+        ++undo;
+        if (UndoClearsMaster(type, master, leader))
+        {
+            master = 0;
+            ++masterClears;
+        }
+    }
+
+    void LegMove(bool atApply)
+    {
+        if (atApply)
+            ++applies;
+        if (LegUndoesFollow(atApply, roleByHandler))
+            UndoFollowModel();
+    }
+
+    void ApplyMoveModel()
+    {
+        if (DungeonType(std::uint8_t(gm::GroupType::Dungeon)) && DungeonMoveOf(gm::DungeonLeg(s.leg)) != DungeonMove::Follow)
+        {
+            LegMove(true);
+            return;
+        }
+        ++follows;
+        roleByHandler = true;
+    }
+
+    AckDecision Update(gm::DungeonLeg leg, std::uint32_t c, std::uint32_t now, bool inGroup = true)
+    {
+        ChangeFacts f;
+        f.arbiter2 = true;
+        f.handlerOn = true;
+        f.inGroup = inGroup;
+        f.sameSerial = true;
+        f.leg = leg;
+        f.dungeonHeld = true;
+        f.inRescueHeld = !inGroup;
+        AckDecision const checked = ChangeCheck(f);
+        if (!AckApplied(checked))
+            return checked;
+        bool const legChanged = DungeonLegApply(s, leg, c, now);
+        if (ChangeDeferredInRescue(f) || !LegUpdateMoves(f.dungeonHeld, legChanged))
+            return checked;
+        ApplyMoveModel();   // ChangeRollsBack(true, any) is false: the leg is kept, 2/0
+        return checked;
+    }
+};
+
+void TestDungeonSameLeg()
+{
+    LegModel m;
+    m.ApplyMoveModel();   // the Enter on leg 0: the handler's follow
+    Require(m.roleByHandler && m.follows == 1 && m.undo == 0, "leg 0 Enter: the handler follows the tank");
+    AckDecision a = m.Update(gm::DungeonLeg::Meeting, 4711, 2000);
+    Require(IsAck(a, mi::kAckApplied, kNone) && m.undo == 1 && m.applies == 1 && !m.roleByHandler && m.s.leg == 1 &&
+        m.s.legSinceMs == 2000, "leg 0 -> 1: one UndoFollow, one move application");
+    m.s.fired = true;
+    a = m.Update(gm::DungeonLeg::Meeting, 4711, 3000);
+    Require(IsAck(a, mi::kAckApplied, kNone) && m.undo == 1 && m.applies == 1 && m.s.legSinceMs == 2000 && m.s.fired,
+        "the same Update twice: exactly one UndoFollow, no second move application or write, clock and one-shot untouched, 2/0");
+    // even with a handler follow standing, only a leg change undoes it (not the roleByHandler_ guard alone)
+    m.roleByHandler = true;
+    a = m.Update(gm::DungeonLeg::Meeting, 4711, 3500);
+    Require(IsAck(a, mi::kAckApplied, kNone) && m.undo == 1 && m.applies == 1 && m.roleByHandler,
+        "a same-leg Update changes no role");
+    m.LegMove(false);
+    Require(m.undo == 1 && m.roleByHandler && m.applies == 1, "the once-per-second leg step changes no role");
+    a = m.Update(gm::DungeonLeg::Wave1, 4711, 4000);
+    Require(IsAck(a, mi::kAckApplied, kNone) && m.undo == 2 && m.applies == 2 && !m.roleByHandler && m.s.legSinceMs == 4000,
+        "a real leg change (1 -> 2): one UndoFollow");
+    // a role the handler did not set is left alone (no UndoFollow without roleByHandler_)
+    a = m.Update(gm::DungeonLeg::Wave2, 4711, 5000);
+    Require(m.undo == 2 && m.applies == 3, "a leg change without the handler's follow: no UndoFollow");
+    // leg 5 resent by the manager: no second application, the homebind clock runs from the first
+    a = m.Update(gm::DungeonLeg::Exit, 99, 6000);
+    Require(m.applies == 4 && m.s.legSinceMs == 6000, "leg 5: applied once");
+    a = m.Update(gm::DungeonLeg::Exit, 99, 7000);
+    Require(IsAck(a, mi::kAckApplied, kNone) && m.applies == 4 && m.s.legSinceMs == 6000 && m.undo == 2,
+        "leg 5 again: no move, no clock restart");
+    // in RESCUE a leg change is only stored; RESCUE -> GROUP applies it (its one UndoFollow there)
+    m.roleByHandler = true;
+    a = m.Update(gm::DungeonLeg::Hold, 0, 8000, false);
+    Require(IsAck(a, mi::kAckApplied, kNone) && m.applies == 4 && m.undo == 2 && m.s.leg == std::uint8_t(gm::DungeonLeg::Hold),
+        "a leg change in RESCUE: stored, no move, no role change");
+    m.ApplyMoveModel();
+    Require(m.applies == 5 && m.undo == 3 && !m.roleByHandler, "RESCUE -> GROUP: the stored leg applied, one UndoFollow");
+    // the rules themselves; a gather Update (T33) moves as before, LegUndoesFollow only at an application and only for the
+    // handler's role
+    Require(LegUpdateMoves(false, false) && LegUpdateMoves(false, true) && LegUpdateMoves(true, true) &&
+        !LegUpdateMoves(true, false), "LegUpdateMoves: a DUNGEON Update moves only on a leg change");
+    Require(LegUndoesFollow(true, true) && !LegUndoesFollow(false, true) && !LegUndoesFollow(true, false) &&
+        !LegUndoesFollow(false, false), "LegUndoesFollow: at the application, the handler's follow only");
+    // only DUNGEON reaches the leg path: Adhoc / Quest never take ApplyMove's leg dispatch (DungeonLegMove's two callers are both
+    // behind DungeonType, contract)
+    for (gm::GroupType type : {gm::GroupType::Adhoc, gm::GroupType::Quest})
+        Require(!DungeonType(std::uint8_t(type)) && QuestGoalType(std::uint8_t(type)),
+            "Adhoc / Quest: no leg path, no leg UndoFollow");
+}
+
+// twow-repo#751 part A (T34, CLI-Projekt (c) 06.12.2026): the master of a DUNGEON member, compared on the bot's own master guid
+// (low guid, 0 = none) with its group's leader. (i) a master that is the leader is cleared at leg 0 -> 1; a master GROUP did not
+// set is left alone; Adhoc / Quest clear it as before. (ii) a foreign master refuses a DUNGEON Enter with 3/31 while the gate is
+// on. (iii) the run hold writes no follow (and no master).
+void TestDungeonMaster()
+{
+    std::uint32_t const leader = 11;
+    std::uint32_t const foreign = 77;
+    // the rules
+    Require(UndoClearsMaster(std::uint8_t(gm::GroupType::Dungeon), leader, leader) &&
+        !UndoClearsMaster(std::uint8_t(gm::GroupType::Dungeon), foreign, leader) &&
+        !UndoClearsMaster(std::uint8_t(gm::GroupType::Dungeon), 0, 0) && !UndoClearsMaster(std::uint8_t(gm::GroupType::Dungeon), 0, leader),
+        "UndoClearsMaster: a DUNGEON group clears only the master that is its leader");
+    for (gm::GroupType type : {gm::GroupType::Adhoc, gm::GroupType::Quest})
+        Require(UndoClearsMaster(std::uint8_t(type), foreign, leader) && UndoClearsMaster(std::uint8_t(type), 0, 0) &&
+            UndoClearsMaster(std::uint8_t(type), leader, leader), "UndoClearsMaster: Adhoc / Quest clear the master as before");
+    Require(!ForeignMaster(0, leader, 0, false) && !ForeignMaster(leader, leader, 0, false) && ForeignMaster(foreign, leader, 0, false) &&
+        ForeignMaster(foreign, 0, 0, false), "ForeignMaster: a set master that is not the core leader (no core group: any master)");
+    Require(!ForeignMaster(foreign, leader, foreign, true) && ForeignMaster(foreign, leader, foreign, false) &&
+        ForeignMaster(foreign, leader, 12, true), "ForeignMaster: on a move the held leader the handler followed is not foreign");
+    Require(ForeignMaster(foreign, leader, 0, true), "ForeignMaster: no held group (held leader 0) with the handler role set is still foreign");
+
+    // (i) leg 0: the handler's follow (MakeFollower set the master to the leader); leg 0 -> 1 undoes the follow and clears it
+    LegModel m;
+    m.leader = leader;
+    m.ApplyMoveModel();
+    m.master = leader;
+    gm::DungeonLeg const meeting = gm::DungeonLeg::Meeting;
+    AckDecision a = m.Update(meeting, 4711, 2000);
+    Require(IsAck(a, mi::kAckApplied, kNone) && m.undo == 1 && m.master == 0 && m.masterClears == 1,
+        "(i) leg 0 -> 1: master == leader is cleared with the follow");
+    // a master GROUP did not set (the inviter, not the leader) stays at the leg change
+    LegModel n;
+    n.leader = leader;
+    n.ApplyMoveModel();
+    n.master = foreign;
+    a = n.Update(meeting, 4711, 2000);
+    Require(IsAck(a, mi::kAckApplied, kNone) && n.undo == 1 && n.master == foreign && n.masterClears == 0,
+        "(i) leg 0 -> 1: a foreign master is left alone");
+    // Adhoc / Quest: the leave's UndoFollow clears any master as before (byte-identical)
+    LegModel q;
+    q.type = std::uint8_t(gm::GroupType::Quest);
+    q.leader = leader;
+    q.roleByHandler = true;
+    q.master = foreign;
+    q.UndoFollowModel();
+    Require(q.master == 0 && q.masterClears == 1, "Quest: UndoFollow clears the master as before");
+
+    // (ii) EnterCheck: a foreign master refuses a DUNGEON Enter (3/31), after the gate, the leg, RESCUE and the idempotent 2/0,
+    // before (1)
+    EnterFacts f = DungeonEnter();
+    f.foreignMaster = true;
+    Require(IsAck(EnterCheck(f), mi::kAckRefused, gm::kAckReasonForeignMaster), "(ii) a foreign master: 3/31");
+    f.roleNotByHandler = true;
+    f.startZoneHold = true;
+    Require(IsAck(EnterCheck(f), mi::kAckRefused, gm::kAckReasonForeignMaster), "(ii) 3/31 before (1) 3/21 and (2) 3/16");
+    f.roleNotByHandler = false;
+    f.startZoneHold = false;
+    f.dungeonGate = false;
+    Require(IsAck(EnterCheck(f), mi::kAckRefused, gm::kAckReasonDungeonOff), "(ii) only while the gate is on: 3/29 first");
+    f.dungeonGate = true;
+    f.arbiter2 = false;
+    Require(IsAck(EnterCheck(f), mi::kAckRefused, gm::kAckReasonArbiterOff), "(ii) 3/22 first");
+    f.arbiter2 = true;
+    f.inRescue = true;
+    Require(IsAck(EnterCheck(f), mi::kAckRefused, std::uint8_t(Deny::RescueFirst)), "(ii) RESCUE 3/7 first");
+    f.inRescue = false;
+    f.inGroup = true;
+    f.sameSerial = true;
+    Require(IsAck(EnterCheck(f), mi::kAckApplied, kNone) && EnterIdempotent(f), "(ii) the held group again: the idempotent 2/0");
+    f.sameSerial = false;
+    Require(IsAck(EnterCheck(f), mi::kAckRefused, gm::kAckReasonForeignMaster) && EnterIsMove(f), "(ii) a move with a foreign master: 3/31");
+    f.inGroup = false;
+    f.foreignMaster = false;
+    Require(IsAck(EnterCheck(f), mi::kAckApplied, kNone), "(ii) no master or the leader: 2/0");
+    // Adhoc / Quest never read the fact (byte-identical answers)
+    EnterFacts g = DungeonEnter();
+    g.type = std::uint8_t(gm::GroupType::Quest);
+    g.goalInLog = true;
+    g.c = 500;
+    EnterFacts h = g;
+    h.foreignMaster = true;
+    Require(IsAck(EnterCheck(g), mi::kAckApplied, kNone) && IsAck(EnterCheck(h), mi::kAckApplied, kNone),
+        "(ii) Quest: a set master changes nothing");
+    Require(gm::AckReasonName(gm::kAckReasonForeignMaster) == std::string("foreign_master"), "ack reason name 31");
+    GrpField rf = GrpField::Count;
+    Require(!ReasonField(gm::kAckReasonForeignMaster, rf), "31 adds no grp field (the [ArbiterGrp] line unchanged)");
+
+    // (iii) the run hold writes no follow: leg 0 -> 4 undoes the handler's follow once (master == leader cleared), then the
+    // once-per-second step on the hold sets no follow and writes no master
+    LegModel h4;
+    h4.leader = leader;
+    h4.ApplyMoveModel();
+    h4.master = leader;
+    a = h4.Update(gm::DungeonLeg::Hold, 0, 2000);
+    Require(IsAck(a, mi::kAckApplied, kNone) && h4.follows == 1 && h4.undo == 1 && !h4.roleByHandler && h4.master == 0,
+        "(iii) leg 0 -> 4: the follow and the leader master go once");
+    h4.LegMove(false);
+    h4.LegMove(false);
+    Require(h4.follows == 1 && h4.undo == 1 && h4.masterClears == 1 && !h4.roleByHandler && h4.applies == 1,
+        "(iii) the hold step: no follow, no role, no master write");
+    Require(DungeonMoveOf(gm::DungeonLeg::Hold) == DungeonMove::None && gm::LegWritesNoMove(gm::DungeonLeg::Hold),
+        "(iii) the hold maps to no move (no follow, no write)");
+}
+
+// twow-repo#751 part A (T34, CLI-Projekt (2), 06.12.2026): a DUNGEON group triggers no keep-together, no focus and no lead.
+// Supervisor.h GroupGoalQuest / KeepHeldQuest are (mode GROUP && QuestGoal()) with QuestGoal() = QuestGoalType(groupType_) (all
+// pinned by the a3s3_supervisor_group contract): 0 for a DUNGEON group whatever c holds. Their readers (SupervisorEnforce.cpp,
+// pinned too) are off on 0: GroupGoalSnapshot -> the TravelMgr focus filter and BandHeldByGroup, KeepHold (!questId), KeepHeldQuest
+// (the request's held quest), KeepLeashGo (the leader's leash: no wait). GroupTick returns after the leg step, before KeepTick
+// and the lead checks (lead_begin needs a QuestGoal live class, no_lead the type Quest).
+void TestDungeonNoGoalReaders()
+{
+    std::uint8_t const d = std::uint8_t(gm::GroupType::Dungeon);
+    Bot b;
+    b.mode = Mode::Group;
+    b.groupType = d;
+    b.groupQuest = 4711;   // even a c in the field (the handler stores 0 for DUNGEON) reaches no reader
+    Require(b.GroupGoalQuest() == 0 && b.KeepHeldQuest(true) == 0 && b.KeepHeldQuest(false) == 0,
+        "DUNGEON in GROUP: GroupGoalQuest 0, KeepHeldQuest 0");
+    std::uint32_t const snap = b.GroupGoalQuest();
+    bool const focusFilter = snap != 0;   // TravelMgr: info.GetGroupGoalQuest() && GetQuestId() != it
+    bool const keepHold = snap != 0;      // KeepHold: if (!questId || ...) return false
+    bool const leashWaits = snap != 0;    // KeepLeashGo: !GroupGoalQuest() -> return true (go, no leash)
+    Require(!focusFilter && !keepHold && !leashWaits, "DUNGEON: no focus filter, no keep-together hold, no leader leash");
+    bool const questGoal = QuestGoalType(d);
+    LiveClass const live = questGoal ? LiveClass::QuestGoal : LiveClass::None;
+    Require(DungeonType(d) && !questGoal && live != LiveClass::QuestGoal && d != std::uint8_t(gm::GroupType::Quest),
+        "DUNGEON: GroupTick runs the leg step only (no lead_begin, no no_lead, no KeepTick)");
+    for (gm::GroupType type : {gm::GroupType::Adhoc, gm::GroupType::Quest})
+    {
+        Bot q;
+        q.mode = Mode::Group;
+        q.groupType = std::uint8_t(type);
+        q.groupQuest = 500;
+        Require(q.GroupGoalQuest() == 500 && q.KeepHeldQuest(true) == 500 && q.KeepHeldQuest(false) == 0 &&
+            !DungeonType(q.groupType), "Adhoc / Quest in GROUP: the goal quest reaches its readers as before T34");
+        q.mode = Mode::Quest;
+        Require(q.GroupGoalQuest() == 0 && q.KeepHeldQuest(true) == 0, "outside GROUP: 0 as before");
+    }
+}
+
+// twow-repo#751 part A (T34, re-review r1 item 5): NoteEntryEnter counts a fired trigger only on an entry leg (2/3), never on
+// the exit (leg 5), the hold or any other leg (the call sits behind CountsEntryEnter in DungeonTrigger, contract-pinned).
+void TestEntryEnterGate()
+{
+    for (std::uint8_t raw = 0; raw < 16; ++raw)
+    {
+        gm::DungeonLeg const leg = gm::DungeonLegOf(gm::GroupType::Dungeon, raw);
+        Require(CountsEntryEnter(leg) == (raw == 2 || raw == 3), "dungeon_entry_enter: legs 2/3 only");
+    }
+    Require(!CountsEntryEnter(gm::DungeonLeg::Exit) && !CountsEntryEnter(gm::DungeonLeg::Hold) &&
+        !CountsEntryEnter(gm::DungeonLeg::Meeting) && !CountsEntryEnter(gm::DungeonLeg::Follow) &&
+        !CountsEntryEnter(gm::DungeonLeg::Unknown), "the exit trigger and every other leg never count an entry");
+    for (gm::GroupType type : {gm::GroupType::Adhoc, gm::GroupType::Quest})
+        Require(!CountsEntryEnter(gm::DungeonLegOf(type, 2)), "a leg on another type is Unknown: no entry count");
+}
+
 void TestEarlyReturn()
 {
     // QUEST without a directive, a retry or a lock: GroupTick returns at once and changes nothing
@@ -1486,6 +2115,16 @@ int main()
     TestNewestDirective();
     TestGatherKind3();
     TestEnterOrder();
+    TestDungeonEnter();
+    TestDungeonUpdate();
+    TestDungeonLeg();
+    TestDungeonRescueLeg();
+    TestGoalLineKey();
+    TestMoveAllTypes();
+    TestDungeonSameLeg();
+    TestDungeonMaster();
+    TestDungeonNoGoalReaders();
+    TestEntryEnterGate();
     TestChangeExit();
     TestAckFields();
     TestOrphanClock();
