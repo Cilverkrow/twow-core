@@ -5136,8 +5136,8 @@ AiPlayerbot.Rotation.MageWarlockTriggerFix = 0
 # entry is the current quest objective's, that camp (quest, entry) is marked empty for 1800 s (at most once an hour per camp) and
 # the travel target ends, so the router picks another. One [UnreachableGiveUp] bot= guid= entry= quest= count= ignore_s=
 # mark_s= mark=set|none|skip_1h evicted= reason=unreachable_k line per give-up.
-# Cohort mode: 0 = off, as before (default until its A/B); 1 = all bots; 2 = cohort B (odd guid); 3 = cohort A; other = 0.
-AiPlayerbot.Rotation.UnreachableGiveUp = 0
+# Cohort mode: 1 = all bots (default since the UGL-C ADOPT 06.12.2026); 0 = off = rollback (as before); 2 = cohort B (odd guid); 3 = cohort A; other values act like 1.
+AiPlayerbot.Rotation.UnreachableGiveUp = 1
 
 # twow-repo#703 item 4b (fights that go on after a give-up; 703H u4: 8 [StuckCombat] stops within minutes of a give-up by the
 # same bot, 1.77 expected by chance, 5 of them on the given-up entry): after a give-up of Rotation.UnreachableGiveUp, a bot on
@@ -5149,9 +5149,9 @@ AiPlayerbot.Rotation.UnreachableGiveUp = 0
 # threat change, no combat stop. One [UnreachableLock] state=arm line per lock; state=block lines at most once a minute per bot,
 # with counts of pick calls (not units) per path. Needs Rotation.UnreachableGiveUp >= 1 for the same bots (only the give-up
 # sets a lock, and only on a creature); with the give-up off, or on only for the other cohort (2 with 3), the lock is inert and
-# an error line says so at load. Behaviour change: default 0 until its A/B (pending).
-# Cohort mode: 0 = off, as before (default); 1 = all bots; 2 = cohort B (odd guid); 3 = cohort A; other = 0.
-AiPlayerbot.Rotation.UnreachableLock = 0
+# an error line says so at load. Behaviour change: default 1 since the UGL-C ADOPT (06.12.2026; 0 = rollback).
+# Cohort mode: 1 = all bots (default since the UGL-C ADOPT 06.12.2026); 0 = off = rollback (as before); 2 = cohort B (odd guid); 3 = cohort A; other values act like 1.
+AiPlayerbot.Rotation.UnreachableLock = 1
 
 # twow-repo#602 ROT-01 3c (priest Farathil loop, OB-00 24.10.2026, BEHAVIOUR CHANGE, enable only after A/B + owner go): "low mana"
 # pushes "dark rune" (alternative "mana potion") on every evaluation, in the combat and the reaction engine. Without a rune in
