@@ -1047,6 +1047,10 @@ public:
     // edge left Passive (parked, battleground, out of the quest book scope) is armed later, once eligible. 0 off (the edge only,
     // as before), 1 on (retry at most every 5 s while enforcing; Supervisor::ArmLateTick); other = 0 + error line.
     uint32 supervisorArmLate = 0;
+    // twow-repo#561 (AiPlayerbot.Supervisor.KeepPlayerMaster, default 0; bug fix, default 1 after acceptance + OB-10): the group
+    // handler's UndoFollow keeps a real player's master and the strategies of that join (SupervisorGroupPolicy.h PlanUndoFollow).
+    // 0 off (as before: master cleared, leave reset), 1 on; other = 0 + error line.
+    uint32 supervisorKeepPlayerMaster = 0;
     // A3 step 3 planner P-1 (AiPlayerbot.Planner.BandTable, default ""): path of the planner's band table (BandTable.cpp). Read
     // once at boot, fail closed; "" = no file I/O, no line, no table (the planner then has no zone term).
     std::string plannerBandTable;

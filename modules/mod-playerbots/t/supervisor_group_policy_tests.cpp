@@ -1457,6 +1457,27 @@ void TestEarlyReturn()
     b.Tick(2000);
     Require(b.mode == Mode::Rescue, "a foreign RESCUE stays");
 }
+
+// twow-repo#561 (AiPlayerbot.Supervisor.KeepPlayerMaster): the undo plan of the handler's follow.
+void TestKeepPlayerMaster()
+{
+    // key 0: as before, whatever the master is (the caller reads no master at key 0)
+    for (bool real : {false, true})
+    {
+        UndoFollowPlan const p = PlanUndoFollow(false, real);
+        Require(p.clearMaster && p.leaveReset && !p.kept, "key 0: master cleared, leave reset, no line");
+    }
+    // key 1, no real player master (the own leader, another bot or none): as before
+    UndoFollowPlan const bot = PlanUndoFollow(true, false);
+    Require(bot.clearMaster && bot.leaveReset && !bot.kept, "key 1, bot master: master cleared, leave reset");
+    // key 1, a real player's master (invite accepted while the group was still held): master and join strategies stay
+    UndoFollowPlan const real = PlanUndoFollow(true, true);
+    Require(!real.clearMaster, "key 1, real player master: master stays");
+    Require(!real.leaveReset, "key 1, real player master: no leave reset (the join strategies stay)");
+    Require(real.kept, "key 1, real player master: one keep line");
+    // negative probe: the plan never keeps the master without the key
+    Require(PlanUndoFollow(false, true).clearMaster, "a real player master alone does not keep it (key required)");
+}
 }
 
 int main()
@@ -1486,6 +1507,7 @@ int main()
     TestAckDrop();
     TestReleaseAndHandler();
     TestEarlyReturn();
+    TestKeepPlayerMaster();
     std::cout << "supervisor_group_policy_tests: OK\n";
     return 0;
 }
