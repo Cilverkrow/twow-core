@@ -793,11 +793,19 @@ void Supervisor::FollowCheck()
 
 // Undo the follow (Exit and every other leave, the done = 1 teardown, a move follower -> leader): role 0, no master, the leave
 // reset posted to the bot's own next UpdateAI (it drops a pending follow or turn-in set, GroupAiRefresh.h Merge).
+// twow-repo#561 (AiPlayerbot.Supervisor.KeepPlayerMaster, default 0): with the key on, a real player's master (an invite
+// accepted while the handler still held the group) and the strategies of that join stay; the master is read only with the key on.
 void Supervisor::UndoFollow()
 {
     ai_->SetQuestGroupRole(0);
-    ai_->SetMaster(nullptr);
-    ai_->RequestGroupAi(group_ai_refresh::LeaveReset);
+    bool const keepKey = sPlayerbotAIConfig.supervisorKeepPlayerMaster != 0;
+    UndoFollowPlan const plan = PlanUndoFollow(keepKey, keepKey && ai_->HasRealPlayerMaster());
+    if (plan.clearMaster)
+        ai_->SetMaster(nullptr);
+    if (plan.leaveReset)
+        ai_->RequestGroupAi(group_ai_refresh::LeaveReset);
+    if (plan.kept && ai_->GetBot())
+        GroupLine(ai_->GetBot(), groupArbiter_, "ev=keep_player_master serial=%u", unsigned(groupSerial_));
     roleByHandler_ = false;
     followPhase_ = std::uint8_t(FollowPhase::None);
     leaderFar_ = false;

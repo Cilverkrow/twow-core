@@ -394,6 +394,30 @@ inline void OrphanReset(OrphanClock& clock)
     OrphanReset(clock.falseSinceMs, clock.nextAskMs);
 }
 
+// twow-repo#561 (AiPlayerbot.Supervisor.KeepPlayerMaster, default 0; bug fix, default 1 after acceptance + OB-10): UndoFollow
+// undoes the handler's own follow. A follower that lost its managed core group can accept a real player's invite (G8 declines
+// only bot inviters) before the Exit or orphan step runs; that accept makes the player its master. With the key on, such a
+// master and the strategies of that join stay (no SetMaster(nullptr), no LeaveReset); the role and the handler state still go.
+// realPlayerMaster is read only with the key on (key 0: no read, byte-identical).
+struct UndoFollowPlan
+{
+    bool clearMaster = true;
+    bool leaveReset = true;
+    bool kept = false;   // one [Supervisor] ev=keep_player_master line
+};
+
+inline UndoFollowPlan PlanUndoFollow(bool keyOn, bool realPlayerMaster)
+{
+    UndoFollowPlan p;
+    if (keyOn && realPlayerMaster)
+    {
+        p.clearMaster = false;
+        p.leaveReset = false;
+        p.kept = true;
+    }
+    return p;
+}
+
 // RESCUE -> GROUP after the fresh view question of the revival: the false run starts over, and that question counts as the ask
 // of its window (the next one is due kOrphanAskMs later, not in the next pass).
 inline void OrphanResetAsked(std::uint32_t& falseSinceMs, std::uint32_t& nextAskMs, std::uint32_t nowMs)
