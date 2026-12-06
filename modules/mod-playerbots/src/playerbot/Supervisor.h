@@ -89,12 +89,16 @@ public:
     }
 
     // ---- A3 step 3 T02-GROUP (AiPlayerbot.Supervisor.Arbiter = 2, BotGroups.Manager.Types > 0; default 0) ----------------
-    // Read by SupervisorEnforce.cpp through EnforcingSupervisor only (own bot thread).
-    std::uint32_t GroupGoalQuest() const { return mode_ == Mode::Group ? groupQuest_ : 0; }
+    // Read by SupervisorEnforce.cpp through EnforcingSupervisor only (own bot thread). twow-repo#751 part A (T34, design note v0.3
+    // section 3, CLI-Projekt 3): a quest id only for the types Adhoc and Quest (QuestGoal); a DUNGEON group has no goal quest.
+    std::uint32_t GroupGoalQuest() const { return mode_ == Mode::Group && QuestGoal() ? groupQuest_ : 0; }
     // twow-repo#627 keep-together (QuestGroups.Manager.KeepTogether): the core group leader of the GROUP hold, and the K-b leash state.
     std::uint32_t GroupLeaderLow() const { return mode_ == Mode::Group ? leaderLow_ : 0; }
     ai::keep_together::LeashState& KeepLeash() { return keepLeash_; }
-    std::uint32_t KeepHeldQuest() const { return mode_ == Mode::Group && keepHeld_ ? groupQuest_ : 0; }
+    std::uint32_t KeepHeldQuest() const { return mode_ == Mode::Group && keepHeld_ && QuestGoal() ? groupQuest_ : 0; }
+    // twow-repo#751 part A (T34, OB-10 1a 06.12.2026): the held group (GROUP, or RESCUE with a held group) is a DUNGEON group. Read
+    // by PlayerbotAI::PostManagerStatus on the bot's own thread (its GatherPlace post with Gather 0). SupervisorGroup.cpp.
+    bool HoldsDungeonGroup() const;
     bool SelfExitLocked() const { return selfExitSerial_ != 0; }
     void NoteWriter(WriterId writer, std::uint32_t gen) { lastWriter_ = writer; lastWriterGen_ = gen; }
     void AdoptGroupOwner(std::uint32_t gen, EnforceCount why);   // SupervisorGroup.cpp; the only group lane owner write
@@ -158,6 +162,14 @@ private:
     void UndoFollow();
     bool ApplyMove();
     bool PointWrite();
+    // twow-repo#751 part A (T34, design note v0.3 sections 1-4 and 6, default 0): the one point write at a given place (PointWrite
+    // = the anchor), the leg of a DUNGEON group at its application (from ApplyMove) and once per second in GROUP (GroupTick), the
+    // entrance / exit trigger and its line, the type gate of every quest-id reader (QuestGoal).
+    bool PointWriteAt(std::uint32_t mapId, float x, float y, float z, bool groundZ);
+    bool DungeonLegMove(bool atApply, std::uint32_t nowMs);
+    bool DungeonTrigger(bool atApply, char const* what);
+    void DungeonLegLine(char const* what, char const* result);
+    bool QuestGoal() const;
     void ApplyGoalRule(ai::TravelTarget* target);
     void ForgetGroup();
     void GroupToQuest(Requester who, char const* cause);
@@ -201,6 +213,18 @@ private:
     bool gatherFlag_ = false;
     bool gatherDone_ = false;         // an Update cleared the gather flag after it was set (done = 1: no more following)
     std::uint32_t leaderLow_ = 0;     // the core group leader at Enter (0 = none); re-read only on an accepted move
+    // twow-repo#751 part A (T34): the leg of a DUNGEON group (DungeonLeg, b9-12) and its c (an areatrigger id: the entrance on legs
+    // 1-3, the exit on leg 5; groupQuest_ stays 0 for this type); the leg clock (game ms at the leg's start, leg 5 homebind);
+    // the trigger one-shot of this arrival, the trigger line still waiting for the landing, the homebind done once.
+    std::uint8_t groupLeg_ = 0;
+    std::uint32_t groupTrigger_ = 0;
+    // twow-repo#751 part A (T34, OB-10 Q-B): the core group id read at the accepted Enter / move (0 = none), printed as group= in
+    // the bot's dungeon lines.
+    std::uint32_t groupCoreId_ = 0;
+    std::uint32_t legSinceMs_ = 0;
+    bool legFired_ = false;
+    bool legLinePending_ = false;
+    bool legHomebound_ = false;
     bool groupHeld_ = false;
     std::uint32_t groupArbiter_ = 0;  // the arbiter value of the running GroupTick (for the lines)
     // Flags: RESCUE entered by the handler; the one adoption after Enter; the follower role is the handler's.

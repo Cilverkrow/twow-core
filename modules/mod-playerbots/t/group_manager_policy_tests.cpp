@@ -34,16 +34,21 @@ void TestMode()
     Require(Applies(3, 4) && !Applies(3, 3), "mode 3 = cohort A (even low guid)");
     Require(!Applies(5, 1), "an unknown mode applies to nobody");
     // T30-1 (BotGroups.Manager.Types, F1 (a), F9 (a)).
-    Require(kTypeAdhoc == 1 && kTypeQuest == 2 && kTypesActive == 3, "Types: bit 1 ADHOC, bit 2 QUEST");
-    Require(TypesValid(0) && TypesValid(3) && !TypesValid(4) && !TypesValid(7), "reserved bits are not valid");
-    Require(SanitizeTypes(7) == 3 && SanitizeTypes(4) == 0, "reserved bits are masked");
-    Require(EffectiveTypes(3, 0) == 0 && EffectiveTypes(3, 10) == 3 && EffectiveTypes(6, 10) == 2, "StatusSeconds 0: Types acts as 0");
+    Require(kTypeAdhoc == 1 && kTypeQuest == 2 && kTypeDungeon == 4 && kTypesActive == 7, "Types: bit 1 ADHOC, bit 2 QUEST, bit 4 DUNGEON");
+    Require(TypesValid(0) && TypesValid(3) && TypesValid(4) && TypesValid(7) && !TypesValid(8) && !TypesValid(15), "bit 8 is not valid");
+    Require(SanitizeTypes(15) == 7 && SanitizeTypes(8) == 0 && SanitizeTypes(0xFFFFFFFFu) == 7, "reserved bits are masked");
+    Require(EffectiveTypes(3, 0) == 0 && EffectiveTypes(3, 10) == 3 && EffectiveTypes(10, 10) == 2, "StatusSeconds 0: Types acts as 0");
     Require(TypeOn(1, GroupType::Adhoc) && !TypeOn(1, GroupType::Quest) && TypeOn(2, GroupType::Quest), "one type per bit");
-    Require(!TypeOn(7, GroupType::Dungeon), "no DUNGEON type in T30-1");
+    Require(TypeOn(7, GroupType::Dungeon) && TypeOn(4, GroupType::Dungeon) && !TypeOn(3, GroupType::Dungeon), "DUNGEON = bit 4 (T34)");
+    // T34 Q1 (a): bit 4 only with DungeonRun.Enable and QuestGroups.MaxSize 5; otherwise cleared, so Types 4 alone owns nobody.
+    Require(DungeonTypeAllowed(7, true, 5) == 7 && DungeonTypeAllowed(4, true, 5) == 4, "bit 4 kept with the driver and size 5");
+    Require(DungeonTypeAllowed(7, false, 5) == 3 && DungeonTypeAllowed(4, false, 5) == 0, "bit 4 cleared without the driver");
+    Require(DungeonTypeAllowed(4, true, 4) == 0 && DungeonTypeAllowed(3, false, 2) == 3, "bit 4 cleared below size 5; 1|2 untouched");
+    Require(!Owns(1, DungeonTypeAllowed(4, false, 5), 1), "Types 4 with DungeonRun off: the manager owns nobody");
     Require(!Owns(1, 0, 1) && !Owns(1, 0, 2), "Types 0: the manager owns nobody (the default)");
     Require(Owns(1, 3, 1) && Owns(1, 1, 2), "mode 1 and a type: every bot");
     Require(Owns(2, 2, 3) && !Owns(2, 2, 4), "mode 2: cohort B only");
-    Require(!Owns(0, 3, 1) && !Owns(2, 4, 3), "mode 0 or reserved bits only: nobody");
+    Require(!Owns(0, 3, 1) && !Owns(2, 8, 3), "mode 0 or reserved bits only: nobody");
 }
 
 // T30-1c: the manager acts only while the arbiter enforces (2); off (0) and shadow (1) make Types act like 0.
@@ -51,7 +56,7 @@ void TestLiveTypes()
 {
     Require(kManagerArbiter == 2, "the manager needs arbiter 2 (enforce)");
     // (supervisor 1 = every bot: the behaviour of every measured config)
-    Require(LiveTypes(3, 10, 2, 1) == 3 && LiveTypes(6, 10, 2, 1) == 2, "arbiter 2: Types after the StatusSeconds rule");
+    Require(LiveTypes(3, 10, 2, 1) == 3 && LiveTypes(10, 10, 2, 1) == 2, "arbiter 2: Types after the StatusSeconds rule");
     Require(LiveTypes(3, 10, 0, 1) == 0 && LiveTypes(3, 10, 1, 1) == 0, "arbiter off or shadow: Types acts like 0");
     Require(LiveTypes(3, 0, 2, 1) == 0, "arbiter 2 without StatusSeconds: still 0");
     Require(!Owns(1, LiveTypes(3, 10, 1, 1), 1) && Owns(1, LiveTypes(3, 10, 2, 1), 1), "ownership follows the arbiter");

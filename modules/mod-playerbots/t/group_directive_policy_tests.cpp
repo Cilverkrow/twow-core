@@ -93,7 +93,7 @@ public:
     }
     bool PostDirective(std::uint32_t low, sv::Event const& event) override
     {
-        if (!postOk)
+        if (!postOk || (dropFor && low == dropFor))
             return false;
         posts.emplace_back(low, event);
         return true;
@@ -101,6 +101,29 @@ public:
     void Line(char const* line) override { lines.emplace_back(line); }
     void EliteFormRefused(std::uint32_t leaderLow) override { eliteRefused.push_back(leaderLow); }
     void EliteRefusalLocked(std::uint32_t low) override { eliteLocked.push_back(low); }
+    // twow-repo#751 part A (T34): part B's Ready box (readyOk false = full) and the group-gone posts.
+    bool PostRunReady(std::uint32_t core, std::uint32_t serial, std::uint32_t, std::uint32_t map, std::uint32_t minLevel,
+        std::uint32_t maxLevel) override
+    {
+        if (!readyOk)
+            return false;
+        readies.push_back(RunPost{core, serial, map, minLevel, maxLevel});
+        return true;
+    }
+    void PostRunGone(std::uint32_t core, std::uint32_t serial) override { gones.push_back(RunPost{core, serial, 0, 0, 0}); }
+
+    struct RunPost
+    {
+        std::uint32_t core;
+        std::uint32_t serial;
+        std::uint32_t map;
+        std::uint32_t minLevel;
+        std::uint32_t maxLevel;
+    };
+    bool readyOk = true;
+    std::uint32_t dropFor = 0;   // T34: a directive to this bot is dropped (one member's ring full)
+    std::vector<RunPost> readies;
+    std::vector<RunPost> gones;
 
     std::size_t CountLines(char const* needle) const
     {
@@ -127,6 +150,10 @@ struct World
     std::uint32_t lever = 0;
     PlaceTable places;
     std::uint64_t clockLagMs = 0;
+    // twow-repo#751 part A (T34): part B's Started / RunEnd posts and the bots' entry counts of the next pass.
+    std::vector<RunStartedIn> runStarted;
+    std::vector<RunEndIn> runEnds;
+    DungeonBotCounts dungeonBot;
 };
 
 std::uint32_t SecOf(World const& w, std::uint32_t nowMs)
@@ -250,9 +277,15 @@ void Run(Engine& e, World& w, Rules const& r, FakeIo& io, std::uint32_t nowMs, b
     in.mgrMs = 1u + std::uint64_t(nowMs - w.originMs) - w.clockLagMs;
     in.places = &w.places;
     in.gatherRules = LeverRules();
+    in.started = &w.runStarted;
+    in.runEnds = &w.runEnds;
+    in.dungeonBot = w.dungeonBot;
     e.Pass(in, r, io);
     w.acks.clear();
     w.outcomes.clear();
+    w.runStarted.clear();
+    w.runEnds.clear();
+    w.dungeonBot = DungeonBotCounts();
 }
 
 // One pass per second (the manager's interval), the snapshots kept fresh, up to and including until. Returns the last time.
@@ -356,6 +389,31 @@ void TestDirectiveBits()
     Require(ev.kind == sv::EventKind::GroupDirective && ev.a == 42 && ev.c == 1234 && ev.mapId == 1 && ev.z == 0.0f && ev.atMs == 999,
         "the event: kind, seq, quest id, map, no gather point");
     Require(ev.source == std::uint8_t(sv::Requester::GroupMgr) && ev.source == 2, "source = Requester::GroupMgr (2)");
+}
+
+// twow-repo#751 part A T34 (design note v0.3 section 1; CLI-Projekt 2): b9-12 carry the leg of a Dungeon Enter/Update only; any
+// other type packs 0 there whatever d.leg says (key 0 byte-identical), and an Exit keeps its end reason.
+void TestLegBits()
+{
+    for (std::uint8_t leg = 0; leg < 16; ++leg)
+    {
+        DirectiveBits d;
+        d.verb = Verb::Update;
+        d.type = GroupType::Dungeon;
+        d.serial = 7;
+        d.leg = leg;
+        std::uint32_t const b = PackDirective(d);
+        Require(((b >> 9) & 0xFu) == leg && UnpackDirective(b).leg == leg, "Dungeon Update: the leg round trip");
+        d.type = GroupType::Quest;
+        Require(((PackDirective(d) >> 9) & 0xFu) == 0, "Quest: b9-12 stay 0 whatever the leg");
+        d.type = GroupType::Adhoc;
+        Require(((PackDirective(d) >> 9) & 0xFu) == 0, "Adhoc: b9-12 stay 0 whatever the leg");
+        d.type = GroupType::Dungeon;
+        d.verb = Verb::Exit;
+        d.reason = EndReason::NoProgress;
+        DirectiveBits const x = UnpackDirective(PackDirective(d));
+        Require(x.reason == EndReason::NoProgress && x.leg == 0, "Exit: the end reason, no leg");
+    }
 }
 
 // A3 step 3 T02-GROUP (Q8 (a); AiPlayerbot.Supervisor.Arbiter = 2, BotGroups.Manager.Types > 0; default 0): b13-14 gatherKind and
@@ -1805,7 +1863,15 @@ void TestLeftReasons()
     // T33-1 appends gather_timeout after them, twow-repo#627 H-NP0 no_lead after that; the values above stay.
     Require(std::size_t(EndReason::BotLeftOff) + 1 == std::size_t(EndReason::GatherTimeout) &&
         std::size_t(EndReason::GatherTimeout) + 1 == std::size_t(EndReason::NoLead) &&
-        std::size_t(EndReason::NoLead) + 1 == kEndReasons && kEndReasons <= 128, "appended right before Count, fits b9-15");
+        std::size_t(EndReason::NoLead) + 1 == std::size_t(EndReason::DungeonNotReady) && kEndReasons <= 128,
+        "appended in order, fits b9-15");
+    // twow-repo#751 part A (T34, plan 2.3): the three DUNGEON reasons after no_lead, right before Count.
+    Require(std::size_t(EndReason::DungeonNotReady) + 1 == std::size_t(EndReason::DungeonRunEnd) &&
+        std::size_t(EndReason::DungeonRunEnd) + 1 == std::size_t(EndReason::DungeonNoRunEnd) &&
+        std::size_t(EndReason::DungeonNoRunEnd) + 1 == kEndReasons, "the DUNGEON reasons appended last");
+    Require(std::string(EndReasonName(EndReason::DungeonNotReady)) == "dungeon_not_ready" &&
+        std::string(EndReasonName(EndReason::DungeonRunEnd)) == "dungeon_run_end" &&
+        std::string(EndReasonName(EndReason::DungeonNoRunEnd)) == "dungeon_no_run_end", "the DUNGEON reason names");
     DirectiveBits d;
     d.verb = Verb::Exit;
     d.reason = EndReason::BotLeftOff;
@@ -1814,7 +1880,9 @@ void TestLeftReasons()
         std::string(AckReasonName(23)) == "lane_busy" && std::string(AckReasonName(24)) == "goal_not_in_log" &&
         std::string(AckReasonName(25)) == "focus_conflict" && std::string(AckReasonName(26)) == "goal_done" &&
         std::string(AckReasonName(27)) == "goal_lost" && std::string(AckReasonName(28)) == "no_lead" &&
-        std::string(AckReasonName(29)) == "unknown", "ack reasons 21-27 (T02-GROUP), 28 no_lead (H-NP0)");
+        std::string(AckReasonName(29)) == "dungeon_off" && std::string(AckReasonName(30)) == "leg_unknown" &&
+        std::string(AckReasonName(31)) == "foreign_master" && std::string(AckReasonName(32)) == "unknown",
+        "ack reasons 21-27 (T02-GROUP), 28 no_lead (H-NP0), 29/30 T34, 31 foreign_master (T34, CLI-Projekt (c))");
     Require(std::string(AckStateName(mi::kAckLeft)) == "left" && mi::kAckLeft == 4 && std::string(AckStateName(5)) == "unknown",
         "ack state 4 = left");
     Require(FromLeftReason(kAckReasonGoalDone) == EndReason::BotLeftDone && FromLeftReason(kAckReasonGoalLost) == EndReason::BotLeftLost &&
@@ -3000,9 +3068,999 @@ void TestGatherLeverSwitchOffResume()
     }
 }
 
+// ---- twow-repo#751 part A (T34; design notes v0.2/v0.3, OB-10 + CLI-Projekt 06.12.2026): the DUNGEON manager side ----------
+// One allowlisted dungeon (map 36, Alliance, bossTop 20 -> band 20-23), its meeting point at (0, 0) on map 1 (the bots' map in
+// SetStatus), entrance trigger 78, exit trigger 119 at (5, 6) inside.
+DungeonMapInfo const kTestDungeon = [] {
+    DungeonMapInfo d;
+    d.info.map = 36;
+    d.info.teamMask = kTeamAlliance;
+    d.info.bossTop = 20;
+    d.info.meetingMap = 1;
+    d.info.hasMeeting = true;
+    d.info.mx = 0.0f;
+    d.info.my = 0.0f;
+    d.entranceTrigger = 78;
+    d.exitTrigger = 119;
+    d.exitX = 5.0f;
+    d.exitY = 6.0f;
+    return d;
+}();
+
+Rules DungeonTestRules(bool live)
+{
+    Rules r;
+    r.mode = 1;
+    r.types = kTypeDungeon;
+    r.statusSeconds = 10;
+    r.intervalMs = 1000;
+    r.dungeonOn = live;
+    r.dungeonInfos = &kTestDungeon;
+    r.dungeonInfoCount = 1;
+    return r;
+}
+
+constexpr std::uint32_t kDTank = 11;
+constexpr std::uint32_t kDHealer = 12;
+constexpr std::uint32_t kDCore = 99;
+
+// Bots 11 (tank), 12 (healer), 13-15 (dps), level 20, ungrouped, 10-40 yd from the meeting point.
+void SetDungeonFive(World& w, std::uint32_t t)
+{
+    for (std::uint32_t low = kDTank; low <= 15; ++low)
+    {
+        SetStatus(w, low, t, float(low - 10) * 8.0f, 0.0f);
+        w.status[low].level = 20;
+        w.status[low].role = std::uint8_t(low == kDTank ? Role::Tank : low == kDHealer ? Role::Healer : Role::Dps);
+        SetEdge(w, low, t);
+    }
+}
+
+// One pass with the bots' answers to the last pass: every new join executed (core group kDCore, the tank leads, the edges of
+// the joined show the size), every new Enter / Update applied.
+struct DungeonDriver
+{
+    std::size_t joinsSeen = 0;
+    std::size_t postsSeen = 0;
+    std::vector<std::uint32_t> joined;
+    bool edges = true;   // false: the edges are the test's own (the end)
+    bool acks = true;
+
+    std::uint32_t Step(Engine& e, World& w, Rules const& r, FakeIo& io, std::uint32_t t)
+    {
+        t += 1000;
+        Refresh(w, t);
+        for (; joinsSeen < io.joins.size(); ++joinsSeen)
+        {
+            w.outcomes.push_back(Outcome(io.joins[joinsSeen].invitee, io.joins[joinsSeen].inviter, go::OpKind::Join,
+                go::ManagerOpResult::Executed));
+            joined.push_back(io.joins[joinsSeen].invitee);
+        }
+        if (edges && !joined.empty())
+        {
+            std::uint32_t const members = std::uint32_t(joined.size()) + 1;
+            SetEdge(w, kDTank, t, kDCore, kDTank, members);
+            for (std::uint32_t low : joined)
+                SetEdge(w, low, t, kDCore, kDTank, members);
+        }
+        for (; postsSeen < io.posts.size(); ++postsSeen)
+        {
+            Verb const v = UnpackDirective(io.posts[postsSeen].second.b).verb;
+            if (acks && (v == Verb::Enter || v == Verb::Update))
+                w.acks.push_back(AckFor(io.posts[postsSeen].first, io.posts[postsSeen].second.a, mi::kAckApplied));
+        }
+        Run(e, w, r, io, t);
+        return t;
+    }
+};
+
+std::size_t LegPosts(FakeIo const& io, DungeonLeg leg)
+{
+    std::size_t n = 0;
+    for (auto const& p : io.posts)
+    {
+        DirectiveBits const d = UnpackDirective(p.second.b);
+        n += d.verb == Verb::Update && d.type == GroupType::Dungeon && d.leg == std::uint8_t(leg) ? 1 : 0;
+    }
+    return n;
+}
+
+// Forms the five and drives them to Ready (5 acked, the leader's edge shows 5). Returns the time of the Ready pass.
+std::uint32_t DungeonToReady(Engine& e, World& w, Rules const& r, FakeIo& io, DungeonDriver& d, std::uint32_t t)
+{
+    SetDungeonFive(w, t);
+    Run(e, w, r, io, t);
+    Require(io.CountLines("event=dungeon_form group=") == 1 && io.CountLines(" leader=11 map=36 min=20 max=23 healer=12 dps=13,14,15") == 1,
+        "T34: one DUNGEON group, the tank leads, the band of bossTop 20");
+    for (int i = 0; i < 40 && io.readies.empty(); ++i)
+        t = d.Step(e, w, r, io, t);
+    Require(io.readies.size() == 1 && io.readies[0].core == kDCore && io.readies[0].map == 36 && io.readies[0].minLevel == 20 &&
+        io.readies[0].maxLevel == 23, "T34: Ready posted once 5 are acked and the leader's edge shows 5");
+    return t;
+}
+
+// Default 0 / key 0 (brief hard rule): with Types without bit 4 the T34 inputs change no line - the same lines as a plain run,
+// none of them names a dungeon. The dungeon type on but the gate not live: no DUNGEON group, minute2 ends with the tail.
+void TestDungeonKeyZero()
+{
+    auto script = [](bool withT34Inputs, std::vector<std::string>& out) {
+        Engine e;
+        World w;
+        FakeIo io;
+        Rules r = AdhocRules();
+        if (withT34Inputs)
+        {
+            r.dungeonOn = true;   // the gate as the game would never set it without bit 4: Types decides
+            r.dungeonInfos = &kTestDungeon;
+            r.dungeonInfoCount = 1;
+        }
+        std::uint32_t t = FormAdhocPair(e, w, r, io, 1000);
+        if (withT34Inputs)
+        {
+            w.status[1].role = std::uint8_t(Role::Tank);
+            w.dungeonBot.entryEnter = 3;
+            w.runEnds.push_back(RunEndIn{kDCore, 1, DungeonEnd::Ended});
+        }
+        Tick(e, w, r, io, t, t + 125000);
+        out = io.lines;
+    };
+    std::vector<std::string> plain;
+    std::vector<std::string> t34;
+    script(false, plain);
+    script(true, t34);
+    Require(plain == t34, "T34 key 0: the same lines with the T34 inputs as without");
+    for (std::string const& l : t34)
+        Require(l.find("dungeon") == std::string::npos && l.find("event=orphan") == std::string::npos, "T34 key 0: no dungeon line or field");
+
+    Engine e;
+    World w;
+    FakeIo io;
+    Rules const r = DungeonTestRules(false);
+    SetDungeonFive(w, 1000);
+    Tick(e, w, r, io, 1000, 63000);
+    Require(io.joins.empty() && io.readies.empty() && io.CountLines("event=dungeon_form") == 0, "T34 not live: no DUNGEON group");
+    Require(io.CountLines("[GroupMgr] minute2 ") == 1 && io.CountLines(" dungeon_live=0 dungeon_formed=0") == 1 &&
+        io.CountLines(" dungeon_disband_orphan=0") == 1, "T34 type on: minute2 ends with the dungeon tail (live 0)");
+}
+
+// Forming -> Ready -> legs 1-3 -> Started -> hold (only once the leg 4 is posted to ALL) -> RunEnd -> leg 5 for those inside ->
+// all out -> the group ends -> leaves -> Sweep posts the group-gone (only there, only once).
+void TestDungeonRun()
+{
+    Engine e;
+    World w;
+    FakeIo io;
+    DungeonDriver d;
+    Rules const r = DungeonTestRules(true);
+    std::uint32_t t = DungeonToReady(e, w, r, io, d, 1000);
+    Require(e.Groups().size() == 1, "T34: one group");
+    std::uint32_t const serial = e.Groups().begin()->first;
+    Require(io.readies[0].serial == serial && io.CountLines("event=dungeon_ready group=") == 1, "T34: the Ready line");
+    // Review rm 6: the four joins all go to the tank (the QUEST join path: inviter = the tank), no quest, no T33 meeting.
+    Require(io.joins.size() == 4, "T34: four joins for the five");
+    for (JoinCall const& j : io.joins)
+        Require(j.inviter == kDTank && j.type == GroupType::Dungeon && j.questId == 0 && j.invitee > kDTank && j.invitee <= 15,
+            "T34: each join with inviter = the tank, type DUNGEON, quest 0");
+    Require(io.CountLines("event=gather_open") == 0 && io.CountLines("event=gathered") == 0, "T34: no meeting for a DUNGEON group");
+    // The leader stands at the meeting point (8 yd): wave 1 to all five, c = the entrance trigger, the meeting point's map.
+    Require(LegPosts(io, DungeonLeg::Wave1) == 5 && LegPosts(io, DungeonLeg::Wave2) == 0, "T34: leg 2 to all five");
+    for (auto const& p : io.posts)
+        if (UnpackDirective(p.second.b).verb == Verb::Update)
+            Require(p.second.c == 78 && p.second.mapId == 1 && UnpackDirective(p.second.b).serial == std::uint16_t(serial),
+                "T34: legs 1-3 carry the entrance trigger and the meeting point");
+    t = d.Step(e, w, r, io, t);
+    Require(e.Total(Cnt::AckApp) >= 10 && io.readies.size() == 1, "T34: the Update acks applied, Ready not posted again");
+    // Wave 2 only after the leader's status shows the dungeon map.
+    w.status[kDTank].mapId = 36;
+    t = d.Step(e, w, r, io, t);
+    Require(LegPosts(io, DungeonLeg::Wave2) == 5, "T34: leg 3 once the leader is inside");
+    Require(!e.View().InRunHold(kDCore, serial), "T34: no hold before Started");
+    // Started, but one member's ring is full: no hold until the leg 4 reached all five.
+    for (std::uint32_t low = 12; low <= 15; ++low)
+        w.status[low].mapId = 36;
+    w.runStarted.push_back(RunStartedIn{kDCore, serial});
+    io.dropFor = 13;
+    t = d.Step(e, w, r, io, t);
+    Require(LegPosts(io, DungeonLeg::Hold) == 4 && !e.View().InRunHold(kDCore, serial) && io.CountLines("event=dungeon_hold") == 0,
+        "T34: leg 4 to four of five - no hold yet");
+    io.dropFor = 0;
+    t = d.Step(e, w, r, io, t);
+    Require(LegPosts(io, DungeonLeg::Hold) == 5 && e.View().InRunHold(kDCore, serial) && !e.View().InRunHold(kDCore, serial + 1) &&
+        !e.View().InRunHold(kDCore + 1, serial) && io.CountLines("state=on") == 1, "T34: the hold once all five have leg 4");
+    // A RunEnd of another serial is stale; the right one releases the hold and starts the way out; a duplicate does nothing.
+    w.runEnds.push_back(RunEndIn{kDCore, serial + 7, DungeonEnd::Ended});
+    t = d.Step(e, w, r, io, t);
+    Require(e.View().InRunHold(kDCore, serial), "T34: a stale RunEnd keeps the hold");
+    w.runEnds.push_back(RunEndIn{kDCore, serial, DungeonEnd::Ended});
+    w.runEnds.push_back(RunEndIn{kDCore, serial, DungeonEnd::Ended});
+    t = d.Step(e, w, r, io, t);
+    Require(!e.View().InRunHold(kDCore, serial) && io.CountLines("event=dungeon_run_end") == 1 && io.CountLines("state=off") == 1,
+        "T34: RunEnd releases the hold once");
+    Require(LegPosts(io, DungeonLeg::Exit) == 5, "T34: leg 5 to every member whose status shows the dungeon map");
+    for (auto const& p : io.posts)
+        if (UnpackDirective(p.second.b).leg == std::uint8_t(DungeonLeg::Exit) && UnpackDirective(p.second.b).verb == Verb::Update)
+            Require(p.second.c == 119 && p.second.mapId == 36, "T34: leg 5 carries the exit trigger");
+    // Out: statuses on the meeting map, received after the RunEnd -> the group ends; nothing posted to B before the Sweep.
+    for (std::uint32_t low = kDTank; low <= 15; ++low)
+        w.status[low].mapId = 1;
+    t = d.Step(e, w, r, io, t);
+    Require(io.CountLines("event=dungeon_end group=") == 1 && io.CountLines("reason=dungeon_run_end bucket=ended ready=1") == 1,
+        "T34: all out -> the group ends with the RunEnd's bucket");
+    Require(io.gones.empty(), "T34: no group-gone post while members are still in the core group");
+    // The leaves: the edges show no group any more -> everybody left -> Sweep -> the group-gone post, once.
+    d.edges = false;
+    for (std::uint32_t low = kDTank; low <= 15; ++low)
+    {
+        SetEdge(w, low, t);
+        w.status[low].role = 0;   // no role: no second DUNGEON group in the rest of the minute
+    }
+    for (int i = 0; i < 20 && !e.Groups().empty(); ++i)
+        t = d.Step(e, w, r, io, t);
+    Require(e.Groups().empty() && io.gones.size() == 1 && io.gones[0].core == kDCore && io.gones[0].serial == serial,
+        "T34: Sweep posts the group-gone once");
+    // A RunEnd after the group is gone: the group-gone again (B may have missed it), nothing else.
+    w.runEnds.push_back(RunEndIn{kDCore, serial, DungeonEnd::Ended});
+    t = d.Step(e, w, r, io, t);
+    Require(io.gones.size() == 2 && io.CountLines("event=dungeon_run_end") == 1, "T34: a late RunEnd re-posts the group-gone");
+    Tick(e, w, r, io, t, t + 61000);
+    Require(io.CountLines(" dungeon_live=1 dungeon_formed=1") == 1 && io.CountLines(" dungeon_hold_on=1 dungeon_hold_off=1") == 1 &&
+        io.CountLines(" dungeon_stale_runend=1") == 1 && io.CountLines(" dungeon_gone_posted=1 dungeon_gone_repost=1") == 1 &&
+        io.CountLines(" dungeon_disband_ended=1") == 1, "T34: minute2 counts the run");
+}
+
+// Before Ready: a lost member ends the group (not_ready_lost) and its five wait their retry cooldown (review rm 5); a group
+// stuck forming is not ended by kFormingMaxSec but by the 300 s Ready deadline (not_ready_timeout, review rm 6); neither posts
+// Ready nor the group-gone. B's box full: Ready again.
+void TestDungeonNotReady()
+{
+    {
+        Engine e;
+        World w;
+        FakeIo io;
+        io.joinOk = false;
+        Rules const r = DungeonTestRules(true);
+        SetDungeonFive(w, 1000);
+        std::uint32_t t = Tick(e, w, r, io, 1000, 20000);
+        Require(io.CountLines("reason=dungeon_not_ready bucket=not_ready_lost ready=0") == 1 && io.readies.empty(),
+            "T34: a join refused before Ready -> not_ready_lost");
+        t = Tick(e, w, r, io, t, t + 60000);   // the roles stay: only the retry cooldown keeps the five from forming again
+        Require(io.gones.empty() && io.CountLines(" dungeon_disband_not_ready_lost=1") == 1, "T34: no group-gone without Ready");
+        Require(io.CountLines("event=dungeon_form group=") == 1, "T34: the five of a group that ended before Ready wait (cooldown)");
+        Tick(e, w, r, io, t, 1000 + (30 * 60 + 60) * 1000);
+        Require(io.CountLines("event=dungeon_form group=") == 2, "T34: after retryCooldownSec_ they are candidates again");
+    }
+    {
+        Engine e;
+        World w;
+        FakeIo io;
+        Rules const r = DungeonTestRules(true);
+        SetDungeonFive(w, 1000);
+        std::uint32_t t = Tick(e, w, r, io, 1000, 1000 + (kFormingMaxSec + 5) * 1000);   // the join never executes
+        Require(io.CountLines("event=dungeon_end") == 0 && io.CountLines("reason=join_stale") == 0,
+            "T34: kFormingMaxSec does not end a forming DUNGEON group (its Ready deadline wins)");
+        t = Tick(e, w, r, io, t, 1000 + (kDungeonReadyMaxSec - 5) * 1000);
+        Require(io.CountLines("event=dungeon_end") == 0, "T34: still forming before the 300 s Ready deadline");
+        t = Tick(e, w, r, io, t, 1000 + (kDungeonReadyMaxSec + 2) * 1000);
+        Require(io.CountLines("reason=dungeon_not_ready bucket=not_ready_timeout ready=0") == 1 && io.readies.empty(),
+            "T34: stuck forming -> the 300 s Ready deadline, bucket not_ready_timeout");
+        Tick(e, w, r, io, t, t + 60000);
+        Require(io.gones.empty(), "T34: no group-gone without Ready");
+    }
+    {
+        Engine e;
+        World w;
+        FakeIo io;
+        DungeonDriver d;
+        io.readyOk = false;
+        Rules const r = DungeonTestRules(true);
+        SetDungeonFive(w, 1000);
+        Run(e, w, r, io, 1000);
+        std::uint32_t t = 1000;
+        for (int i = 0; i < 30; ++i)
+            t = d.Step(e, w, r, io, t);
+        Require(io.readies.empty() && LegPosts(io, DungeonLeg::Wave1) == 0, "T34: B's box full - no Ready, no travel");
+        io.readyOk = true;
+        t = d.Step(e, w, r, io, t);
+        Require(io.readies.size() == 1, "T34: Ready posted again next pass");
+    }
+}
+
+// The minute2 budget: the dungeon tail alone fits whole; with every other tail on the line stays below 2048 and ends on a whole
+// field (AppendDungeon writes whole fields only).
+void TestDungeonMinute2Budget()
+{
+    MinuteCounts m;
+    for (std::size_t i = 0; i < kDungeonEnds; ++i)
+        m.dungeonDisband[i] = 7;
+    m.dungeonFormed = 7;
+    m.dungeonStaleStarted = 7;
+    m.dungeonLegResend = 7;
+    char buf[2048];
+    int n = FormatMinute2(buf, sizeof(buf), m);
+    std::string const base(buf);
+    n = AppendDungeon(buf, sizeof(buf), n, m, true);
+    std::string const alone(buf);
+    Require(alone.compare(0, base.size(), base) == 0 && alone.find(" dungeon_live=1 dungeon_formed=7") != std::string::npos &&
+        EndsWith(alone, " dungeon_disband_orphan=7 dungeon_stale_started=7 dungeon_leg_resend=7") && alone.size() < sizeof(buf),
+        "T34: the dungeon tail alone fits whole (review rm 9 / rb-1 fields appended after the buckets)");
+    n = FormatMinute2(buf, sizeof(buf), m);
+    n = AppendLeadCheck(buf, sizeof(buf), n, m);
+    n = AppendLeadReach(buf, sizeof(buf), n, m);
+    AppendKeep(buf, sizeof(buf), n, m);
+    std::size_t const before = std::strlen(buf);
+    AppendDungeon(buf, sizeof(buf), int(before), m, true);
+    std::string const all(buf);
+    std::size_t const lastSpace = all.rfind(' ');
+    std::size_t const eq = all.find('=', lastSpace);
+    Require(all.size() < sizeof(buf) && lastSpace != std::string::npos && eq != std::string::npos && eq + 1 < all.size() &&
+        all.find_first_not_of("0123456789", eq + 1) == std::string::npos, "T34: every tail on - below 2048, a whole last field");
+    Require(all.size() > before && all.find(" dungeon_live=1") == before, "T34: the dungeon tail follows the others");
+}
+
+// ---- twow-repo#751 part A (T34): the cases of the round-0 manager review (rm 2-9, rb-1; OB-10/CLI-Projekt 06.12.2026) -------
+// Ready, all five inside (status map 36), Started drained: the hold is on. Returns the time; serial = the group's.
+std::uint32_t DungeonToHold(Engine& e, World& w, Rules const& r, FakeIo& io, DungeonDriver& d, std::uint32_t t, std::uint32_t& serial)
+{
+    t = DungeonToReady(e, w, r, io, d, t);
+    serial = e.Groups().begin()->first;
+    for (std::uint32_t low = kDTank; low <= 15; ++low)
+        w.status[low].mapId = 36;
+    w.runStarted.push_back(RunStartedIn{kDCore, serial});
+    t = d.Step(e, w, r, io, t);
+    Require(e.View().InRunHold(kDCore, serial), "T34: the hold on (all five inside, Started drained)");
+    return t;
+}
+
+std::size_t UpdatesTo(FakeIo const& io, std::uint32_t low)
+{
+    std::size_t n = 0;
+    for (auto const& p : io.posts)
+        n += p.first == low && UnpackDirective(p.second.b).verb == Verb::Update ? 1 : 0;
+    return n;
+}
+
+// Plan 3.11 / OB-10 Q7 (a): the cold-start orphan window - inside it a bot-only core group is an orphan (one line per core id,
+// a second sighting adds none, counted once); after the window, or with the Dungeon type off: foreign_group as before.
+void TestDungeonOrphan()
+{
+    Engine e;
+    World w;
+    FakeIo io;
+    Rules const r = DungeonTestRules(false);   // the type on (the window needs it), the gate not live: no DUNGEON group
+    SetStatus(w, 1, 1000, 0.0f, 0.0f, 0);
+    SetStatus(w, 2, 1000, 10.0f, 0.0f, 0);
+    SetEdge(w, 1, 1000, 50, 1, 2);
+    SetEdge(w, 2, 1000, 50, 1, 2);
+    Run(e, w, r, io, 1000);
+    Require(e.TotalLeave(EndReason::Orphan) == 2 && e.TotalLeave(EndReason::ForeignGroup) == 0 &&
+        io.CountLines("[GroupMgr] event=orphan core=50 members=2 in_dungeon=0 action=dissolve") == 1,
+        "T34 orphan window: a bot-only core group at cold start is an orphan, one line per core id");
+    std::uint32_t t = Tick(e, w, r, io, 1000, 1000 + kLeaveConfirmMs + 5000);
+    Require(e.TotalLeave(EndReason::Orphan) == 4 && io.CountLines("event=orphan core=50") == 1,
+        "T34 orphan window: a second sighting queues the leaves again, no second line");
+    t = Tick(e, w, r, io, t, 62000);
+    Require(io.CountLines(" dungeon_disband_orphan=1") == 1, "T34 orphan window: counted once (minute2)");
+    t = Tick(e, w, r, io, t, 1000 + (kOrphanWindowSec + 5) * 1000);
+    SetStatus(w, 3, t, 500.0f, 0.0f, 0);
+    SetStatus(w, 4, t, 510.0f, 0.0f, 0);
+    SetEdge(w, 3, t, 60, 3, 2);
+    SetEdge(w, 4, t, 60, 3, 2);
+    std::uint64_t const foreign = e.TotalLeave(EndReason::ForeignGroup);
+    Tick(e, w, r, io, t, t + 3000);
+    Require(e.TotalLeave(EndReason::ForeignGroup) >= foreign + 2 && io.CountLines("event=orphan") == 1,
+        "T34 after the orphan window: foreign_group, no orphan line");
+
+    Engine e2;
+    World w2;
+    FakeIo io2;
+    SetStatus(w2, 1, 1000, 0.0f, 0.0f, 0);
+    SetStatus(w2, 2, 1000, 10.0f, 0.0f, 0);
+    SetEdge(w2, 1, 1000, 50, 1, 2);
+    SetEdge(w2, 2, 1000, 50, 1, 2);
+    Run(e2, w2, AdhocRules(), io2, 1000);
+    Require(e2.TotalLeave(EndReason::ForeignGroup) == 2 && e2.TotalLeave(EndReason::Orphan) == 0 &&
+        io2.CountLines("event=orphan") == 0, "T34 type off: foreign_group as before, no orphan");
+}
+
+// After Ready only part B's RunEnd and A's backstops end the group: stale statuses and a leader on another map do not; the
+// gate off gives switch_off; Types 0 too, and the minute2 tail stays while the group is held (rm 8); 7200 s give no_run_end.
+// twow-repo#751 part A (T34, OB-10 Q-A (a)): members inside at the switch-off - with Types still on (only the gate off, the handler takes
+// directives) the way out first (leg 5, the hold off), then switch_off; with Types 0 the end as before plus ONE
+// switch_off_inside line naming them (dungeon_exit_stuck).
+void TestDungeonAfterReady()
+{
+    {
+        Engine e;
+        World w;
+        FakeIo io;
+        DungeonDriver d;
+        Rules const r = DungeonTestRules(true);
+        std::uint32_t t = DungeonToReady(e, w, r, io, d, 1000);
+        w.status[kDTank].mapId = 36;   // the leader changes the map
+        for (int i = 0; i < 90; ++i)
+        {
+            t += 1000;
+            Run(e, w, r, io, t);   // no refresh: every status and edge goes stale (silent members)
+        }
+        Require(e.Groups().size() == 1 && io.CountLines("event=dungeon_end") == 0 && io.leaves.empty(),
+            "T34 after Ready: stale statuses and the leader on another map end nothing");
+        Rules const off = DungeonTestRules(false);
+        t += 1000;
+        Refresh(w, t);
+        Run(e, w, off, io, t);
+        Require(io.CountLines("event=dungeon_end") == 0 && LegPosts(io, DungeonLeg::Exit) == 0,
+            "T34 M3 (a): the gate off with the leader inside and Types on - no end, the way out starts");
+        t += 1000;
+        Refresh(w, t);
+        Run(e, w, off, io, t);
+        Require(LegPosts(io, DungeonLeg::Exit) == 1 && LegPosts(io, DungeonLeg::Hold) == 4 && io.CountLines("event=dungeon_end") == 0,
+            "T34 M3 (a): leg 5 to the member inside, leg 4 to the four outside");
+        w.status[kDTank].mapId = 1;
+        t += 1000;
+        Refresh(w, t);
+        Run(e, w, off, io, t);
+        Require(io.CountLines("reason=switch_off bucket=switch_off ready=1") == 1 && io.CountLines("state=switch_off_inside") == 0,
+            "T34 M3 (a): all out -> the end with switch_off, no switch_off_inside line");
+    }
+    {
+        Engine e;
+        World w;
+        FakeIo io;
+        DungeonDriver d;
+        Rules const r = DungeonTestRules(true);
+        std::uint32_t serial = 0;
+        std::uint32_t t = DungeonToHold(e, w, r, io, d, 1000, serial);
+        Rules const off = DungeonTestRules(false);   // part B off: the gate drops, Types keeps bit 4
+        t = d.Step(e, w, off, io, t);
+        Require(!e.View().InRunHold(kDCore, serial) && io.CountLines("event=dungeon_end") == 0 && io.CountLines("state=off") == 1,
+            "T34 M3 (a): the hold off at the switch, the group stays for the way out");
+        t = d.Step(e, w, off, io, t);
+        Require(LegPosts(io, DungeonLeg::Exit) == 5, "T34 M3 (a): leg 5 to the five inside");
+        for (std::uint32_t low = kDTank; low <= 15; ++low)
+            w.status[low].mapId = 1;
+        t = d.Step(e, w, off, io, t);
+        Require(io.CountLines("reason=switch_off bucket=switch_off ready=1") == 1 && io.CountLines("event=dungeon_exit_stuck") == 0,
+            "T34 M3 (a): all out -> switch_off, nobody stuck");
+    }
+    {
+        Engine e;
+        World w;
+        FakeIo io;
+        DungeonDriver d;
+        Rules const r = DungeonTestRules(true);
+        std::uint32_t serial = 0;
+        std::uint32_t t = DungeonToHold(e, w, r, io, d, 1000, serial);
+        Rules off = DungeonTestRules(true);
+        off.types = kTypeAdhoc;   // only the Dungeon bit off: Types != 0, the handler still takes directives
+        t = d.Step(e, w, off, io, t);
+        Require(!e.View().InRunHold(kDCore, serial) && io.CountLines("event=dungeon_end") == 0 && io.CountLines("state=off") == 1,
+            "T34 M3 (a) Dungeon bit off: the hold off at the switch, the group stays for the way out");
+        t = d.Step(e, w, off, io, t);
+        Require(LegPosts(io, DungeonLeg::Exit) == 5, "T34 M3 (a) Dungeon bit off: leg 5 to the five inside");
+        for (std::uint32_t low = kDTank; low <= 15; ++low)
+            w.status[low].mapId = 1;
+        t = d.Step(e, w, off, io, t);
+        Require(io.CountLines("reason=switch_off bucket=switch_off ready=1") == 1 && io.CountLines("event=dungeon_exit_stuck") == 0 &&
+            io.CountLines("state=switch_off_inside") == 0, "T34 M3 (a) Dungeon bit off: all out -> switch_off, nobody stuck");
+    }
+    {
+        Engine e;
+        World w;
+        FakeIo io;
+        DungeonDriver d;
+        Rules const r = DungeonTestRules(true);
+        std::uint32_t serial = 0;
+        std::uint32_t t = DungeonToHold(e, w, r, io, d, 1000, serial);
+        std::size_t const exits = LegPosts(io, DungeonLeg::Exit);
+        Rules off = DungeonTestRules(true);
+        off.types = 0;   // below arbiter 2 the live Types are 0: the handler takes nothing
+        t = d.Step(e, w, off, io, t);
+        std::string const inside = "[GroupMgr] state=switch_off_inside group=99 serial=" + std::to_string(serial) + " bots=11,12,13,14,15";
+        Require(io.CountLines(inside.c_str()) == 1 && io.CountLines("reason=switch_off bucket=switch_off ready=1") == 1 &&
+            LegPosts(io, DungeonLeg::Exit) == exits, "T34 M3 (b): Types 0 with five inside - the end as before, one line naming them");
+        Tick(e, w, off, io, t, t + 61000);
+        Require(io.CountLines("state=switch_off_inside") == 1 && io.CountLines(" dungeon_exit_stuck=5 dungeon_exit_dead=0") == 1,
+            "T34 M3 (b): the line once, the five counted in dungeon_exit_stuck");
+    }
+    {
+        Engine e;
+        World w;
+        FakeIo io;
+        DungeonDriver d;
+        Rules const r = DungeonTestRules(true);
+        std::uint32_t t = DungeonToReady(e, w, r, io, d, 1000);
+        Rules off = DungeonTestRules(true);
+        off.types = 0;
+        Tick(e, w, off, io, t, t + 61000);
+        Require(io.CountLines("reason=switch_off bucket=switch_off ready=1") == 1, "T34: Types 0 ends the group (switch_off)");
+        Require(io.CountLines(" dungeon_live=0 ") >= 1 && io.CountLines(" dungeon_disband_switch_off=1") == 1,
+            "T34 review rm 8: the minute2 tail stays while the switched-off DUNGEON group is held (its switch_off printed)");
+    }
+    {
+        Engine e;
+        World w;
+        FakeIo io;
+        DungeonDriver d;
+        Rules const r = DungeonTestRules(true);
+        std::uint32_t serial = 0;
+        std::uint32_t t = DungeonToHold(e, w, r, io, d, 1000, serial);
+        t = Tick(e, w, r, io, t, t + (kDungeonRunMaxSec - 30) * 1000);
+        Require(io.CountLines("event=dungeon_end") == 0 && e.View().InRunHold(kDCore, serial),
+            "T34: held without a RunEnd up to the backstop");
+        Tick(e, w, r, io, t, t + 60000);
+        Require(io.CountLines("reason=dungeon_no_run_end bucket=no_run_end ready=1") == 1 && !e.View().InRunHold(kDCore, serial),
+            "T34: kDungeonRunMaxSec after Ready without a RunEnd -> no_run_end, the hold off");
+    }
+}
+
+// Review rm 2: a RunEnd drained in a resumed pass releases the hold but ends nothing; members without a status are pending
+// (no leg 5 without a status showing the dungeon map); once their statuses show them inside they get leg 5, outside: the end.
+void TestDungeonRunEndResumed()
+{
+    Engine e;
+    World w;
+    FakeIo io;
+    DungeonDriver d;
+    Rules const r = DungeonTestRules(true);
+    std::uint32_t serial = 0;
+    std::uint32_t t = DungeonToHold(e, w, r, io, d, 1000, serial);
+    std::size_t const exits = LegPosts(io, DungeonLeg::Exit);
+    w.status.clear();   // the resume cleared the tables: no status, no edge
+    w.edges.clear();
+    w.runEnds.push_back(RunEndIn{kDCore, serial, DungeonEnd::Wipe});
+    t += 200000;
+    Run(e, w, r, io, t, true);
+    Require(io.CountLines("event=dungeon_run_end") == 1 && !e.View().InRunHold(kDCore, serial) &&
+        io.CountLines("event=dungeon_end") == 0 && LegPosts(io, DungeonLeg::Exit) == exits,
+        "T34 review rm 2: a RunEnd on a resumed pass releases the hold, ends nothing, no leg 5 without a status");
+    for (int i = 0; i < 60; ++i)
+    {
+        t += 1000;
+        Run(e, w, r, io, t);
+    }
+    Require(io.CountLines("event=dungeon_end") == 0, "T34 review rm 2: members without a status are pending, no end");
+    t += 1000;
+    for (std::uint32_t low = kDTank; low <= 15; ++low)
+    {
+        SetStatus(w, low, t, 0.0f, 0.0f);
+        w.status[low].mapId = 36;
+    }
+    Run(e, w, r, io, t);
+    Require(LegPosts(io, DungeonLeg::Exit) == exits + 5 && io.CountLines("event=dungeon_end") == 0,
+        "T34: their statuses show them inside -> leg 5");
+    t += 1000;
+    for (std::uint32_t low = kDTank; low <= 15; ++low)
+        SetStatus(w, low, t, 0.0f, 0.0f);   // map 1: outside, received after the RunEnd
+    Run(e, w, r, io, t);
+    Require(io.CountLines("reason=dungeon_run_end bucket=wipe ready=1") == 1, "T34: all outside -> the group ends, B's bucket");
+}
+
+// Review rm 3/7: at the RunEnd leg 5 only to the members inside, leg 4 to those outside with an entry leg; a member still
+// inside past its exit wait (from its leg-5 Update) is dungeon_exit_stuck; a dead one inside dungeon_exit_dead (once).
+void TestDungeonExitLegs()
+{
+    {
+        Engine e;
+        World w;
+        FakeIo io;
+        DungeonDriver d;
+        Rules const r = DungeonTestRules(true);
+        std::uint32_t t = DungeonToReady(e, w, r, io, d, 1000);
+        std::uint32_t const serial = e.Groups().begin()->first;
+        w.status[kDTank].mapId = 36;   // only the leader got in
+        t = d.Step(e, w, r, io, t);
+        Require(LegPosts(io, DungeonLeg::Wave2) == 5, "T34: wave 2 once the leader is inside");
+        w.runEnds.push_back(RunEndIn{kDCore, serial, DungeonEnd::GatherTimeout});
+        t = d.Step(e, w, r, io, t);
+        Require(LegPosts(io, DungeonLeg::Exit) == 1 && LegPosts(io, DungeonLeg::Hold) == 4,
+            "T34 review rm 3: at the RunEnd leg 5 only to the member inside, leg 4 (no move, no portal) to the four outside");
+        t = d.Step(e, w, r, io, t);
+        Require(io.CountLines("event=dungeon_end") == 0 && LegPosts(io, DungeonLeg::Hold) == 4 && LegPosts(io, DungeonLeg::Exit) == 1,
+            "T34: the four are out, the leader still inside - no end, nothing sent again");
+        w.status[kDTank].mapId = 1;
+        t = d.Step(e, w, r, io, t);
+        Require(io.CountLines("reason=dungeon_run_end bucket=gather_timeout ready=1") == 1, "T34: the leader out -> the end");
+    }
+    {
+        Engine e;
+        World w;
+        FakeIo io;
+        DungeonDriver d;
+        Rules const r = DungeonTestRules(true);
+        std::uint32_t serial = 0;
+        std::uint32_t t = DungeonToHold(e, w, r, io, d, 1000, serial);
+        mi::StatusFlags f = mi::UnpackFlags(w.status[13].flags);
+        f.alive = false;
+        w.status[13].flags = mi::PackFlags(f);
+        w.runEnds.push_back(RunEndIn{kDCore, serial, DungeonEnd::Ended});
+        t = d.Step(e, w, r, io, t);
+        std::uint32_t const runEndAt = t;
+        Require(LegPosts(io, DungeonLeg::Exit) == 5, "T34: leg 5 to the five inside (the dead one too)");
+        t = Tick(e, w, r, io, t, runEndAt + DungeonExitWaitSec(10) * 1000 - 5000);
+        Require(io.CountLines("event=dungeon_end") == 0 && LegPosts(io, DungeonLeg::Exit) == 5,
+            "T34 review rm 7: no end within the exit wait from the leg-5 Update");
+        t = Tick(e, w, r, io, t, runEndAt + DungeonExitWaitSec(10) * 1000 + 5000);
+        Require(io.CountLines("event=dungeon_exit_stuck group=") == 1 && io.CountLines(" inside=5 unknown=0") == 1 &&
+            io.CountLines("reason=dungeon_run_end bucket=ended ready=1") == 1, "T34: still inside after the wait -> exit_stuck, the end");
+        Tick(e, w, r, io, t, t + 61000);
+        Require(io.CountLines(" dungeon_exit_dead=1") == 1 && io.CountLines(" dungeon_exit_stuck=5 dungeon_exit_dead=0") == 1,
+            "T34: minute2 counts the dead member once and the stuck ones");
+    }
+}
+
+// Review rm 6 / rb-1 / rm 9, CLI-Projekt 4: refused leg Updates - leg_unknown (dungeon_leg_reject) and dungeon_off are counted
+// and not sent again; arbiter_off is never sent again (review rv 2); any other refusal (3/20) gets its leg again one status
+// period (10 s) after its last Update at the earliest, at most 3 times per member and leg (dungeon_leg_resend counts the
+// resends). No Update ack changes a member's state, its ack or the leader. A Started of no READY group: dungeon_stale_started.
+void TestDungeonUpdateAcks()
+{
+    Engine e;
+    World w;
+    FakeIo io;
+    DungeonDriver d;
+    Rules const r = DungeonTestRules(true);
+    std::uint32_t t = DungeonToReady(e, w, r, io, d, 1000);
+    std::uint32_t const readyAt = t;   // the leg Updates went out in this pass (updateSentMs)
+    std::uint32_t const serial = e.Groups().begin()->first;
+    d.acks = false;   // the test answers the leg Updates itself
+    Require(UpdatesTo(io, 12) == 1 && UpdatesTo(io, 14) == 1, "T34: one leg Update per member at Ready");
+    w.acks.push_back(AckFor(12, SeqOf(io, 12, Verb::Update), mi::kAckRefused, kAckReasonLegUnknown));
+    w.acks.push_back(AckFor(13, SeqOf(io, 13, Verb::Update), mi::kAckRefused, kAckReasonDungeonOff));
+    w.acks.push_back(AckFor(14, SeqOf(io, 14, Verb::Update), mi::kAckRefused, 20));   // 3/20: not in GROUP
+    w.acks.push_back(AckFor(15, SeqOf(io, 15, Verb::Update), mi::kAckApplied));
+    w.acks.push_back(AckFor(kDTank, SeqOf(io, kDTank, Verb::Update), mi::kAckRefused, kAckReasonArbiterOff));
+    w.runStarted.push_back(RunStartedIn{kDCore, serial + 3});
+    t = d.Step(e, w, r, io, t);
+    Require(UpdatesTo(io, 14) == 1 && UpdatesTo(io, 12) == 1 && UpdatesTo(io, 13) == 1 && UpdatesTo(io, 15) == 1 &&
+        UpdatesTo(io, kDTank) == 1, "T34 M1: no resend in the pass of the refusal");
+    while (t < readyAt + 9000)
+        t = d.Step(e, w, r, io, t);
+    Require(UpdatesTo(io, 14) == 1, "T34 M1: no resend within StatusSeconds of the last Update");
+    t = d.Step(e, w, r, io, t);
+    Require(t == readyAt + 10000 && UpdatesTo(io, 14) == 2, "T34 M1: the refused leg again one status period after its Update");
+    // The bot keeps refusing: two more resends, each one status period after the last, then none.
+    for (int k = 0; k < 40; ++k)
+    {
+        if (k == 0 || k == 10 || k == 20)
+            w.acks.push_back(AckFor(14, SeqOf(io, 14, Verb::Update), mi::kAckRefused, 20));
+        t = d.Step(e, w, r, io, t);
+    }
+    Require(UpdatesTo(io, 14) == 4 && UpdatesTo(io, kDTank) == 1 && UpdatesTo(io, 12) == 1 && UpdatesTo(io, 13) == 1 &&
+        UpdatesTo(io, 15) == 1, "T34 M1: at most 3 resends per member and leg; leg_unknown, dungeon_off and arbiter_off none");
+    ManagedGroup const& g = e.Groups().begin()->second;
+    bool same = g.leaderLow == kDTank && g.m.size() == kDungeonSize && !e.View().InRunHold(kDCore, serial);
+    for (Member const& m : g.m)
+        same = same && m.state == MemberState::Acked && m.ackKnown;
+    Require(same, "T34 CLI-Projekt 4: Update acks (applied or refused) leave every member Acked, the leader unchanged");
+    Tick(e, w, r, io, t, t + 61000);
+    Require(io.CountLines(" dungeon_leg_reject=1 dungeon_off=1 dungeon_stale_runend=0") == 1 &&
+        io.CountLines(" dungeon_stale_started=1 dungeon_leg_resend=3") == 1,
+        "T34: minute2 dungeon_leg_reject, dungeon_off, dungeon_stale_started (not stale_runend), dungeon_leg_resend (3 resends)");
+}
+
+// Review rm 4: a silent DUNGEON member gets its leave op (never the quiet path), and the group-gone waits while a member is
+// held with staleGroupId == the core (leave_unconfirmed), at most kLeaveConfirmMs after the sweep.
+void TestDungeonGoneWait()
+{
+    Engine e;
+    World w;
+    FakeIo io;
+    DungeonDriver d;
+    Rules const r = DungeonTestRules(true);
+    std::uint32_t serial = 0;
+    std::uint32_t t = DungeonToHold(e, w, r, io, d, 1000, serial);
+    w.status[15].mapId = 1;   // member 15 is outside already
+    w.runEnds.push_back(RunEndIn{kDCore, serial, DungeonEnd::Ended});
+    t = d.Step(e, w, r, io, t);
+    t = d.Step(e, w, r, io, t);   // 15's status after the RunEnd shows it outside; from now on it posts nothing (silent)
+    // Only 11-14 keep posting; 15's status and edge go stale. No leave outcome ever comes back.
+    auto pass = [&](bool out) {
+        t += 1000;
+        for (std::uint32_t low = kDTank; low <= 14; ++low)
+        {
+            w.status[low].receivedMs = t;
+            w.status[low].mapId = out ? 1u : 36u;
+            w.edges[low].receivedMs = t;
+        }
+        Run(e, w, r, io, t);
+    };
+    for (int i = 0; i < 40; ++i)
+        pass(false);
+    pass(true);
+    Require(io.CountLines("reason=dungeon_run_end bucket=ended ready=1") == 1, "T34: all out -> the end");
+    for (int i = 0; i < 10; ++i)
+        pass(true);
+    bool left15 = false;
+    for (LeaveCall const& l : io.leaves)
+        left15 = left15 || (l.bot == 15 && l.groupId == kDCore);
+    Require(left15 && e.Total(Cnt::LeaveSilent) == 0, "T34 review rm 4: the silent DUNGEON member gets its leave op");
+    for (int i = 0; i < 300 && !e.Groups().empty(); ++i)
+        pass(true);
+    Require(e.Groups().empty() && io.gones.empty() && io.CountLines("event=leave_unconfirmed") >= 1,
+        "T34 review rm 4: all marked left (leave_unconfirmed) - the group-gone waits for the members held in the core");
+    // twow-repo#751 part A (T34, review rv 5): a late RunEnd of the pair while its group-gone waits - no repost, no stale count (GoneWaiting).
+    w.runEnds.push_back(RunEndIn{kDCore, serial, DungeonEnd::Ended});
+    pass(true);
+    Require(io.gones.empty() && e.Minute().dungeonStaleRunEnd == 0 && e.Minute().dungeonGoneRepost == 0,
+        "T34 M5: a RunEnd while the group-gone waits posts nothing and is not stale");
+    for (int i = 0; i < 45; ++i)
+        pass(true);
+    Require(io.gones.size() == 1 && io.gones[0].serial == serial, "T34 review rm 4: the group-gone after kLeaveConfirmMs at most");
+    Tick(e, w, r, io, t, t + 61000);
+    Require(io.CountLines(" dungeon_stale_runend=1") == 0 && io.CountLines(" dungeon_gone_repost=1") == 0 &&
+        io.CountLines(" dungeon_gone_posted=1") == 1, "T34 M5: minute2 shows the one group-gone, no repost, no stale RunEnd");
+}
+
+// twow-repo#751 part A (T34, review rv 2/5): a member that keeps refusing its leg 5 gets it again at most 3 times, each one status period
+// after the last, and its exit wait still runs from its first leg 5 (DungeonExitWaitSec); DungeonExitCapSec ends a way out whose
+// leg-5 Updates start late (members first seen inside long after the RunEnd keep a wait running).
+std::size_t ExitsTo(FakeIo const& io, std::uint32_t low)
+{
+    std::size_t n = 0;
+    for (auto const& p : io.posts)
+    {
+        DirectiveBits const b = UnpackDirective(p.second.b);
+        n += p.first == low && b.verb == Verb::Update && b.leg == std::uint8_t(DungeonLeg::Exit) ? 1 : 0;
+    }
+    return n;
+}
+
+void TestDungeonExitRefused()
+{
+    for (int cap = 0; cap < 2; ++cap)
+    {
+        Engine e;
+        World w;
+        FakeIo io;
+        DungeonDriver d;
+        Rules const r = DungeonTestRules(true);
+        std::uint32_t serial = 0;
+        std::uint32_t t = DungeonToHold(e, w, r, io, d, 1000, serial);
+        std::size_t seen = d.postsSeen;
+        // One pass: every new Update answered in the next pass - applied, but member 13 refuses (3/20) every one.
+        auto pass = [&]() {
+            t += 1000;
+            Refresh(w, t);
+            for (; seen < io.posts.size(); ++seen)
+            {
+                std::uint32_t const low = io.posts[seen].first;
+                if (UnpackDirective(io.posts[seen].second.b).verb == Verb::Update)
+                    w.acks.push_back(AckFor(low, io.posts[seen].second.a, low == 13 ? mi::kAckRefused : mi::kAckApplied,
+                        std::uint8_t(low == 13 ? 20 : 0)));
+            }
+            Run(e, w, r, io, t);
+        };
+        if (cap)
+        {
+            w.status[14].mapId = 1;   // outside at the RunEnd: no leg 5, out from the next pass
+            w.status[15].mapId = 1;
+        }
+        w.runEnds.push_back(RunEndIn{kDCore, serial, DungeonEnd::Ended});
+        pass();
+        std::uint32_t const runEndAt = t;
+        if (!cap)
+        {
+            Require(ExitsTo(io, 13) == 1 && LegPosts(io, DungeonLeg::Exit) == 5, "T34 M1: leg 5 to the five inside");
+            while (t < runEndAt + 9000)
+                pass();
+            Require(ExitsTo(io, 13) == 1, "T34 M1: a refused leg 5 not again within StatusSeconds");
+            pass();
+            Require(ExitsTo(io, 13) == 2, "T34 M1: the refused leg 5 again one status period after its Update");
+            while (t < runEndAt + DungeonExitWaitSec(10) * 1000)
+                pass();
+            Require(ExitsTo(io, 13) == 4 && ExitsTo(io, 11) == 1 && io.CountLines("event=dungeon_end") == 0,
+                "T34 M1: 3 resends at most; no end within the exit wait from the first leg 5");
+            pass();
+            Require(io.CountLines("event=dungeon_exit_stuck group=") == 1 && io.CountLines(" inside=5 unknown=0") == 1 &&
+                io.CountLines("reason=dungeon_run_end bucket=ended ready=1") == 1,
+                "T34 M1: the resends did not restart the wait - the end at DungeonExitWaitSec, before the cap");
+            continue;
+        }
+        while (t < runEndAt + 299000)
+            pass();
+        Require(LegPosts(io, DungeonLeg::Exit) == 3 + 3 && io.CountLines("event=dungeon_end") == 0,
+            "T34 M5: leg 5 to the three inside (13 refused three times more), the two outside are out");
+        w.status[15].mapId = 36;   // 15 inside again, 300 s after the RunEnd: its leg 5 and its wait start now
+        pass();
+        Require(ExitsTo(io, 15) == 1, "T34 M5: leg 5 to the member first seen inside late");
+        while (t < runEndAt + 609000)
+            pass();
+        w.status[14].mapId = 36;   // 14 inside again at 610 s: its wait would run to 930 s
+        pass();
+        while (t < runEndAt + DungeonExitCapSec(10) * 1000)
+            pass();
+        Require(ExitsTo(io, 14) == 1 && ExitsTo(io, 13) == 4 && io.CountLines("event=dungeon_end") == 0,
+            "T34 M5: waits still running up to DungeonExitCapSec");
+        pass();
+        Require(io.CountLines("event=dungeon_exit_stuck group=") == 1 && io.CountLines(" inside=5 unknown=0") == 1 &&
+            io.CountLines("reason=dungeon_run_end bucket=ended ready=1") == 1, "T34 M5: DungeonExitCapSec after the RunEnd ends it");
+    }
+}
+
+// twow-repo#751 part A (T34, OB-10 Q-B): one dungeon_inside line per member, in the first pass its status shows the dungeon map - its
+// instance from its own posts (the GatherPlace on the dungeon map, the Status has none), the leader's from the same pass.
+// leader_instance=unknown without a fresh leader status on the dungeon map, and then no split; no place: instance unknown, no
+// split. dungeon_entry_split = both known and different.
+void TestDungeonInsideLine()
+{
+    Engine e;
+    World w;
+    FakeIo io;
+    DungeonDriver d;
+    Rules const r = DungeonTestRules(true);
+    std::uint32_t t = DungeonToReady(e, w, r, io, d, 1000);
+    std::uint32_t const serial = e.Groups().begin()->first;
+    std::string const head = "[GroupMgr] event=dungeon_inside group=99 serial=" + std::to_string(serial);
+    auto inside = [&](std::uint32_t low, std::uint32_t instance) {
+        w.status[low].mapId = 36;
+        if (instance)
+        {
+            SetPlace(w, low, t, 0.0f, 0.0f, 36);
+            w.places[low].place.instanceId = instance;
+        }
+    };
+    inside(kDTank, 7);
+    inside(12, 8);   // another instance than the leader's: a split
+    inside(13, 0);   // no place: instance unknown, no split
+    t = d.Step(e, w, r, io, t);
+    Require(io.CountLines((head + " bot=11 map=36 instance=7 leader_instance=7").c_str()) == 1 &&
+        io.CountLines((head + " bot=12 map=36 instance=8 leader_instance=7").c_str()) == 1 &&
+        io.CountLines((head + " bot=13 map=36 instance=unknown leader_instance=7").c_str()) == 1 &&
+        io.CountLines("event=dungeon_inside") == 3, "T34 M4: one line per member first shown inside, the instances of this pass");
+    w.status[kDTank].mapId = 1;   // the leader outside: no fresh leader status on the dungeon map in this pass
+    inside(14, 9);
+    t = d.Step(e, w, r, io, t);
+    Require(io.CountLines((head + " bot=14 map=36 instance=9 leader_instance=unknown").c_str()) == 1 &&
+        io.CountLines("event=dungeon_inside") == 4, "T34 M4: leader_instance unknown - no split");
+    w.status[kDTank].mapId = 36;
+    t = d.Step(e, w, r, io, t);
+    t = d.Step(e, w, r, io, t);
+    Require(io.CountLines("event=dungeon_inside") == 4, "T34 M4: exactly once per member");
+    Tick(e, w, r, io, t, t + 61000);
+    Require(io.CountLines(" dungeon_entry_inside=4 dungeon_entry_split=1 ") == 1,
+        "T34 M4: minute2 dungeon_entry_inside 4, dungeon_entry_split 1 (member 12 only)");
+}
+
+// twow-repo#751 part A (T34, review rm 8): the minute2 dungeon tail ends after the type is switched off with nothing held - the minute of
+// the switch still prints it (the latch of the last line with the type on), the next minute2 is the line as before.
+void TestDungeonTailOff()
+{
+    Engine e;
+    World w;
+    FakeIo io;
+    Rules const on = DungeonTestRules(false);   // the type on, the gate not live: nothing held
+    Rules off = DungeonTestRules(false);
+    off.types = kTypeAdhoc;                      // the Dungeon bit off; Types != 0 keeps the minute lines
+    Run(e, w, on, io, 1000);
+    std::uint32_t t = Tick(e, w, on, io, 1000, 61000);
+    Tick(e, w, off, io, t, 181000);
+    std::vector<std::string> m2;
+    for (std::string const& l : io.lines)
+        if (l.compare(0, 19, "[GroupMgr] minute2 ") == 0)
+            m2.push_back(l);
+    Require(m2.size() == 3 && m2[0].find(" dungeon_live=0 ") != std::string::npos &&
+        m2[1].find(" dungeon_live=0 ") != std::string::npos && m2[2].find("dungeon_") == std::string::npos,
+        "T34 M5: the tail in the minute of the switch, none in the next one (type off, nothing held)");
+}
+
+// twow-repo#751 part A (T34, review rm 5): the DUNGEON retry cooldown entries stay while they run and the minute sweep drops them after.
+void TestDungeonCooldownSweep()
+{
+    Engine e;
+    World w;
+    FakeIo io;
+    io.joinOk = false;
+    Rules const r = DungeonTestRules(true);
+    SetDungeonFive(w, 1000);
+    std::uint32_t t = Tick(e, w, r, io, 1000, 20000);
+    Require(io.CountLines("reason=dungeon_not_ready bucket=not_ready_lost ready=0") == 1 && e.DungeonCooldowns() == 5,
+        "T34 M5: the five of a group ended before Ready in their cooldown");
+    for (std::uint32_t low = kDTank; low <= 15; ++low)
+        w.status[low].role = 0;   // no candidates any more: the entries only run out
+    t = Tick(e, w, r, io, t, 1000 + (30 * 60 - 60) * 1000);
+    Require(e.DungeonCooldowns() == 5, "T34 M5: kept while the cooldown runs");
+    Tick(e, w, r, io, t, 1000 + (30 * 60 + 130) * 1000);
+    Require(e.DungeonCooldowns() == 0, "T34 M5: the minute sweep drops them once they ran out");
+}
+
+// twow-repo#751 part A (T34, review rm 6): key-0 byte golden. An idle minute with Types 3 (ADHOC + QUEST, no Dungeon bit) gives exactly the
+// minute / minute2 lines of origin/main 257c4000. The expected strings are written out by reading that commit's FormatMinute /
+// FormatMinute2 and its CntName / EndReasonName order (61 passes: the first one at 1000 opens the minute, the line at 61000),
+// not by running it.
+void TestDungeonKeyZeroGolden()
+{
+    Engine e;
+    World w;
+    FakeIo io;
+    Rules r = AdhocRules();
+    r.types = kTypeAdhoc | kTypeQuest;
+    Run(e, w, r, io, 1000);
+    Tick(e, w, r, io, 1000, 61000);
+    std::string const minute =
+        "[GroupMgr] minute types=3 passes=61 cand_adhoc=0 cand_quest=0 cand_busy=0 cand_zone_hold=0 wishes=0"
+        " no_supervisor=0 stale_snap=0 key_overflow=0 op_join_q=0 op_join_refused=0 op_leave_q=0 op_leave_refused=0"
+        " exec_join=0 fail_join=0 stale_join=0 exec_leave=0 fail_leave=0 stale_leave=0 joined=0 join_failed=0"
+        " join_stale=0 formed=0 dir_sent=0 dir_dropped=0 ack_rcv=0 ack_app=0 ack_ref=0 ack_timeout=0 ack_stale=0"
+        " exit_pending=0 exit_failed=0 left=0 leave_unconfirmed=0 orphan=0 ext_left=0 dissolved=0 foreign=0"
+        " skip_unknown=0 skip_s7=0 gap_suspend=0 exit_skipped=0 leave_silent=0 leave_bg_wait=0 lines_dropped=0"
+        " gap_ms_max=0 pass_us_max=0 groups=0 members=0 silent=0 owned=0 wish_blocked=0";
+    std::string const minute2 =
+        "[GroupMgr] minute2 leave_quest_turned_in=0 leave_objective_done=0 leave_group_done=0 leave_instance=0"
+        " leave_leader_other_map=0 leave_out_of_range=0 leave_level_window=0 leave_idle=0 leave_turned_in=0"
+        " leave_rendezvous_timeout=0 leave_no_progress=0 leave_max_time=0 leave_turnin_wait=0 leave_leader_lost=0"
+        " leave_leader_stuck=0 leave_real_player=0 leave_too_small=0 leave_abandoned=0 leave_join_failed=0"
+        " leave_join_stale=0 leave_op_refused=0 leave_ack_timeout=0 leave_ack_refused=0 leave_directive_dropped=0"
+        " leave_no_supervisor=0 leave_switch_off=0 leave_foreign_group=0 leave_orphan=0 leave_ext_left=0"
+        " leave_bot_left_done=0 leave_bot_left_lost=0 leave_bot_left_off=0 leave_gather_timeout=0 osc=0 self_left=0"
+        " skip_unknown_30m=0 left_stale=0 follow_other_map=0 follow_other_map_600=0 follow_other_map_ms=0"
+        " follow_quest_ms=0 follow_other_map_short=0 follow_other_map_max_ms=0 follow_other_map_open=0"
+        " follow_other_map_open_max_ms=0";
+    Require(io.lines.size() == 2 && io.lines[0] == minute && io.lines[1] == minute2,
+        "T34 M5 key 0: the minute and minute2 lines byte-identical to origin/main 257c4000");
+}
+
+// twow-repo#751 part A (T34, review rv 4, CLI-GRP 06.12.2026): the pass in which the gate drops moves no leg forward. The
+// leader's status shows the dungeon map in that very pass (with the gate on: leg 3 to all five), yet no leg-3 Update goes
+// out; the switch-off way out follows (leg 5 inside, leg 4 outside), never a leg 3.
+void TestDungeonGateDropNoForwardLeg()
+{
+    Engine e;
+    World w;
+    FakeIo io;
+    DungeonDriver d;
+    Rules const r = DungeonTestRules(true);
+    std::uint32_t t = DungeonToReady(e, w, r, io, d, 1000);
+    Require(LegPosts(io, DungeonLeg::Wave1) == 5 && LegPosts(io, DungeonLeg::Wave2) == 0, "T34 rv 4: leg 2 to all five at Ready");
+    t = d.Step(e, w, r, io, t);
+    w.status[kDTank].mapId = 36;   // the leader enters in the pass the gate drops
+    Rules const off = DungeonTestRules(false);   // part B off: Types keeps bit 4 (the handler still takes directives)
+    t = d.Step(e, w, off, io, t);
+    Require(LegPosts(io, DungeonLeg::Wave2) == 0 && LegPosts(io, DungeonLeg::Exit) == 0 && io.CountLines("event=dungeon_end") == 0,
+        "T34 rv 4: the gate off - no leg 3 in the switch pass, no end (the way out starts)");
+    t = d.Step(e, w, off, io, t);
+    Require(LegPosts(io, DungeonLeg::Wave2) == 0 && LegPosts(io, DungeonLeg::Exit) == 1 && LegPosts(io, DungeonLeg::Hold) == 4,
+        "T34 rv 4: then leg 5 to the leader inside and leg 4 to the four outside - never a leg 3");
+}
+
+// twow-repo#751 part A (T34, review rv 5, CLI-GRP 06.12.2026): part B's RunEnd after a switch-off way out started (OB-10 Q-A
+// (a)) is stale - counted in dungeon_stale_runend, one dungeon_run_end line with stale=1 and B's bucket, the group's bucket
+// kept switch_off; a second RunEnd in the same pass and a later repeat add nothing; the end stays switch_off.
+void TestDungeonRunEndAfterSwitchOff()
+{
+    Engine e;
+    World w;
+    FakeIo io;
+    DungeonDriver d;
+    Rules const r = DungeonTestRules(true);
+    std::uint32_t serial = 0;
+    std::uint32_t t = DungeonToHold(e, w, r, io, d, 1000, serial);
+    Rules off = DungeonTestRules(true);
+    off.types = kTypeAdhoc;   // only the Dungeon bit off: Types != 0, the switch-off way out
+    t = d.Step(e, w, off, io, t);
+    Require(io.CountLines("event=dungeon_end") == 0 && io.CountLines("event=dungeon_run_end") == 0 && io.CountLines("state=off") == 1,
+        "T34 rv 5: the switch-off way out, no end and no run_end yet");
+    Require(t < 50000 && e.Minute().dungeonStaleRunEnd == 0, "T34 rv 5: still the first minute (the counts are this minute's)");
+    w.runEnds.push_back(RunEndIn{kDCore, serial, DungeonEnd::Ended});
+    w.runEnds.push_back(RunEndIn{kDCore, serial, DungeonEnd::Ended});
+    t = d.Step(e, w, off, io, t);
+    std::string const late = "[GroupMgr] event=dungeon_run_end group=" + std::to_string(serial) +
+        " core=99 bucket=switch_off started=1 stale=1 b_bucket=ended";
+    Require(io.CountLines(late.c_str()) == 1 && io.CountLines("event=dungeon_run_end") == 1 && e.Minute().dungeonStaleRunEnd == 1,
+        "T34 rv 5: the first RunEnd stale with one line (the bucket kept), the second in the pass adds nothing");
+    w.runEnds.push_back(RunEndIn{kDCore, serial, DungeonEnd::Wipe});
+    t = d.Step(e, w, off, io, t);
+    Require(io.CountLines("event=dungeon_run_end") == 1 && e.Minute().dungeonStaleRunEnd == 1, "T34 rv 5: a later repeat adds nothing");
+    for (std::uint32_t low = kDTank; low <= 15; ++low)
+        w.status[low].mapId = 1;
+    t = d.Step(e, w, off, io, t);
+    Require(io.CountLines("reason=switch_off bucket=switch_off ready=1") == 1 && t < 60000,
+        "T34 rv 5: all out -> the end keeps switch_off");
+}
+
 int main()
 {
     TestDirectiveBits();
+    TestLegBits();
     TestGatherBits();
     TestReasons();
     TestCandidate();
@@ -3059,6 +4117,23 @@ int main()
     TestGatherLeverMeeting();
     TestGatherLeverLateMembers();
     TestGatherLeverSwitchOffResume();
+    TestDungeonKeyZero();         // twow-repo#751 part A (T34)
+    TestDungeonRun();             // twow-repo#751 part A (T34)
+    TestDungeonNotReady();        // twow-repo#751 part A (T34)
+    TestDungeonMinute2Budget();   // twow-repo#751 part A (T34)
+    TestDungeonOrphan();          // twow-repo#751 part A (T34, review rm 6)
+    TestDungeonAfterReady();      // twow-repo#751 part A (T34, review rm 6/8)
+    TestDungeonRunEndResumed();   // twow-repo#751 part A (T34, review rm 2)
+    TestDungeonExitLegs();        // twow-repo#751 part A (T34, review rm 3/7)
+    TestDungeonUpdateAcks();      // twow-repo#751 part A (T34, review rb-1/rm 9)
+    TestDungeonGoneWait();        // twow-repo#751 part A (T34, review rm 4)
+    TestDungeonExitRefused();     // twow-repo#751 part A (T34, review rv 2/5)
+    TestDungeonInsideLine();      // twow-repo#751 part A (T34, OB-10 Q-B)
+    TestDungeonTailOff();         // twow-repo#751 part A (T34, review rm 8)
+    TestDungeonCooldownSweep();   // twow-repo#751 part A (T34, review rm 5)
+    TestDungeonKeyZeroGolden();   // twow-repo#751 part A (T34, review rm 6)
+    TestDungeonGateDropNoForwardLeg();    // twow-repo#751 part A (T34, review rv 4)
+    TestDungeonRunEndAfterSwitchOff();    // twow-repo#751 part A (T34, review rv 5)
     std::cout << "group_directive_policy_tests: OK\n";
     return 0;
 }

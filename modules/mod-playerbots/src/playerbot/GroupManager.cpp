@@ -8,6 +8,7 @@
 #include "playerbot/GroupOps.h"           // T30-1: QueueManagerJoin / QueueManagerLeave / TakeManagerOutcomes
 #include "playerbot/QuestGroupWorld.h"    // T30-1: S7 still owns a bot (quest_groups::OwnsBot)
 #include "playerbot/PlayerbotAI.h"        // WS30-ELITE-QUEST-01 E4: the form floor (EliteMayForm) and form_refused
+#include "playerbot/DungeonGroupLink.h"   // twow-repo#751 part A (T34): the gate, part B's handshake, the per-map cache
 
 #include <chrono>
 
@@ -73,7 +74,22 @@ public:
     {
         PlayerbotAI::NoteEliteQuest(uint8(ai::elite_quest::Event::RefusalLocked), low);
     }
+    // twow-repo#751 part A (T34, plan 2.5): part B's Ready and the group-gone post, through DungeonGroupLink.h only.
+    bool PostRunReady(std::uint32_t core, std::uint32_t serial, std::uint32_t leaderLow, std::uint32_t map, std::uint32_t minLevel,
+        std::uint32_t maxLevel) override
+    {
+        return dungeon_link::PostRunReady(core, serial, leaderLow, map, minLevel, maxLevel);
+    }
+    void PostRunGone(std::uint32_t core, std::uint32_t serial) override { dungeon_link::PostRunGone(core, serial); }
 };
+
+// twow-repo#751 part A (T34, OB-10 1a 06.12.2026): the bot is a member of a DUNGEON group the manager holds (its own
+// registry view, world thread; no Player read). Key 0 holds none.
+bool InDungeonGroup(Engine const& engine, std::uint32_t low)
+{
+    ViewEntry v;
+    return engine.View().Find(low, v) && v.type == GroupType::Dungeon;
+}
 
 // A bot that logged out or left the roster posts no more: drop its entry (map keys only, no Player* read).
 template <typename Table>
@@ -114,6 +130,12 @@ void WorldThreadManager::RunDirectives(std::map<std::uint32_t, Player*> const& b
     // (2) the op outcomes of the manager's ops since the last pass.
     outcomes_.clear();
     group_ops::TakeManagerOutcomes(outcomes_);
+    // twow-repo#751 part A (T34, plan 1.2 / 2.5): part B's Started and RunEnd posts, after the early-out (Types 0 and nothing
+    // held: B never got a Ready, so nothing is waiting), every pass (a resumed one too).
+    started_.clear();
+    runEnds_.clear();
+    dungeon_link::TakeStarted(started_);
+    dungeon_link::TakeRunEnds(runEnds_);
     Rules rules;
     rules.mode = sPlayerbotAIConfig.botGroupsManager;
     rules.types = types;
@@ -146,6 +168,13 @@ void WorldThreadManager::RunDirectives(std::map<std::uint32_t, Player*> const& b
     rules.timers.noProgressMinutes = sPlayerbotAIConfig.questGroupsNoProgressMinutes;
     rules.timers.turnInWaitMinutes = sPlayerbotAIConfig.questGroupsTurnInWaitMinutes;
     rules.timers.maxQuestMinutes = sPlayerbotAIConfig.questGroupsMaxQuestMinutes;
+    // twow-repo#751 part A (T34, plan 1.1): the DUNGEON gate of this pass and the per-map cache, built once (world thread) and
+    // only after part B's run-info hook exists (no latch before it).
+    rules.dungeonOn = dungeon_link::Live(types);
+    if (rules.dungeonOn && !dungeonInfosBuilt_)
+        dungeonInfosBuilt_ = dungeon_link::BuildDungeonInfos(dungeonInfos_);
+    rules.dungeonInfos = dungeonInfos_.data();
+    rules.dungeonInfoCount = dungeonInfos_.size();
     PassInput in;
     in.nowMs = nowMs;
     in.nowSec = nowSec;
@@ -168,6 +197,10 @@ void WorldThreadManager::RunDirectives(std::map<std::uint32_t, Player*> const& b
     // twow-repo#627 keep-together: the bots' hold / leash counts since the last pass (key 0: none taken, nothing printed).
     if (rules.keepTogether)
         in.keep = ai::keep_together::Harvest();
+    // twow-repo#751 part A (T34): part B's posts of this pass and the bots' entry counts (the engine adds them with the type on).
+    in.started = &started_;
+    in.runEnds = &runEnds_;
+    in.dungeonBot = dungeon_link::TakeBotCounts();
     // A bot that left the bot map (logout, roster release) can take no op: forgotten (map keys only). Not after a resume (M16).
     if (!resumedPass_)
         engine_.ForgetGone([&bots](std::uint32_t low) { return bots.find(low) != bots.end(); });
@@ -184,7 +217,9 @@ void WorldThreadManager::RunGather(std::uint32_t nowMs)
     std::uint32_t const gather = sPlayerbotAIConfig.botGroupsManagerGather;
     if (!gather)
     {
-        if (!places_.empty())
+        // twow-repo#751 part A (T34, OB-10 1a 06.12.2026): while the DUNGEON gate is live the table keeps the DUNGEON
+        // members' places across passes (the leader's place for leader_instance); cleared after a resume or with the gate off.
+        if (!places_.empty() && (resumedPass_ || !dungeon_link::LiveFromConfig()))
             places_.clear();
         gather_.Off();
         return;
@@ -230,6 +265,11 @@ void WorldThreadManager::StoreEvent(manager_inbox::Event const& event, std::uint
             if (sPlayerbotAIConfig.botGroupsManagerGather)
                 gather_.StorePlace(places_, status_, event, nowMs,
                     PlaceMaxAgeMs(sPlayerbotAIConfig.botGroupsManagerStatusSeconds, sPlayerbotAIConfig.randomBotUpdateInterval));
+            // twow-repo#751 part A (T34, OB-10 1a 06.12.2026): at Gather 0 only the place of a bot of a held DUNGEON group and
+            // only while the DUNGEON gate is live (the dungeon_inside instance); stored plainly, no shadow (no place_jump).
+            // Key 0: the bots post no place, nothing is stored.
+            else if (dungeon_link::PostPlaceForDungeon(InDungeonGroup(engine_, event.botLow)))
+                places_[event.botLow] = PlaceSnapshotOf(event, nowMs);
             break;
         case manager_inbox::Kind::GroupWish:
             wishes_[event.botLow] = manager_inbox::WishSnapshotOf(event, nowMs);
@@ -389,5 +429,11 @@ bool ManagedKeyOf(std::uint32_t coreGroupId, std::uint32_t& questId, std::int8_t
     questId = v.questId;
     objective = v.objective;
     return true;
+}
+
+// twow-repo#751 part A (T34, design note v0.3 section 5): part B's thread asks through the registered inRunHold hook.
+bool InRunHold(std::uint32_t coreGroupId, std::uint32_t serial)
+{
+    return WorldManager().Directives().View().InRunHold(coreGroupId, serial);
 }
 }

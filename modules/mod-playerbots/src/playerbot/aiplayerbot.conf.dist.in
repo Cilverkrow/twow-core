@@ -1654,12 +1654,20 @@ AiPlayerbot.BotGroups.Manager.StatusSeconds = 0
 AiPlayerbot.BotGroups.Manager.AckTimeoutSeconds = 10
 # A3 step 6 T30-1 (design T30 v1.1, owner decisions F1-F16 = (a)): the group types the manager forms and holds itself for the
 # roster bots of its cohort. Bit 1 = ADHOC (bots on the same quest objective nearby), bit 2 = QUEST (S7-style quest groups);
-# 3 = both. 0 = none (default): the game behaves exactly as before. With a type on, the manager owns its cohort's bots: the
+# 3 = both. Bit 4 = DUNGEON (T34, twow-repo#751 part A): 5-man runs (1 tank, 1 healer, 3 dps of one team near an allowlisted
+# dungeon entrance, the level band of the dungeon) that the run driver plays (part B); needs AiPlayerbot.DungeonRun.Enable = 1
+# and AiPlayerbot.QuestGroups.MaxSize >= 5 (else the loader clears bit 4, one error line) and dungeon clear's run hook (else
+# no DUNGEON group forms); the manager posts Ready to part B, walks the five to the portal and in (legs), holds still while
+# part B runs (no follow, no move) and leads them out at its RunEnd before the group ends ("[GroupMgr] event=dungeon_*" lines;
+# minute2 then ends with the dungeon_* fields). While bit 4 is live a member of a DUNGEON group also posts its own place (map,
+# instance id) at BotGroups.Manager.Gather 0, only for the instance= / leader_instance= fields of its dungeon_inside line.
+# 7 = all three.
+# 0 = none (default): the game behaves exactly as before. With a type on, the manager owns its cohort's bots: the
 # legacy group paths (ad-hoc action and world pass, S7, invite nearby, leave far away, LFG and arena joins by bots) leave them
 # alone, it forms and ends their groups through the group op queue and tells each member's supervisor by a directive (Enter /
 # Exit); a refused or unanswered directive ends the membership. Existing bot-only groups of owned bots are dissolved
-# (foreign_group). Needs Manager.StatusSeconds > 0 (else it acts like 0, one error line); other bits are ignored (one error
-# line). Lines: "[GroupMgr] event=..." per op / directive / ack / end and "[GroupMgr] minute ..." / "[GroupMgr] minute2 ...".
+# (foreign_group). Needs Manager.StatusSeconds > 0 (else it acts like 0, one error line); other bits (8 and up) are ignored
+# (one error line). Lines: "[GroupMgr] event=..." per op / directive / ack / end and "[GroupMgr] minute ..." / "[GroupMgr] minute2 ...".
 # All [GroupMgr] and [ManagerInbox] lines are key=value pairs; later pairs only append fields at the end. Evaluators parse the
 # key=value pairs and ignore keys they do not know (OB-10 rule).
 # T30-1e: the pass that empties the registry with Types 0 (switch_off, the disarm) prints minute and minute2 once more with
@@ -1687,6 +1695,12 @@ AiPlayerbot.BotGroups.Manager.AckTimeoutSeconds = 10
 # the config echo and the console line show the arbiter): the manager owns no bot, the legacy paths are open again and its
 # open groups end with switch_off. The same holds for AiPlayerbot.Supervisor = 0 (a directive reaches only a bot with the
 # supervisor): the manager then owns no bot.
+# T34 (twow-repo#751 part A, OB-10 2a 06.12.2026): do not set Types to 0 by a config reload while DUNGEON groups are running
+# (the manager then sends no leg 5 and members can be left inside: state=switch_off_inside). Drain first: set
+# AiPlayerbot.DungeonRun.Enable to 0, then wait until every running DUNGEON group has ended (its dungeon_end line,
+# reason=switch_off) before the Types reload.
+# During the drain keep another type bit on: with Enable 0 the loader clears bit 4, and Types 4 alone then acts like 0. Part B
+# posts no RunEnd while it is off; the manager leads the members out itself and ends the group with reason=switch_off.
 AiPlayerbot.BotGroups.Manager.Types = 0
 # A3 step 6 T33-0 (design T33 v1.1, owner decisions F1-F17 = (a)): MEASUREMENT ONLY, default 0, no behaviour change. The
 # meeting shadow of the manager's QUEST groups ("Gather" = meeting up; not the gather strategy or GatherTravelDestination).

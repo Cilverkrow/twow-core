@@ -28,6 +28,7 @@
 #include "playerbot/TeleportAckThreadPolicy.h"   // twow-repo#563 X5 (ThreadSafeTeleportAck)
 #include "playerbot/Supervisor.h"   // A3 step 3 (AiPlayerbot.Supervisor): the per-bot supervisor scaffold
 #include "playerbot/PlannerWrite.h"   // A3 step 3 planner P-3a: the plan attempt's feasibility buffer (class P)
+#include "playerbot/DungeonGroupLink.h"   // twow-repo#751 part A (T34): the DUNGEON gate and the role fact (PostManagerStatus)
 #include "playerbot/BandTablePolicy.h"   // P2 review (ActivityTrace.DeathContext): the band row fields of the [DeathContext] line
 #include "playerbot/DeathContextPolicy.h"   // P2 review (ActivityTrace.DeathContext): the killer rule and the line format
 #include "playerbot/CombatRule.h"   // A3 step 5 (AiPlayerbot.CombatRule.ProgressGuard): limits, counters, CombatLoop event
@@ -538,8 +539,12 @@ void PlayerbotAI::PostManagerStatus()
     // T33-0 (design T33 v1.1 3.2, AiPlayerbot.BotGroups.Manager.Gather, default 0; measurement only): a bot of the Manager's
     // cohort in a group (its own edge, no registry read) also posts its own place, with every status and at once on a map or
     // instance change (compared every engine pass, like the edge). Gather 0: nothing is read, compared or posted.
-    bool const gather = sPlayerbotAIConfig.botGroupsManagerGather && edge.groupId &&
-        ai::group_mgr::Applies(sPlayerbotAIConfig.botGroupsManager, bot->GetGUIDLow());
+    // twow-repo#751 part A (T34, OB-10 1a 06.12.2026): a member of a held DUNGEON group (the held type from the bot's own supervisor
+    // state) posts its place the same way also with Gather 0, only while the T34 gate is live (dungeon_link PostPlaceForDungeon):
+    // the manager's dungeon_inside instance. Gate off (key 0): false, so the post count and bytes stay as they are.
+    bool const heldDungeon = supervisor_ && supervisor_->HoldsDungeonGroup();
+    bool const gather = (sPlayerbotAIConfig.botGroupsManagerGather || ai::dungeon_link::PostPlaceForDungeon(heldDungeon)) &&
+        edge.groupId && ai::group_mgr::Applies(sPlayerbotAIConfig.botGroupsManager, bot->GetGUIDLow());
     ai::group_mgr::PlaceFacts place;
     bool placeChanged = false;
     if (gather)
@@ -565,9 +570,10 @@ void PlayerbotAI::PostManagerStatus()
         ai::manager_inbox::Event event{};
         event.botLow = bot->GetGUIDLow();
         event.kind = ai::manager_inbox::Kind::Status;
-        // Role stays 0 (unknown): group_mgr::ResolveRole needs the roster plan role and the kit rule (E2, owner open), which the
-        // bot cannot read cheaply here; the manager pair that forms groups fills it.
-        event.role = 0;
+        // twow-repo#751 part A (T34, plan 2.7, OB-10 05.12.2026): the bot's own role from its own roster snapshot (IsTankFor /
+        // IsHealFor of itself, PublishRosterSnapshot), only while the DUNGEON gate is live; else 0 (unknown) as before. The plan
+        // role and the kit rule of group_mgr::ResolveRole (E2, owner open) stay out of v0.
+        event.role = ai::dungeon_link::LiveFromConfig() ? ai::dungeon_link::RoleFact(rosterSnapshot.load(std::memory_order_relaxed)) : 0;
         event.level = uint8(std::min<uint32>(255, bot->GetLevel()));
         event.mapOrDungeon = bot->GetMapId();
         event.seq = ++managerStatusSeq;
