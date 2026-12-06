@@ -1,4 +1,4 @@
-// twow-repo#703 item 4 (UnreachableGiveUpPolicy.h, AiPlayerbot.Rotation.UnreachableGiveUp, default 0 until its A/B; design v2
+// twow-repo#703 item 4 (UnreachableGiveUpPolicy.h, AiPlayerbot.Rotation.UnreachableGiveUp, default 1 since the UGL-C ADOPT 06.12.2026; design v2
 // 85574eca, OB-10 OK 11.11.2026): the per-guid count of [Unreachable] results, the 1 h mark guard, the gate and the eviction check;
 // twow-repo#703 item 4b (Rotation.UnreachableLock): the locks, the gate, Find, expiry, slots, the self-defence table, the block line.
 #include "UnreachableGiveUpPolicy.h"
