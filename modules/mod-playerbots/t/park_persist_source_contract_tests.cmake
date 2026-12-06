@@ -60,12 +60,12 @@ require_text("${conf_dist}" "AiPlayerbot.Park.Persist = 0" "documented")
 
 # Write only with the switch, at both park sites, after the bot is registered.
 between("${mgr}" "void RandomPlayerbotMgr::PersistPark(" "\n}\n" persist_fn)
-require_order("${persist_fn}" "if (sPlayerbotAIConfig.parkPersist)" "SetEventValue(guid, ai::park::PersistEvent, 1, ai::park::PersistValidSeconds" "write behind the switch")
+require_order("${persist_fn}" "if (sPlayerbotAIConfig.parkPersist)" "SetEventValue(guid, ai::park::PersistEvent, uint32(source), ai::park::PersistValidSeconds" "write behind the switch")
 count_text("${mgr}" "PersistPark(bot->GetGUIDLow()," sites)
 if(NOT sites EQUAL 2)
   message(FATAL_ERROR "#551 park persist: both park sites (here / inn) persist (found ${sites})")
 endif()
-require_order("${mgr}" "parkedBots[bot->GetGUIDLow()] = entry;\n        PersistPark(bot->GetGUIDLow(), \"here\");" "ai->SetParked(true);" "here site")
+require_order("${mgr}" "parkedBots[bot->GetGUIDLow()] = entry;\n        PersistPark(bot->GetGUIDLow(), \"here\", source);" "ai->SetParked(true);" "here site")
 
 # Unpark deletes the row, on both unpark paths, also with the switch off.
 between("${mgr}" "void RandomPlayerbotMgr::UnparkBot(Player* bot)" "\n}\n" unpark_fn)
@@ -89,7 +89,7 @@ between("${mgr}" "void RandomPlayerbotMgr::ProcessParkedBots()" "for (auto it = 
 require_order("${process_head}" "if (sPlayerbotAIConfig.parkPersist && now >= lastParkRestore + ai::park::RestoreIntervalSeconds)" "RestoreParkedBots();" "restore behind the switch, throttled")
 between("${mgr}" "void RandomPlayerbotMgr::RestoreParkedBots()" "\n}\n" restore_fn)
 require_text("${restore_fn}" "if (!ai || ai->parkRestoreChecked || IsParkedBot(guid))" "once per login, never twice")
-require_text("${restore_fn}" "if (ParkBot(bot, ai::park::RestoreTarget(data.c_str()), reason))" "through ParkBot")
+require_text("${restore_fn}" "if (ParkBot(bot, ai::park::RestoreTarget(data.c_str()), reason," "through ParkBot")
 require_text("${restore_fn}" "else if (!ai::park::RestoreRetries(reason.c_str(), ai->parkRestoreAttempts))" "bounded retries")
 string(FIND "${restore_fn}" "TeleportTo" restore_teleports)
 if(NOT restore_teleports EQUAL -1)

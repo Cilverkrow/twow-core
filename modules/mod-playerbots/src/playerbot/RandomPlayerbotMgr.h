@@ -394,6 +394,7 @@ public:
             uint32 cityZone = 0;   // twow-repo#551 (Park.MaxPerCity): capital zone of the spot, 0 = none
             int32 seatHeight = -1; // twow-repo#551 (Park.Seats): chair height of the bot's seat, -1 = no seat
             bool seatedLogged = false; // twow-repo#551 (Park.Seats): [Park] state=seated written once
+            ai::park::Source source = ai::park::Source::Console; // twow-repo#561 c1: who parked the bot
         };
         std::map<uint32, ParkEntry> parkedBots;
         std::map<uint64, std::set<uint32>> parkSpotSlots;  // spot key -> taken slots (capacity ai::park::SpotCapacity)
@@ -438,11 +439,21 @@ public:
         };
         std::mutex playerParkMutex;
         std::vector<PlayerParkRequest> playerParkRequests;
+        // twow-repo#561 follow-up (auto-leave), world thread only: park requests waiting for the bot's own leave (deadline = unix s).
+        struct PlayerParkAfterLeave
+        {
+            PlayerParkRequest request;
+            uint32 deadline = 0;
+        };
+        std::vector<PlayerParkAfterLeave> playerParkAfterLeave;
+        // The park itself and the answer (log line + whisper) of one player request.
+        void FinishPlayerPark(PlayerParkRequest const& request, Player* player, Player* bot, bool ok, std::string const& result);
         void ProcessPlayerParkRequests();
-        bool ParkBot(Player* bot, std::string const& teleName, std::string& reason);
+        bool ParkBot(Player* bot, std::string const& teleName, std::string& reason,
+            ai::park::Source source = ai::park::Source::Console);   // twow-repo#561 c1
         void UnparkBot(Player* bot);
         // twow-repo#551 (AiPlayerbot.Park.Persist): park state in the bot event store, restored after a login.
-        void PersistPark(uint32 guid, std::string const& teleName);
+        void PersistPark(uint32 guid, std::string const& teleName, ai::park::Source source);
         void ClearPersistedPark(uint32 guid);
         void RestoreParkedBots();
         uint32 lastParkRestore = 0;

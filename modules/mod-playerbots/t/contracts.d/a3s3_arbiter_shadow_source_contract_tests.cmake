@@ -364,7 +364,7 @@ set(SCOPES
   "guild_cpp|bool RosterGuildFoundTripAction::Execute(Event& event)|Errand|${END_FN}"
   "rnd_cpp|void RandomPlayerbotMgr::UpdateBgFillMembers()|Manager|${END_FN}"
   "rnd_cpp|void RandomPlayerbotMgr::RandomTeleportForRpg(Player* bot, bool activeOnly)|Manager|${END_FN}"
-  "rnd_cpp|bool RandomPlayerbotMgr::ParkBot(Player* bot, std::string const& teleName, std::string& reason)|Manager|${END_FN}"
+  "rnd_cpp|bool RandomPlayerbotMgr::ParkBot(Player* bot, std::string const& teleName, std::string& reason, ai::park::Source source)|Manager|${END_FN}"
   "rnd_cpp|bool RandomPlayerbotMgr::HandlePlayerbotConsoleCommand(ChatHandler* handler, char const* args)|Manager|${END_FN}"
   "rnd_cpp|void RandomPlayerbotMgr::RandomTeleport(Player* bot, std::vector<WorldLocation> &locs, bool hearth, bool activeOnly)|Manager|${END_FN}"
   "rnd_cpp|void RandomPlayerbotMgr::ProcessQuestRescues()|Manager|${END_FN}"

@@ -30,7 +30,7 @@ TravelTarget* Target(PlayerbotAI* ai)
 // the band-trip test of its scan).
 bool Busy(Player* bot, PlayerbotAI* ai)
 {
-    if (bot->IsTaxiFlying() || bot->IsBeingTeleported() || ai->IsParked())
+    if (bot->IsTaxiFlying() || bot->IsBeingTeleported() || ai->IsParked() || ai->IsParkLeavePending())   // #561: leaving to park
         return true;
     TravelTarget* const target = Target(ai);
     return target && target->GetBandTripEnd() != 0;
