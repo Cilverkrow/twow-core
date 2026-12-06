@@ -768,6 +768,9 @@ private:
 public:
 	Player* GetBot() { return bot; }
     Player* GetMaster() { return master; }
+    // twow-repo#751 part A (T34, CLI-Projekt (c) 06.12.2026): the guid shadow of the master (SetMaster), read-only: the T02-GROUP
+    // handler compares it with its group's leader without touching the master Player (it may stand on another map).
+    ObjectGuid GetMasterGuid() const { return masterGuid; }
     // A3 step 3 behaviour pair 1 (AiPlayerbot.Supervisor.Arbiter): the supervisor if it exists, else nullptr; never makes one
     // (the arbiter shadow's observer, on the bot's own thread or the world thread while the maps are idle).
     ai::supervisor::Supervisor* GetSupervisor() const { return supervisor_.get(); }

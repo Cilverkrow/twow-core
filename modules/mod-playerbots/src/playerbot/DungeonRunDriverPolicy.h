@@ -17,7 +17,10 @@ constexpr uint32_t WipeDeadSeconds = 120;    // more than WipeDeadMin dead for t
 constexpr uint32_t WipeDeadMin = 4;          // "more than 3 dead"
 constexpr uint32_t ExitSeconds = 120;        // out of the instance; then forced_exit (homebind) once
 constexpr uint32_t ForcedExitSeconds = 120;  // after the forced teleport; then exit_incomplete (no reset)
-constexpr uint32_t DisbandAckSeconds = 120; // RunEnd posted -> A's Disbanded ack; else disband_timeout, no reset
+constexpr uint32_t DisbandAckSeconds = 180; // RunEnd posted -> A's Disbanded ack; else disband_timeout, no reset
+// twow-repo#751 part A (T34, OB-10 06.12.2026): A posts Disbanded only once every member left the core group; its worst case
+// on the normal path is ~160 s (one status, the end, one leave per pass, a silent member's 40 s leave confirmation). 180 s
+// covers it, so a normal run keeps its reset (was 120 s: disband_timeout, no reset, the next run in the cleared instance).
 constexpr uint32_t MaxReportAgeSeconds = 10; // v1.1 A3: an older member report counts as unknown
 constexpr uint32_t GroupSize = 5;
 // The A <-> B messages (ReadyMailbox, StartedMailbox, RunEndMailbox, DisbandedMailbox) live in DungeonRunBridge.h next to

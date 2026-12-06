@@ -112,10 +112,43 @@ inline AckDecision BadVerbAck()
     return AckNo(Deny::NotAMode);
 }
 
+// twow-repo#751 part A (T34, design note v0.3 section 3; OB-10 (4) + CLI-Projekt 3, 06.12.2026): c is a quest id only for the
+// types Adhoc and Quest; for Dungeon it is an areatrigger id. Every quest-id reader of c / groupQuest_ is gated by this.
+inline bool QuestGoalType(std::uint8_t type)
+{
+    return type == std::uint8_t(group_mgr::GroupType::Adhoc) || type == std::uint8_t(group_mgr::GroupType::Quest);
+}
+
+inline bool DungeonType(std::uint8_t type)
+{
+    return type == std::uint8_t(group_mgr::GroupType::Dungeon);
+}
+
+// twow-repo#751 part A (T34, design note v0.3 section 3, review rb-7): the key and value of c in the handler's lines. A DUNGEON
+// group prints trigger=<its areatrigger id>; Adhoc / Quest print their old key with the goal quest (lines byte-identical).
+inline char const* GoalKey(std::uint8_t type, char const* questKey)
+{
+    return DungeonType(type) ? "trigger" : questKey;
+}
+
+inline std::uint32_t GoalValue(std::uint8_t type, std::uint32_t quest, std::uint32_t trigger)
+{
+    return DungeonType(type) ? trigger : quest;
+}
+
+// twow-repo#751 part A (T34, CLI-Projekt condition 2, 06.12.2026): the Dungeon gate as the bot sees it - Types bit 4 (sanitized)
+// and part B's start hook registered. The arbiter / handler checks stay EnterCheck's own (3/22 first).
+inline bool DungeonGateLive(std::uint32_t types, bool startHookRegistered)
+{
+    return group_mgr::TypeOn(types, group_mgr::GroupType::Dungeon) && startHookRegistered;
+}
+
 // The facts of an Enter, read by the caller on the bot thread. inGroup = mode GROUP (with its held group); sameSerial = the held
 // group has the directive's serial; roleNotByHandler = the bot's own quest group role is not 0 and the handler did not set it;
 // startZoneHold = the start zone holds at the event's anchor (R8); goalInLog/goalDone/goalTurnedIn = c in the quest log, its
 // objectives complete, already turned in; focusQuest = the player focus quest (0 = none); c = the directive's quest id.
+// twow-repo#751 part A (T34): dungeonGate = DungeonGateLive; leg = DungeonLegOf(type, b9-12) (total decoding); foreignMaster =
+// ForeignMaster of the bot's own master guid (CLI-Projekt (c), read by the caller for a DUNGEON Enter only).
 struct EnterFacts
 {
     bool arbiter2 = false;
@@ -131,26 +164,57 @@ struct EnterFacts
     bool goalTurnedIn = false;
     std::uint32_t focusQuest = 0;
     std::uint32_t c = 0;
+    bool dungeonGate = false;
+    group_mgr::DungeonLeg leg = group_mgr::DungeonLeg::Follow;
+    bool foreignMaster = false;
 };
 
+// twow-repo#751 part A (T34, CLI-Projekt (c) 06.12.2026): the master rules of a DUNGEON group, on the bot's own master guid (its low
+// guid, 0 = no master; never a Player read on another map). ForeignMaster: a master is set and it is neither the core group's
+// leader (coreLeaderLow) nor, on a move, the held group's leader whose follow the handler set (heldLeaderLow with roleByHandler:
+// the move's UndoFollow clears that one first). UndoClearsMaster: Adhoc / Quest clear the master as before; a DUNGEON group only
+// when the master is the leader of its own group (leaderLow), so a master GROUP did not set is left alone.
+inline bool ForeignMaster(std::uint32_t masterLow, std::uint32_t coreLeaderLow, std::uint32_t heldLeaderLow, bool roleByHandler)
+{
+    return masterLow != 0 && masterLow != coreLeaderLow && !(roleByHandler && masterLow == heldLeaderLow);
+}
+
+inline bool UndoClearsMaster(std::uint8_t type, std::uint32_t masterLow, std::uint32_t leaderLow)
+{
+    return !DungeonType(type) || (masterLow != 0 && masterLow == leaderLow);
+}
+
 // The checks of an Enter in this order: 3/22 arbiter_off (Arbiter != 2 or the handler switch off), 3/2 (a type other than
-// Adhoc and Quest), 3/7 (RESCUE), the idempotent 2/0 (GROUP, same serial), then (1) 3/21 legacy_group_role, (2) 3/16
+// Adhoc, Quest and Dungeon), 3/29 dungeon_off (Dungeon with its gate off), 3/30 leg_unknown (fail closed: a leg 6..15 or a leg on a
+// non-Dungeon type), 3/7 (RESCUE), the idempotent 2/0 (GROUP, same serial), then (1) 3/21 legacy_group_role, (2) 3/16
 // start_zone_hold, (3) 3/24 goal_not_in_log (fail closed: c 0, not in the log, complete or turned in), (4) 3/25 focus_conflict.
+// A Dungeon Enter skips (3) and (4): its c is an areatrigger id (twow-repo#751 part A, CLI-Projekt 06.12.2026). twow-repo#751 part A
+// (T34, CLI-Projekt (c)): a Dungeon Enter with a foreign master is 3/31 foreign_master, after the idempotent 2/0 and before (1),
+// so only while the gate is on (3/29 comes first); Adhoc / Quest never read the fact.
 // 2/0 otherwise: outside GROUP the caller then asks Decide (AckFromDecide), in GROUP with another serial it moves.
 inline AckDecision EnterCheck(EnterFacts const& f)
 {
     if (!f.arbiter2 || !f.handlerOn)
         return AckNo(group_mgr::kAckReasonArbiterOff);
-    if (f.type != std::uint8_t(group_mgr::GroupType::Adhoc) && f.type != std::uint8_t(group_mgr::GroupType::Quest))
+    bool const dungeon = DungeonType(f.type);
+    if (!QuestGoalType(f.type) && !dungeon)
         return AckNo(Deny::NotAMode);
+    if (dungeon && !f.dungeonGate)
+        return AckNo(group_mgr::kAckReasonDungeonOff);
+    if (f.leg == group_mgr::DungeonLeg::Unknown)
+        return AckNo(group_mgr::kAckReasonLegUnknown);
     if (f.inRescue)
         return AckNo(Deny::RescueFirst);
     if (f.inGroup && f.sameSerial)
         return AckOk();
+    if (dungeon && f.foreignMaster)
+        return AckNo(group_mgr::kAckReasonForeignMaster);
     if (f.roleNotByHandler)
         return AckNo(group_mgr::kAckReasonLegacyGroupRole);
     if (f.startZoneHold)
         return AckNo(group_mgr::kAckReasonStartZoneHold);
+    if (dungeon)
+        return AckOk();
     if (f.c == 0 || !f.goalInLog || f.goalDone || f.goalTurnedIn)
         return AckNo(group_mgr::kAckReasonGoalNotInLog);
     if (f.focusQuest != 0 && f.focusQuest != f.c)
@@ -177,6 +241,8 @@ inline AckDecision AckFromDecide(TransitionResult const& r)
 }
 
 // The facts of a Change (T33): pointOtherMap / pointStartZoneHold only for a gather point (gatherFlag 1, kind b or c), else false.
+// twow-repo#751 part A (T34): leg = DungeonLegOf(type, b9-12) of the Update (a Dungeon group's point facts stay false: its anchor
+// is the leg's, never a gather point); dungeonHeld = the held group is a DUNGEON group; inRescueHeld = RESCUE with a held group.
 struct ChangeFacts
 {
     bool arbiter2 = false;
@@ -185,21 +251,51 @@ struct ChangeFacts
     bool sameSerial = false;
     bool pointOtherMap = false;
     bool pointStartZoneHold = false;
+    group_mgr::DungeonLeg leg = group_mgr::DungeonLeg::Follow;
+    bool dungeonHeld = false;
+    bool inRescueHeld = false;
 };
 
-// 3/22 arbiter_off, 3/20 no_open_group (not in GROUP, also RESCUE, or another serial), 3/19 gather_other_map, 3/16
-// start_zone_hold, else 2/0.
+// twow-repo#751 part A (T34, review rb-1, CLI-GRP 06.12.2026): a held DUNGEON group takes its same-serial leg Update in RESCUE too
+// (a leg 5 that meets a dead member is kept, never lost): only stored there; the move follows at RESCUE -> GROUP (ApplyMove).
+inline bool ChangeDeferredInRescue(ChangeFacts const& f)
+{
+    return f.dungeonHeld && f.inRescueHeld && !f.inGroup;
+}
+
+// 3/22 arbiter_off, 3/20 no_open_group (not in GROUP, or another serial; RESCUE only for a held DUNGEON group, see above), 3/30
+// leg_unknown (twow-repo#751 part A: fail closed, no movement), 3/19 gather_other_map, 3/16 start_zone_hold, else 2/0. A
+// same-serial Update changes only what the caller applies (DungeonLegApply for a Dungeon group); a new serial is never an Update
+// (3/20, the manager sends an Enter).
 inline AckDecision ChangeCheck(ChangeFacts const& f)
 {
     if (!f.arbiter2 || !f.handlerOn)
         return AckNo(group_mgr::kAckReasonArbiterOff);
-    if (!f.inGroup || !f.sameSerial)
+    if (!(f.inGroup || ChangeDeferredInRescue(f)) || !f.sameSerial)
         return AckNo(group_mgr::kAckReasonNoOpenGroup);
+    if (f.leg == group_mgr::DungeonLeg::Unknown)
+        return AckNo(group_mgr::kAckReasonLegUnknown);
     if (f.pointOtherMap)
         return AckNo(group_mgr::kAckReasonGatherOtherMap);
     if (f.pointStartZoneHold)
         return AckNo(group_mgr::kAckReasonStartZoneHold);
     return AckOk();
+}
+
+// The own write of an applied Update was denied (wrote false): a gather Update rolls back and answers 3/23 lane_busy. A DUNGEON
+// leg Update keeps its new leg, c and anchor and stays 2/0 (twow-repo#751 part A, review rb-1): the once-per-second leg step
+// writes again, and a rolled back leg would never be sent again by the manager.
+inline bool ChangeRollsBack(bool dungeonHeld, bool wrote)
+{
+    return !wrote && !dungeonHeld;
+}
+
+// twow-repo#751 part A (T34, CLI-Projekt (1), 06.12.2026): a same-serial Update of a held DUNGEON group moves only on a real leg
+// change (legChanged = DungeonLegApply's result). The same leg again is a no-op: 2/0, no move, no write, no role change. A gather
+// Update (T33) moves as before.
+inline bool LegUpdateMoves(bool dungeonHeld, bool legChanged)
+{
+    return !dungeonHeld || legChanged;
 }
 
 // An Exit is always 2/0. ExitApplied: GROUP with the same serial (leave, Decide(Group, Quest, GroupMgr)); ExitInRescue: RESCUE
@@ -606,6 +702,108 @@ inline bool FollowSelfEdge(FollowPhase phase, bool leaderNear, bool everNear, bo
 inline bool MoveUndoFollowFirst(bool roleByHandler, bool newIsLeader, bool sameLeader, bool stillFollow)
 {
     return roleByHandler && (newIsLeader || !sameLeader || !stillFollow);
+}
+
+// ---- the DUNGEON leg (twow-repo#751 part A, T34; design note v0.3 sections 1, 2, 4, 6; OB-10 + CLI-Projekt 06.12.2026) ------
+// The bot's own facts only (section 4): Inside = the bot's own map is a dungeon map. NextEntryStep compares the bot's map with the
+// dungeon map, so outside a dungeon the caller passes kNoDungeonMap (a map id 0 would be Eastern Kingdoms).
+constexpr std::uint32_t kNoDungeonMap = 0xFFFFFFFFu;
+
+inline std::uint32_t OwnDungeonMap(bool ownMapIsDungeon, std::uint32_t ownMap)
+{
+    return ownMapIsDungeon ? ownMap : kNoDungeonMap;
+}
+
+// The core's tolerance around an areatrigger box (HandleAreaTriggerOpcode: IsPointInAreaTriggerZone with delta 5): the bot fires
+// only inside it, so the core never drops the trigger silently (design note v0.2 section 4, OB-10 review 05.12.).
+constexpr float kTriggerToleranceYards = 5.0f;
+
+// A same-serial Update (design note v0.3 section 2, CLI-Projekt 4): only the leg and c change here (the caller sets the anchor);
+// ack, role and membership state are not parameters, so they cannot change. A new leg restarts the leg clock (leg 5: the homebind
+// clock) and re-arms the one-shots; a new c alone re-arms the trigger's one-shot. Returns true when the leg changed.
+inline bool DungeonLegApply(std::uint8_t& leg, std::uint32_t& trigger, std::uint32_t& legSinceMs, bool& fired, bool& homebound,
+    group_mgr::DungeonLeg newLeg, std::uint32_t newTrigger, std::uint32_t nowMs)
+{
+    bool const legChanged = leg != std::uint8_t(newLeg);
+    if (legChanged)
+    {
+        leg = std::uint8_t(newLeg);
+        legSinceMs = nowMs;
+        fired = false;
+        homebound = false;
+    }
+    if (trigger != newTrigger)
+    {
+        trigger = newTrigger;
+        fired = false;
+    }
+    return legChanged;
+}
+
+struct DungeonLegState
+{
+    std::uint8_t leg = 0;
+    std::uint32_t trigger = 0;
+    std::uint32_t legSinceMs = 0;
+    bool fired = false;
+    bool homebound = false;
+};
+
+inline bool DungeonLegApply(DungeonLegState& s, group_mgr::DungeonLeg newLeg, std::uint32_t newTrigger, std::uint32_t nowMs)
+{
+    return DungeonLegApply(s.leg, s.trigger, s.legSinceMs, s.fired, s.homebound, newLeg, newTrigger, nowMs);
+}
+
+// What the bot itself does on a leg (section 1): Follow = leg 0 like Adhoc (the leader writes no move); Point = leg 1, walk to
+// the anchor; Entry = legs 2/3 (NextEntryStep); Exit = leg 5 (the exit trigger, then the homebind fallback); None = leg 4 run hold
+// and Unknown: no follow, no move write (LegWritesNoMove, CLI-Projekt 5).
+enum class DungeonMove : std::uint8_t
+{
+    None,
+    Follow,
+    Point,
+    Entry,
+    Exit,
+};
+
+inline DungeonMove DungeonMoveOf(group_mgr::DungeonLeg leg)
+{
+    if (group_mgr::LegWritesNoMove(leg))
+        return DungeonMove::None;
+    switch (leg)
+    {
+        case group_mgr::DungeonLeg::Follow: return DungeonMove::Follow;
+        case group_mgr::DungeonLeg::Meeting: return DungeonMove::Point;
+        case group_mgr::DungeonLeg::Wave1:
+        case group_mgr::DungeonLeg::Wave2: return DungeonMove::Entry;
+        case group_mgr::DungeonLeg::Exit: return DungeonMove::Exit;
+        default: break;
+    }
+    return DungeonMove::None;
+}
+
+// twow-repo#751 part A (T34, CLI-Projekt (1), 06.12.2026): legs 1-5 hold no follow. Only the follow the handler set (roleByHandler)
+// goes, once, at the leg's application (atApply: Enter / move, an Update with a new leg, RESCUE -> GROUP), before the step's
+// write. The once-per-second step changes no role, and a role the handler did not set is left alone.
+inline bool LegUndoesFollow(bool atApply, bool roleByHandler)
+{
+    return atApply && roleByHandler;
+}
+
+// twow-repo#751 part A (T34, design note v0.2 section 5 / v0.3 section 7; re-review r1 item 5): a fired trigger counts for the
+// manager's dungeon_entry_enter only on an entry leg (2/3), never on the exit (5) or any other leg.
+inline bool CountsEntryEnter(group_mgr::DungeonLeg leg)
+{
+    return DungeonMoveOf(leg) == DungeonMove::Entry;
+}
+
+// Leg 5 fallback (OB-10 (1)): kExitHomebindSec on leg 5, still on the dungeon map and alive -> the bot homebinds itself once, on
+// its own thread. A dead bot is left to the normal death / release logic.
+inline bool ExitHomebindDue(group_mgr::DungeonLeg leg, bool onDungeonMap, bool alive, bool homebound, std::uint32_t legSinceMs,
+    std::uint32_t nowMs)
+{
+    return leg == group_mgr::DungeonLeg::Exit && onDungeonMap && alive && !homebound &&
+        std::uint32_t(nowMs - legSinceMs) >= group_mgr::kExitHomebindSec * 1000u;
 }
 
 // ---- close ring (design 7.7 MAJOR 4) ----------------------------------------------------------------------------------------
