@@ -387,3 +387,9 @@ add_test(NAME dungeon_clear_test_geofence_regroup_contract
          COMMAND "${CMAKE_COMMAND}"
                  "-DDC_SOURCE_DIR=${DC_MOD_PATH}"
                  -P "${DC_MOD_PATH}/t/test_geofence_regroup_contract.cmake")
+
+# twow-repo#752 (OB-15 06.12.2026): the built-in roster equals data/dc_roster.txt and loads when DungeonClear.RosterFile is empty.
+add_test(NAME dungeon_clear_roster_embedded_contract
+         COMMAND "${CMAKE_COMMAND}"
+                 "-DDC_SOURCE_DIR=${DC_MOD_PATH}"
+                 -P "${DC_MOD_PATH}/t/roster_embedded_contract.cmake")
