@@ -4,6 +4,7 @@
  */
 
 #include "DcRosterFile.h"
+#include "DcRosterEmbedded.h"
 
 #include <algorithm>
 #include <fstream>
@@ -35,6 +36,7 @@ namespace
         // Maps whose order the file owns outright - see the header note on
         // per-map replacement.
         std::unordered_set<uint32> authoredMaps;
+        std::string source;   // "built-in", "none" or the file path (log only)
         bool loaded = false;
     };
 
@@ -55,17 +57,38 @@ namespace
         out = Overlay();
         out.loaded = true;
 
+        // twow-repo#752 (OB-15 06.12.2026): empty (the default) = the built-in copy of data/dc_roster.txt
+        // (DcRosterEmbedded.h) - no image or deploy ever shipped the file, so the curated roster never loaded.
+        // "none" = the compiled baseline only (the behaviour before #752); any other value = that file.
         std::string const path = sConfig.GetStringDefault("DungeonClear.RosterFile", "");
-        if (path.empty())
-            return 0;              // no file configured: compiled baseline only
-
-        std::ifstream in(path);
-        if (!in.is_open())
+        if (path == "none")
         {
-            if (error)
-                *error = "cannot open " + path;
-            return 0;
+            out.source = "none";
+            return 0;              // compiled baseline only
         }
+
+        std::ifstream file;
+        std::istringstream builtin;
+        std::istream* source = nullptr;
+        if (path.empty())
+        {
+            builtin.str(DC_ROSTER_EMBEDDED);
+            source = &builtin;
+            out.source = "built-in";
+        }
+        else
+        {
+            file.open(path);
+            if (!file.is_open())
+            {
+                if (error)
+                    *error = "cannot open " + path;
+                return 0;
+            }
+            source = &file;
+            out.source = path;
+        }
+        std::istream& in = *source;
 
         auto complain = [error](std::string const& what)
         {
@@ -180,9 +203,9 @@ namespace
         if (!err.empty())
             LOG_INFO("playerbots.dungeonclear",
                      "[dungeon-clear] roster file rejected something: {}", err);
-        if (n)
-            LOG_INFO("playerbots.dungeonclear",
-                     "[dungeon-clear] roster file: {} directives loaded", n);
+        // twow-repo#752: always one line, with the source, so a realm's log shows which roster runs.
+        LOG_INFO("playerbots.dungeonclear",
+                 "[dungeon-clear] roster file: {} directives loaded (source={})", n, Data().source);
     }
 }
 
