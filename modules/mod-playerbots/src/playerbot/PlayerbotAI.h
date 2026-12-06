@@ -1264,6 +1264,9 @@ protected:
     void ApplyQuestRouteReset(uint32 events);
     // twow-repo#541/#551: set by the world thread (rndbot park), read by the bot's map thread.
     std::atomic<bool> parked{ false };
+    // twow-repo#561 follow-up (owner 05.12.2026, auto-leave): set by the world thread while a player park waits for the bot's own
+    // leave (park after leave, at most ai::player_park::LeaveWaitSeconds); read on the bot thread (leave, accept) and by the manager.
+    std::atomic<bool> parkLeavePending{ false };
     // twow-repo#517 stage a (AiPlayerbot.BG.PlayerFill): set and cleared by the world thread while the manager owns this
     // bot's battleground queue entry and, after its accept, until the bot is back from that battleground
     // (RandomPlayerbotMgr::CheckBgFill); read by BGStatusAction on the bot's map thread.
@@ -1431,6 +1434,8 @@ public:
     void OnReturnFromBattleground(uint32 now);
     // twow-repo#541/#551 (rndbot park): a parked bot updates its AI every ai::park::AiIntervalMs only.
     bool IsParked() const { return parked; }
+    bool IsParkLeavePending() const { return parkLeavePending; }
+    void SetParkLeavePending(bool value) { parkLeavePending = value; }
     // twow-repo#601 (OB-00 28.10.2026, cli-pathfinding/far-travel-stuck/CAUSE.md), the bot's own thread only: the state of its
     // RosterFarMove (FarMovePolicy.h WaitStateOf on the "last movement" value); pending = waiting, travel and no stall.
     ai::far_move::WaitState FarMoveWaitState() const;

@@ -11213,7 +11213,7 @@ void RandomPlayerbotMgr::ReleaseParkSpot(ParkEntry const& entry)
         parkSpotSlots.erase(it);
 }
 
-bool RandomPlayerbotMgr::ParkBot(Player* bot, std::string const& teleName, std::string& reason)
+bool RandomPlayerbotMgr::ParkBot(Player* bot, std::string const& teleName, std::string& reason, ai::park::Source source)
 {
     ai::supervisor::WriterScope writerScope(ai::supervisor::WriterId::Manager);
     PlayerbotAI* ai = bot ? GetBotAI(bot) : nullptr;
@@ -11222,8 +11222,22 @@ bool RandomPlayerbotMgr::ParkBot(Player* bot, std::string const& teleName, std::
         reason = "no_ai";
         return false;
     }
-    if (IsParkedBot(bot->GetGUIDLow()))
+    auto const parked = parkedBots.find(bot->GetGUIDLow());
+    if (parked != parkedBots.end())
     {
+        // twow-repo#561 c1: a GM/console park takes a player-parked bot over (the player can no longer unpark it); the bot
+        // stays where it is.
+        if (ai::park::TakesOver(source, parked->second.source))
+        {
+            uint32 const guid = bot->GetGUIDLow();
+            parked->second.source = source;
+            if (GetEventValue(guid, ai::park::PersistEvent))
+                PersistPark(guid, GetEventData(guid, ai::park::PersistEvent), source);
+            sLog.outBasic("[Park] state=taken_over bot=%u from=%s to=%s", guid, ai::park::SourceName(ai::park::Source::Player),
+                ai::park::SourceName(source));
+            reason = "taken_over";
+            return true;
+        }
         reason = "already_parked";
         return false;
     }
@@ -11273,8 +11287,9 @@ bool RandomPlayerbotMgr::ParkBot(Player* bot, std::string const& teleName, std::
         entry.inn = WorldLocation(bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetOrientation());
         entry.stage = ai::park::Stage::Parked;
         entry.since = uint32(time(nullptr));
+        entry.source = source;   // twow-repo#561 c1
         parkedBots[bot->GetGUIDLow()] = entry;
-        PersistPark(bot->GetGUIDLow(), "here");   // twow-repo#551 (AiPlayerbot.Park.Persist)
+        PersistPark(bot->GetGUIDLow(), "here", source);   // twow-repo#551 (AiPlayerbot.Park.Persist)
         ai->SetParked(true);
         bot->SetHiddenFromBots(sPlayerbotAIConfig.parkHideFromBots);  // twow-repo#541/#551 (default off)
         ai->ChangeStrategy(ParkStrategyChange(), BotState::BOT_STATE_NON_COMBAT);
@@ -11370,7 +11385,7 @@ bool RandomPlayerbotMgr::ParkBot(Player* bot, std::string const& teleName, std::
                 sLog.outBasic("[Park] state=fallback_here bot=%u level=%u reason=%s", bot->GetGUIDLow(), level,
                     inns.empty() && parkCities[team].empty() ? "no_inn" : "all_full");
                 ++parkShare.here;
-                return ParkBot(bot, "here", reason);
+                return ParkBot(bot, "here", reason, source);
             }
             spot = parkCities[team][index];
             cityZone = parkCityZones[team][index];
@@ -11414,13 +11429,14 @@ bool RandomPlayerbotMgr::ParkBot(Player* bot, std::string const& teleName, std::
     entry.inn = target;
     entry.area = area ? area->ID : 0;
     entry.since = uint32(time(nullptr));
+    entry.source = source;   // twow-repo#561 c1
     entry.spotKey = spotKey;
     entry.slot = slot;
     entry.seatHeight = seatHeight;
     entry.cityZone = cityZone;
     parkedBots[bot->GetGUIDLow()] = entry;
     parkCityCounts.Add(cityZone);   // twow-repo#551 (Park.MaxPerCity); released in ReleaseParkSpot
-    PersistPark(bot->GetGUIDLow(), teleName);   // twow-repo#551 (AiPlayerbot.Park.Persist)
+    PersistPark(bot->GetGUIDLow(), teleName, source);   // twow-repo#551 (AiPlayerbot.Park.Persist)
 
     ai->SetParked(true);
     bot->SetHiddenFromBots(sPlayerbotAIConfig.parkHideFromBots);  // twow-repo#541/#551 (default off)
@@ -11445,10 +11461,11 @@ bool RandomPlayerbotMgr::ParkBot(Player* bot, std::string const& teleName, std::
 }
 
 // twow-repo#551 (AiPlayerbot.Park.Persist): the park state in the bot event store (existing table, ParkPolicy.h).
-void RandomPlayerbotMgr::PersistPark(uint32 guid, std::string const& teleName)
+void RandomPlayerbotMgr::PersistPark(uint32 guid, std::string const& teleName, ai::park::Source source)
 {
     if (sPlayerbotAIConfig.parkPersist)
-        SetEventValue(guid, ai::park::PersistEvent, 1, ai::park::PersistValidSeconds, ai::park::PersistData(teleName.c_str()));
+        SetEventValue(guid, ai::park::PersistEvent, uint32(source), ai::park::PersistValidSeconds,
+            ai::park::PersistData(teleName.c_str()));   // value = the source (#561 c1)
 }
 
 void RandomPlayerbotMgr::ClearPersistedPark(uint32 guid)
@@ -11473,7 +11490,8 @@ void RandomPlayerbotMgr::RestoreParkedBots()
         std::string const data = GetEventData(guid, ai::park::PersistEvent);
         std::string reason;
         ++ai->parkRestoreAttempts;
-        if (ParkBot(bot, ai::park::RestoreTarget(data.c_str()), reason))
+        if (ParkBot(bot, ai::park::RestoreTarget(data.c_str()), reason,
+                ai::park::SourceOf(GetEventValue(guid, ai::park::PersistEvent))))   // #561 c1: the stored source
         {
             ai->parkRestoreChecked = true;
             sLog.outBasic("[Park] state=restored bot=%u via=%s attempts=%u", guid, data.c_str(), ai->parkRestoreAttempts);
@@ -11514,9 +11532,27 @@ void RandomPlayerbotMgr::QueuePlayerPark(uint32 botGuid, uint32 playerGuid, uint
         playerParkRequests.push_back({ botGuid, playerGuid, command });
 }
 
+void RandomPlayerbotMgr::FinishPlayerPark(PlayerParkRequest const& request, Player* player, Player* bot, bool ok,
+    std::string const& result)
+{
+    ai::player_park::Command const command = ai::player_park::Command(request.command);
+    sLog.outBasic("[Park] state=player_cmd cmd=%s bot=%u by=player:%u result=%s reason=%s",
+        ai::player_park::Name(command), request.bot, request.player, ok ? "ok" : "deny", result.c_str());
+    if (!player || !player->GetSession() || !bot)
+        return;
+    WorldPacket data;
+    ChatHandler::BuildChatPacket(data, CHAT_MSG_WHISPER, ai::player_park::ReplyText(result), LANG_UNIVERSAL,
+        CHAT_TAG_NONE, bot->GetObjectGuid(), bot->GetName());
+    player->GetSession()->SendPacket(&data);
+}
+
 // twow-repo#561: world thread. Ownership = the bot is on the player's friend list (owner 08.10.2026); only persistent
-// roster bots; park needs the bot out of combat and out of any group, then ParkBot's own checks; the player text never
-// reaches ParkBot (inn or "here" only). Every request gets one [Park] state=player_cmd line and one whispered answer.
+// roster bots; park needs the bot out of combat, then ParkBot's own checks; the player text never reaches ParkBot (inn or
+// "here" only). Every request gets one [Park] state=player_cmd line and one whispered answer; a grouped bot's request a
+// second pair when the park after leave ends (result=parked, group_leave_timeout, ...).
+// Follow-up (owner 05.12.2026): a grouped bot first leaves on its own thread (auto-leave, park after leave); the park source
+// is "player" (c1): a player unparks only a bot a player parked; a GM/console park takes it over. The master's own park
+// whisper takes this path too (n1).
 void RandomPlayerbotMgr::ProcessPlayerParkRequests()
 {
     std::vector<PlayerParkRequest> requests;
@@ -11524,7 +11560,60 @@ void RandomPlayerbotMgr::ProcessPlayerParkRequests()
         std::lock_guard<std::mutex> lock(playerParkMutex);
         requests.swap(playerParkRequests);
     }
-    if (requests.empty() || !sPlayerbotAIConfig.parkPlayerCommand)
+    if (!sPlayerbotAIConfig.parkPlayerCommand)
+    {
+        // Switched off (config reload): waiting requests end without a park, the bots take invites again.
+        for (PlayerParkAfterLeave const& waiting : playerParkAfterLeave)
+            if (Player* const bot = GetPlayerBot(waiting.request.bot))
+                if (PlayerbotAI* const botAi = GetBotAI(bot))
+                    botAi->SetParkLeavePending(false);
+        playerParkAfterLeave.clear();
+        return;
+    }
+
+    // Park after leave: the bot is out of its group -> park; still grouped at the deadline -> no park, it stays grouped.
+    uint32 const nowSec = uint32(time(nullptr));
+    for (auto it = playerParkAfterLeave.begin(); it != playerParkAfterLeave.end();)
+    {
+        PlayerParkRequest const request = it->request;
+        Player* const bot = GetPlayerBot(request.bot);
+        bool const online = bot && bot->IsInWorld();
+        ai::player_park::AfterLeave const step =
+            ai::player_park::NextAfterLeave(online, online && bot->GetGroup(), it->deadline, nowSec);
+        if (step == ai::player_park::AfterLeave::Wait)
+        {
+            ++it;
+            continue;
+        }
+        it = playerParkAfterLeave.erase(it);
+        PlayerbotAI* const botAi = bot ? GetBotAI(bot) : nullptr;
+        if (botAi)
+            botAi->SetParkLeavePending(false);
+        Player* const player = sObjectMgr.GetPlayer(ObjectGuid(HIGHGUID_PLAYER, request.player));
+        if (step == ai::player_park::AfterLeave::Drop)
+        {
+            FinishPlayerPark(request, player, nullptr, false, "bot_offline");
+            continue;
+        }
+        if (step == ai::player_park::AfterLeave::Timeout)
+        {
+            FinishPlayerPark(request, player, bot, false, "group_leave_timeout");
+            continue;
+        }
+        std::string result;
+        bool ok = false;
+        if (bot->IsInCombat())
+            result = "combat";
+        else if (ParkBot(bot, ai::player_park::Command(request.command) == ai::player_park::Command::ParkHere ? "here" : "",
+                     result, ai::park::Source::Player))
+        {
+            ok = true;
+            result = "parked";
+        }
+        FinishPlayerPark(request, player, bot, ok, result);
+    }
+
+    if (requests.empty())
         return;
 
     static ai::stranger_reply::RateGate gate;
@@ -11551,8 +11640,11 @@ void RandomPlayerbotMgr::ProcessPlayerParkRequests()
             result = "not_friend";
         else if (command == ai::player_park::Command::Unpark)
         {
-            if (!IsParkedBot(request.bot))
+            auto const parked = parkedBots.find(request.bot);
+            if (parked == parkedBots.end())
                 result = "not_parked";
+            else if (!ai::park::PlayerMayUnpark(parked->second.source))
+                result = "gm_parked";   // c1: precedence GM/console > player
             else
             {
                 UnparkBot(bot);
@@ -11562,21 +11654,43 @@ void RandomPlayerbotMgr::ProcessPlayerParkRequests()
         }
         else if (bot->IsInCombat())
             result = "combat";
-        else if (bot->GetGroup())
-            result = "group";
-        else if (ParkBot(bot, command == ai::player_park::Command::ParkHere ? "here" : "", result))
+        else if (Group* const group = bot->GetGroup())
+        {
+            // Auto-leave (OB-10 design (b)): the bot's own leave as an internal command (owner = the bot: no chat filter, no
+            // master check), queued to its thread; the park follows once it is out of the group. Never a removal from here.
+            // Before the leave: never out of another real player's group (master or leader other than the requester), and
+            // ParkBot's own refusals first, so a park that would be refused never costs the bot its group.
+            PlayerbotAI* const botAi = GetBotAI(bot);
+            Player* const leader = sObjectMgr.GetPlayer(group->GetLeaderGuid());
+            PlayerbotAI* const leaderAi = leader ? GetBotAI(leader) : nullptr;
+            bool const otherPlayerInCharge =
+                (botAi && botAi->HasRealPlayerMaster() && botAi->GetMaster() != player) ||
+                (leader && leader != player && leader != bot && (!leaderAi || leaderAi->IsRealPlayer()));
+            if (!botAi)
+                result = "busy";
+            else if (otherPlayerInCharge)
+                result = "group";
+            else if (!bot->IsAlive() || bot->InBattleGround() || bot->GetMap()->Instanceable() || bot->IsTaxiFlying() ||
+                     bot->IsBeingTeleported())
+                result = "busy";
+            else if (botAi->IsParkLeavePending())
+                result = "leaving";
+            else
+            {
+                botAi->SetParkLeavePending(true);
+                botAi->QueueChatCommand(ChatCommandHolder("leave", bot, CHAT_MSG_WHISPER, 0, ChatCommandKind::DoAction));
+                playerParkAfterLeave.push_back({ request, uint32(time(nullptr)) + ai::player_park::LeaveWaitSeconds });
+                ok = true;
+                result = "leaving";
+            }
+        }
+        else if (ParkBot(bot, command == ai::player_park::Command::ParkHere ? "here" : "", result, ai::park::Source::Player))
         {
             ok = true;
             result = "parked";
         }
 
-        sLog.outBasic("[Park] state=player_cmd cmd=%s bot=%u by=player:%u result=%s reason=%s",
-            ai::player_park::Name(command), request.bot, request.player, ok ? "ok" : "deny", result.c_str());
-
-        WorldPacket data;
-        ChatHandler::BuildChatPacket(data, CHAT_MSG_WHISPER, ai::player_park::ReplyText(result), LANG_UNIVERSAL,
-            CHAT_TAG_NONE, bot->GetObjectGuid(), bot->GetName());
-        player->GetSession()->SendPacket(&data);
+        FinishPlayerPark(request, player, bot, ok, result);
     }
 }
 

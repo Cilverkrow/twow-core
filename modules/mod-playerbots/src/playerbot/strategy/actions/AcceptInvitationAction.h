@@ -31,6 +31,11 @@ namespace ai
                 return true;
             }
 
+            // twow-repo#561 follow-up (OB-10 condition 3): a bot leaving its group to be parked accepts no new invite (the tail
+            // of a join already done above still runs).
+            if (ai->IsParkLeavePending())
+                return false;
+
             Group* grp = bot->GetGroupInvite();
             if (!grp)
                 return false;
