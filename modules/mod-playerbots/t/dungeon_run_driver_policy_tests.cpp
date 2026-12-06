@@ -190,6 +190,47 @@ int main()
     store.Track(5, 0);
     Require(!store.Tracked(5), "untracked again");
 
+    // #751 follow-up (OB-10 condition 2): the hold wait before StartRun.
+    Require(NextHoldStep(false, true, now, now) == HoldStep::NoHook, "no hook = fail-closed even if a hold were visible");
+    Require(NextHoldStep(true, true, now, now + HoldWaitSeconds + 5) == HoldStep::Go, "visible hold goes");
+    Require(NextHoldStep(true, false, now, now + HoldWaitSeconds - 1) == HoldStep::Wait, "waits below 30 s");
+    Require(NextHoldStep(true, false, now, now + HoldWaitSeconds) == HoldStep::Timeout, "hold_timeout at 30 s");
+    Require(HoldWaitSeconds == 30 && HoldWaitSeconds < PendingSeconds, "hold wait inside the pending window");
+
+    // r1 (OB-10): exit before the hold = hand-back. Stop, Release, HandedBack - never Revive/Leave/Forced/Reset, even with
+    // dead members inside and the exit and forced windows long over.
+    {
+        ExitState s;
+        s.handBack = true;
+        s.since = now;
+        uint32_t const late = now + ExitSeconds + ForcedExitSeconds + DisbandAckSeconds + 10;
+        Require(NextExitStep(s, 3, true, late) == ExitStep::Stop, "hand-back: stop first");
+        s.stopped = true;
+        Require(NextExitStep(s, 3, true, late) == ExitStep::Release, "hand-back: release with members inside, no revive/leave/forced");
+        s.released = true;
+        s.releasedAt = now;
+        Require(NextExitStep(s, 3, true, late) == ExitStep::HandedBack, "hand-back: done without ack or reset");
+        Require(std::strcmp(ExitStepName(ExitStep::HandedBack), "handed_back") == 0, "handed_back name");
+        s.handBack = false;
+        s.released = false;
+        Require(NextExitStep(s, 3, true, now) == ExitStep::Revive, "after the hold: the normal exit revives");
+    }
+
+    // Bridge without registered hooks: no hold, no run info.
+    Require(!ai::dungeon_run::InRunHold(5, 3), "no hold without A's hook");
+    ai::dungeon_run::RunInfo info;
+    Require(!ai::dungeon_run::GetRunInfo(90, info) && info.bossTop == 0, "no run info without dungeon clear");
+    ai::dungeon_run::GroupRegistered().inRunHold = [](std::uint32_t g, std::uint32_t s) { return g == 5 && s == 3; };
+    Require(ai::dungeon_run::InRunHold(5, 3) && !ai::dungeon_run::InRunHold(5, 4) && !ai::dungeon_run::InRunHold(6, 3),
+        "hold only for the exact group id and serial");
+    ai::dungeon_run::GroupRegistered().inRunHold = nullptr;
+
+    // Started box: bounded like the others.
+    ai::dungeon_run::BoundedBox<ai::dungeon_run::Started> started;
+    for (std::size_t i = 0; i < ai::dungeon_run::MaxQueued; ++i)
+        Require(started.Post({ uint32_t(i + 1), 1 }), "started post");
+    Require(!started.Post({ 999, 1 }), "full started box refuses (started_post_failed)");
+
     std::cout << "dungeon_run_driver_policy_tests: all checks passed\n";
     return 0;
 }

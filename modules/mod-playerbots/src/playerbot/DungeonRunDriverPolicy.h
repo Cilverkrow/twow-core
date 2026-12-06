@@ -20,7 +20,8 @@ constexpr uint32_t ForcedExitSeconds = 120;  // after the forced teleport; then 
 constexpr uint32_t DisbandAckSeconds = 120; // RunEnd posted -> A's Disbanded ack; else disband_timeout, no reset
 constexpr uint32_t MaxReportAgeSeconds = 10; // v1.1 A3: an older member report counts as unknown
 constexpr uint32_t GroupSize = 5;
-// The A <-> B messages (ReadyMailbox, RunEndMailbox, ReleasedMailbox) live in DungeonRunBridge.h next to EndedMailbox.
+// The A <-> B messages (ReadyMailbox, StartedMailbox, RunEndMailbox, DisbandedMailbox) live in DungeonRunBridge.h next to
+// EndedMailbox.
 
 enum class Phase : uint8_t { Gather, Starting, Running, Exiting, Done };
 
@@ -174,13 +175,32 @@ inline bool Elapsed(uint32_t since, uint32_t seconds, uint32_t now)
     return now >= since + seconds;
 }
 
+// twow-repo#751 follow-up (OB-10 condition 2, no overlap): in Starting B writes movement (StartRun) only once part A's hold
+// for this group id and serial is visible. Not visible within HoldWaitSeconds of entering Starting = hold_timeout; no hook =
+// no_hold_hook. Both end the run via exit (fail-closed).
+constexpr uint32_t HoldWaitSeconds = 30;
+
+enum class HoldStep : uint8_t { Go, Wait, Timeout, NoHook };
+
+inline HoldStep NextHoldStep(bool hookRegistered, bool holdVisible, uint32_t startingSince, uint32_t now)
+{
+    if (!hookRegistered)
+        return HoldStep::NoHook;
+    if (holdVisible)
+        return HoldStep::Go;
+    return Elapsed(startingSince, HoldWaitSeconds, now) ? HoldStep::Timeout : HoldStep::Wait;
+}
+
 // Exit (design v1 section 3 + OB-10 v1-a/v1-b): StopRun first; dead members are revived before they leave; reset only
 // once every member is confirmed outside; after ExitSeconds a forced homebind teleport (forced_exit); after
 // ForcedExitSeconds more the driver gives up without a reset (exit_incomplete).
 // v1.1 A1 handshake (OB-10): B posts RunEnd only once every member is confirmed outside (fresh reports); A disbands and
 // answers Disbanded; only then B resets. No ack within DisbandAckSeconds = disband_timeout, no reset.
 // "Inside" is the conservative reading: a member with a missing or stale report counts as inside.
-enum class ExitStep : uint8_t { Stop, Revive, Leave, Wait, Forced, Incomplete, Release, AwaitDisband, Reset, DisbandTimeout };
+// #751 follow-up r1 (OB-10): an exit before A's hold was seen (gather aborts, started_post_failed, hold_timeout,
+// no_hold_hook) is a hand-back: Stop, Release (RunEnd: A takes the group back and moves it itself), HandedBack = done.
+// B then never revives, teleports or resets - it wrote no movement for this group and writes none now.
+enum class ExitStep : uint8_t { Stop, Revive, Leave, Wait, Forced, Incomplete, Release, AwaitDisband, Reset, DisbandTimeout, HandedBack };
 
 inline char const* ExitStepName(ExitStep step)
 {
@@ -195,6 +215,7 @@ inline char const* ExitStepName(ExitStep step)
         case ExitStep::Release: return "release";
         case ExitStep::AwaitDisband: return "await_disband";
         case ExitStep::Reset: return "reset";
+        case ExitStep::HandedBack: return "handed_back";
         default: return "disband_timeout";
     }
 }
@@ -206,6 +227,7 @@ struct ExitState
     bool forced = false;
     bool released = false;   // RunEnd posted to A
     bool disbanded = false;  // A's Disbanded ack received
+    bool handBack = false;   // r1: exit before A's hold was seen - no movement writes, no reset
     uint32_t since = 0;      // exit started
     uint32_t forcedAt = 0;
     uint32_t releasedAt = 0;
@@ -213,6 +235,14 @@ struct ExitState
 
 inline ExitStep NextExitStep(ExitState const& state, uint32_t deadInside, bool anyInside, uint32_t now)
 {
+    if (state.handBack)
+    {
+        if (!state.stopped)
+            return ExitStep::Stop;
+        if (!state.released)
+            return ExitStep::Release;
+        return ExitStep::HandedBack;
+    }
     if (!state.stopped)
         return ExitStep::Stop;
     if (anyInside)
