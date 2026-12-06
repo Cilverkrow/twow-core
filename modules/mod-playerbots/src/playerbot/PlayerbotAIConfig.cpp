@@ -804,17 +804,17 @@ bool PlayerbotAIConfig::Initialize()
         if (mwFixBad)
             sLog.outError("[MageWarlockTriggerFix] AiPlayerbot.Rotation.MageWarlockTriggerFix takes only 0 or 1; the fixes stay off (0)");
     }
-    rotationUnreachableGiveUp = config.GetIntDefault("AiPlayerbot.Rotation.UnreachableGiveUp", 0);   // twow-repo#703 item 4
+    rotationUnreachableGiveUp = config.GetIntDefault("AiPlayerbot.Rotation.UnreachableGiveUp", 1);   // twow-repo#703 item 4 (default 1 since the UGL-C ADOPT 06.12.2026)
     if (rotationUnreachableGiveUp > 3)
     {
-        sLog.outError("[UnreachableGiveUp] config key=Rotation.UnreachableGiveUp value=%u result=off (0 off, 1 all, 2 cohort B, 3 cohort A)", rotationUnreachableGiveUp);
-        rotationUnreachableGiveUp = 0;
+        sLog.outError("[UnreachableGiveUp] config key=Rotation.UnreachableGiveUp value=%u result=default 1 (0 off, 1 all, 2 cohort B, 3 cohort A)", rotationUnreachableGiveUp);
+        rotationUnreachableGiveUp = 1;
     }
-    rotationUnreachableLock = config.GetIntDefault("AiPlayerbot.Rotation.UnreachableLock", 0);   // twow-repo#703 item 4b
+    rotationUnreachableLock = config.GetIntDefault("AiPlayerbot.Rotation.UnreachableLock", 1);   // twow-repo#703 item 4b (default 1 since the UGL-C ADOPT 06.12.2026)
     if (rotationUnreachableLock > 3)
     {
-        sLog.outError("[UnreachableLock] config key=Rotation.UnreachableLock value=%u result=off (0 off, 1 all, 2 cohort B, 3 cohort A)", rotationUnreachableLock);
-        rotationUnreachableLock = 0;
+        sLog.outError("[UnreachableLock] config key=Rotation.UnreachableLock value=%u result=default 1 (0 off, 1 all, 2 cohort B, 3 cohort A)", rotationUnreachableLock);
+        rotationUnreachableLock = 1;
     }
     if (rotationUnreachableLock && !rotationUnreachableGiveUp)
         sLog.outError("[UnreachableLock] config key=Rotation.UnreachableLock value=%u giveup=0 result=inert (only Rotation.UnreachableGiveUp arms it)", rotationUnreachableLock);

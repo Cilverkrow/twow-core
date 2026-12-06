@@ -1,4 +1,4 @@
-# twow-repo#703 item 4 (A3-PLAN-ZIEL, owner standing approval 09.11.2026; design v2 85574eca, OB-10 OK 11.11.2026; default 0
+# twow-repo#703 item 4 (A3-PLAN-ZIEL, owner standing approval 09.11.2026; design v2 85574eca, OB-10 OK 11.11.2026; default 1 since the UGL-C ADOPT 06.12.2026, was 0
 # until its A/B): AiPlayerbot.Rotation.UnreachableGiveUp, the endless fight on an unreachable target. Hotfix 8.2 ignored such a
 # target for 300 s and the bot picked the same mob again (ARB N1 bot 798: 12x [Unreachable] on entry 1501, about 260 min).
 # This contract pins the key (dist 0, member 0, read with 0, cohort clamp with its error line, [ConfigEcho] sorted), the pure
@@ -82,12 +82,12 @@ read_source("${PB_SOURCE_DIR}/PlayerbotAI.cpp" ai_cpp)
 read_source("${PB_SOURCE_DIR}/TravelMgr.cpp" travel_cpp)
 read_source("${PB_MODULE_DIR}/tests.cmake" tests)
 
-# 1. The key: dist default 0, member default 0, read with default 0, modes 0..3 (other -> 0, logged), [ConfigEcho] sorted.
-require_text("${dist}" "\nAiPlayerbot.Rotation.UnreachableGiveUp = 0\n" "dist default 0")
+# 1. The key: dist default 1, member default 1, read with default 1 (UGL-C ADOPT 06.12.2026), modes 0..3 (other -> 1, logged), [ConfigEcho] sorted.
+require_text("${dist}" "\nAiPlayerbot.Rotation.UnreachableGiveUp = 1\n" "dist default 1")
 count_text("${dist}" "AiPlayerbot.Rotation.UnreachableGiveUp =" 1 "one dist line")
-require_text("${config_h}" "    uint32 rotationUnreachableGiveUp = 0;" "member default 0")
-require_text("${config_cpp}" "    rotationUnreachableGiveUp = config.GetIntDefault(\"AiPlayerbot.Rotation.UnreachableGiveUp\", 0);" "read with default 0")
-require_text("${config_cpp}" "    if (rotationUnreachableGiveUp > 3)\n    {\n        sLog.outError(\"[UnreachableGiveUp] config key=Rotation.UnreachableGiveUp value=%u result=off (0 off, 1 all, 2 cohort B, 3 cohort A)\", rotationUnreachableGiveUp);\n        rotationUnreachableGiveUp = 0;\n    }" "cohort clamp with its error line")
+require_text("${config_h}" "    uint32 rotationUnreachableGiveUp = 1;" "member default 1")
+require_text("${config_cpp}" "    rotationUnreachableGiveUp = config.GetIntDefault(\"AiPlayerbot.Rotation.UnreachableGiveUp\", 1);" "read with default 1")
+require_text("${config_cpp}" "    if (rotationUnreachableGiveUp > 3)\n    {\n        sLog.outError(\"[UnreachableGiveUp] config key=Rotation.UnreachableGiveUp value=%u result=default 1 (0 off, 1 all, 2 cohort B, 3 cohort A)\", rotationUnreachableGiveUp);\n        rotationUnreachableGiveUp = 1;\n    }" "cohort clamp with its error line")
 require_text("${config_cpp}" "            {\"Rotation.TankRoguePoison\", Value(rotationTankRoguePoison)},\n            {\"Rotation.UnreachableGiveUp\", Value(rotationUnreachableGiveUp)},\n            {\"Rotation.UnreachableLock\", Value(rotationUnreachableLock)},\n            {\"Rpg.TurnInFirst\", Value(rpgTurnInFirst)}," "[ConfigEcho] sorted (item 4b: Rotation.UnreachableLock between)")
 
 # 2. The policy constants and rules of design v2.
@@ -156,7 +156,7 @@ count_text("${ai_cpp}" "ClearEngagement(target)" 2 "ClearEngagement: the player-
 require_text("${tests}" "add_executable(unreachable_giveup_policy_tests\n  \"\${PB_MODULE_DIR}/t/unreachable_giveup_policy_tests.cpp\")" "unit test target")
 require_text("${tests}" "add_test(NAME unreachable_giveup_policy\n  COMMAND unreachable_giveup_policy_tests" "unit test registration")
 
-# 8. twow-repo#703 item 4b (AiPlayerbot.Rotation.UnreachableLock, design 20.11.2026 L1-L8; default 0 until its A/B): after a
+# 8. twow-repo#703 item 4b (AiPlayerbot.Rotation.UnreachableLock, design 20.11.2026 L1-L8; default 1 since the UGL-C ADOPT 06.12.2026): after a
 #    give-up a bot on its own does not pick that guid, nor the same entry within 100 yd of the spot, for 1800 s (self-defence
 #    per match type). Pins: the key in three places (dist 0, member 0, read with 0, clamp, inert line, the four-line echo), the
 #    pure rules, the read gate (key first, then solo), the arm only inside UnreachableGiveUp after its line (key first, no
@@ -225,16 +225,16 @@ endfunction()
 function(check_lock dist config_h config_cpp policy ai_cpp ai_h grind_cpp target_cpp attack_cpp pull_cpp out_var)
   set(reasons "")
 
-  # 8a. The key: dist default 0 once, member 0, read with 0 after the give-up clamp, > 3 off with its line, the inert line, echo.
-  lock_need("${dist}" "\nAiPlayerbot.Rotation.UnreachableLock = 0\n" "lock dist default 0")
+  # 8a. The key: dist default 1 once, member 1, read with 1 after the give-up clamp, > 3 -> 1 with its line, the inert line, echo.
+  lock_need("${dist}" "\nAiPlayerbot.Rotation.UnreachableLock = 1\n" "lock dist default 1")
   lock_count("${dist}" "AiPlayerbot.Rotation.UnreachableLock =" 1 "lock dist line")
   lock_count("${dist}" "AiPlayerbot.Rotation.UnreachableGiveUp =" 1 "give-up dist line (the lock text must not quote it)")
-  lock_need("${config_h}" "    uint32 rotationUnreachableLock = 0;" "lock member default 0")
-  lock_need("${config_cpp}" "    rotationUnreachableLock = config.GetIntDefault(\"AiPlayerbot.Rotation.UnreachableLock\", 0);" "lock read with default 0")
-  lock_need("${config_cpp}" "    if (rotationUnreachableLock > 3)\n    {\n        sLog.outError(\"[UnreachableLock] config key=Rotation.UnreachableLock value=%u result=off (0 off, 1 all, 2 cohort B, 3 cohort A)\", rotationUnreachableLock);\n        rotationUnreachableLock = 0;\n    }" "lock clamp with its error line")
+  lock_need("${config_h}" "    uint32 rotationUnreachableLock = 1;" "lock member default 1")
+  lock_need("${config_cpp}" "    rotationUnreachableLock = config.GetIntDefault(\"AiPlayerbot.Rotation.UnreachableLock\", 1);" "lock read with default 1")
+  lock_need("${config_cpp}" "    if (rotationUnreachableLock > 3)\n    {\n        sLog.outError(\"[UnreachableLock] config key=Rotation.UnreachableLock value=%u result=default 1 (0 off, 1 all, 2 cohort B, 3 cohort A)\", rotationUnreachableLock);\n        rotationUnreachableLock = 1;\n    }" "lock clamp with its error line")
   lock_need("${config_cpp}" "    if (rotationUnreachableLock && !rotationUnreachableGiveUp)\n        sLog.outError(\"[UnreachableLock] config key=Rotation.UnreachableLock value=%u giveup=0 result=inert" "lock inert line")
   lock_need("${config_cpp}" "    else if (rotationUnreachableLock >= 2 && rotationUnreachableGiveUp >= 2 && rotationUnreachableLock != rotationUnreachableGiveUp)\n        sLog.outError(\"[UnreachableLock] config key=Rotation.UnreachableLock value=%u giveup=%u result=inert (the two cohorts do not overlap)\"" "lock inert line for disjoint cohorts (2 with 3)")
-  lock_before("${config_cpp}" "        rotationUnreachableGiveUp = 0;\n    }" "    rotationUnreachableLock = config.GetIntDefault(" "lock read after the give-up clamp")
+  lock_before("${config_cpp}" "        rotationUnreachableGiveUp = 1;\n    }" "    rotationUnreachableLock = config.GetIntDefault(" "lock read after the give-up clamp")
   lock_need("${config_cpp}" "            {\"Rotation.TankRoguePoison\", Value(rotationTankRoguePoison)},\n            {\"Rotation.UnreachableGiveUp\", Value(rotationUnreachableGiveUp)},\n            {\"Rotation.UnreachableLock\", Value(rotationUnreachableLock)},\n            {\"Rpg.TurnInFirst\", Value(rpgTurnInFirst)}," "lock [ConfigEcho] four adjacent lines")
 
   # 8b. The pure rules.
@@ -373,7 +373,7 @@ lock_probe("no group check (rule)" policy "    return mode != 0 && cohortApplies
 lock_probe("no group check (read)" ai_cpp " || !unit->GetObjectGuid().IsCreature() || bot->GetGroup())" " || !unit->GetObjectGuid().IsCreature())" "solo only")
 lock_probe("no group check (arm)" ai_cpp "            group != nullptr))\n        ArmUnreachableLock(" "            false))\n        ArmUnreachableLock(" "lock arm: key first, cohort, no group")
 # Dist default 1.
-lock_probe("dist default 1" dist "\nAiPlayerbot.Rotation.UnreachableLock = 0\n" "\nAiPlayerbot.Rotation.UnreachableLock = 1\n" "lock dist default 0")
+lock_probe("dist default 0" dist "\nAiPlayerbot.Rotation.UnreachableLock = 1\n" "\nAiPlayerbot.Rotation.UnreachableLock = 0\n" "lock dist default 1")
 # And two more the design names: Entry radius 3D / any map, and a released= step in the arm.
 lock_probe("entry on any map" policy " && l.map == map && Near(l, x, y))" " && Near(l, x, y))" "Entry: same entry, same map, radius")
 lock_probe("threat release in the arm" ai_cpp "    bool const evicted = unreachableLocks.Arm(" "    bot->getHostileRefManager().deleteReference(target);\n    bool const evicted = unreachableLocks.Arm(" "forbidden deleteReference in the lock arm")
