@@ -1831,6 +1831,12 @@ AiPlayerbot.Supervisor.ArbiterProbe = 0
 # arm_late in [ArbiterMin]); a still ineligible bot writes nothing. 0 = off (default, the edge only, as before). Any other value
 # acts like 0 (one error line at load).
 AiPlayerbot.Supervisor.ArmLate = 0
+# twow-repo#561 (bug fix, default 0 until acceptance + OB-10): the group handler's undo of its follow (group exit, orphan,
+# arbiter off and the other leaves). A follower that lost its managed group can accept a real player's invite before that undo
+# runs; the undo then cleared the player as master and reset the bot's strategies. 1 = a real player's master and the strategies
+# of that join stay (one [Supervisor] ev=keep_player_master line); the role and the handler state still go. 0 = off (default, as
+# before). Any other value acts like 0 (one error line at load).
+AiPlayerbot.Supervisor.KeepPlayerMaster = 0
 # A3 step 3 planner P-1 (A3-S3-PLANER-ENTWURF.md §6): path of the planner's band table, a TSV file. Line 1 "# version=2", line 2
 # "# source=...", line 3 the header with the columns (by name, extra columns ignored) key, min_level, max_level, zone_id,
 # rank, hub_map, hub_x, hub_y, hub_z, mob_level, z2_sec, r1_min_level. key "1".."10" = race (levels 1-12), "A0" "A1" "H0" "H1"
