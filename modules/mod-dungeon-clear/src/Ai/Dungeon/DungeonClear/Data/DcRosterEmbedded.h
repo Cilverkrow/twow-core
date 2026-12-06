@@ -8,7 +8,8 @@
 
 // twow-repo#752 (OB-15 06.12.2026): the built-in copy of data/dc_roster.txt. DcRosterFile parses it when
 // DungeonClear.RosterFile is empty (the default), so every image carries the curated roster without a file or a
-// mount. It must stay byte-equal to data/dc_roster.txt (contract t/roster_embedded_contract.cmake): edit the .txt,
+// mount. After the newline that opens the raw string it is byte-equal to data/dc_roster.txt (contract
+// t/roster_embedded_contract.cmake): edit the .txt,
 // then paste it between the markers below. A file named in DungeonClear.RosterFile still overrides it; "none" =
 // the compiled baseline only (the behaviour before #752).
 inline constexpr char const DC_ROSTER_EMBEDDED[] = R"DCROSTER(
