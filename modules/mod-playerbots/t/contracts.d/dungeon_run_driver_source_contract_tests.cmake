@@ -70,6 +70,32 @@ function(facts_body drv out)
   set(${out} "${body}" PARENT_SCOPE)
 endfunction()
 
+# The body of RandomPlayerbotMgr::UpdateAIInternal (to the first closing brace at column 0), for d-1.
+function(update_body rnd out)
+  string(FIND "${rnd}" "void RandomPlayerbotMgr::UpdateAIInternal(" a)
+  if(a EQUAL -1)
+    set(${out} "" PARENT_SCOPE)
+    return()
+  endif()
+  string(SUBSTRING "${rnd}" ${a} -1 tail)
+  string(FIND "${tail}" "\n}\n" b)
+  if(b EQUAL -1)
+    set(${out} "" PARENT_SCOPE)
+    return()
+  endif()
+  string(SUBSTRING "${tail}" 0 ${b} body)
+  set(${out} "${body}" PARENT_SCOPE)
+endfunction()
+
+function(count_of text needle out)
+  string(LENGTH "${text}" full)
+  string(REPLACE "${needle}" "" stripped "${text}")
+  string(LENGTH "${stripped}" left)
+  string(LENGTH "${needle}" one)
+  math(EXPR n "(${full} - ${left}) / ${one}")
+  set(${out} ${n} PARENT_SCOPE)
+endfunction()
+
 function(check_all drv pol bridge ai rnd config_h config_cpp conf_dist out)
   set(r "")
 
@@ -80,6 +106,9 @@ function(check_all drv pol bridge ai rnd config_h config_cpp conf_dist out)
 
   # 2. World thread: one plain call in UpdateAIInternal; the switch is read inside Update (off = boxes drained, nothing kept).
   need("${rnd}" "    ai::dungeon_driver::Instance().Update();" "world-thread call")
+  # d-1 (OB-10): the call sits in the body of UpdateAIInternal (maps idle), with the comment that says so.
+  update_body("${rnd}" ubody)
+  need("${ubody}" "    // map threads idle (after sMapMgr.Update): StopRun, revive, teleport out and the reset act on members of any map.\n    ai::dungeon_driver::Instance().Update();" "call in UpdateAIInternal, maps idle")
   need("${drv}" "    if (!sPlayerbotAIConfig.dungeonRunEnable)\n    {" "switch in Update")
   order("${drv}" "dungeon_run::ReadyMailbox().Drain();" "if (!sPlayerbotAIConfig.dungeonRunEnable)" "boxes drained before the switch check")
   need("${drv}" "        if (!dungeon_run::Registered().start)" "no hook = refused up front")
@@ -111,6 +140,34 @@ function(check_all drv pol bridge ai rnd config_h config_cpp conf_dist out)
 
   # 6. Log tag.
   need("${drv}" "[DungeonRun] state=%s group=%u serial=%u leader=%u map=%u phase=%s phase_s=%u reason=%s" "log line")
+  need("${conf_dist}" "|exit|stop|revive|leave|forced_exit|exit_incomplete|released|disband_timeout|handed_back|done>" "dist state list (n1)")
+  never("${drv}" "abort_or_end" "state outside the dist list (n1)")
+
+  # r1 (OB-10): an exit before A's hold hands the group back - Stop, Release, HandedBack; checked before any revive,
+  # teleport or reset step.
+  need("${drv}" "    run.exit.handBack = !run.holdSeen;" "hand-back before the hold")
+  need("${pol}" "    if (state.handBack)\n    {\n        if (!state.stopped)\n            return ExitStep::Stop;\n        if (!state.released)\n            return ExitStep::Release;\n        return ExitStep::HandedBack;\n    }" "hand-back steps")
+  order("${pol}" "    if (state.handBack)\n" "    if (anyInside)\n" "hand-back before the inside steps")
+  need("${drv}" "        case ExitStep::HandedBack:\n            Log(\"handed_back\", run, run.reason.c_str());\n            EnterPhase(run, Phase::Done, now);" "handed back = done, no reset")
+
+  # 7. #751 follow-up (OB-10 conditions 1-3). Started posted before the start log; a refused post ends the run.
+  need("${bridge}" "inline BoundedBox<Started>& StartedMailbox()" "started box")
+  order("${drv}" "if (!dungeon_run::StartedMailbox().Post({ run.ready.groupId, run.ready.serial }))" "                    EnterPhase(run, Phase::Starting, now);\n                    Log(\"start\", run, \"\");" "Started posted before start")
+  need("${drv}" "                        StartExit(run, \"started_post_failed\", now);" "started_post_failed")
+  # No overlap: StartRun (B's first movement write) only after A's hold; no hook or no hold in time = exit.
+  need("${bridge}" "    InRunHoldHook inRunHold = nullptr;" "hold hook slot")
+  need("${drv}" "        if (!dungeon_run::GroupRegistered().inRunHold)\n        {" "no hold hook = refused up front")
+  order("${drv}" "dungeon_run::InRunHold(run.ready.groupId, run.ready.serial)" "dungeon_run::StartRun(leader, &why)" "hold before StartRun")
+  order("${drv}" "                    if (hold == HoldStep::Wait)\n                        break;" "dungeon_run::StartRun(leader, &why)" "no StartRun while waiting for the hold")
+  need("${drv}" "                        StartExit(run, \"hold_timeout\", now);" "hold_timeout")
+  need("${pol}" "constexpr uint32_t HoldWaitSeconds = 30;" "hold wait 30 s")
+  # RunEnd only from Release, Incomplete and the two up-front refusals (A releases its hold only on a matching RunEnd).
+  count_of("${drv}" "RunEndMailbox().Post(" posts)
+  if(NOT posts EQUAL 4 AND NOT r)
+    set(r "RunEnd posts: ${posts}, 4 expected (release, incomplete, 2 refusals)")
+  endif()
+  # runInfo slot for dungeon clear.
+  need("${bridge}" "    RunInfoHook runInfo = nullptr;" "run info hook slot")
 
   set(${out} "${r}" PARENT_SCOPE)
 endfunction()
@@ -145,7 +202,14 @@ probe("player read in facts" drv "        m.online = player != nullptr;" "      
 probe("reset before ack" pol "    if (!state.disbanded)" "    if (false)")
 probe("B disbands" drv "            run.exit.released = true;" "            run.exit.released = true; if (Group* g = sObjectMgr.GetGroupById(run.ready.groupId)) g->Disband(true);")
 probe("untracked report" ai "    if (!dungeonMap)\n        return;" "    if (false)\n        return;")
-if(NOT caught EQUAL 7)
-  message(FATAL_ERROR "${TAG}: ${caught} negative probes caught, 7 expected")
+probe("started after start log" drv "if (!dungeon_run::StartedMailbox().Post({ run.ready.groupId, run.ready.serial }))" "if (false)")
+probe("StartRun without hold" drv "dungeon_run::InRunHold(run.ready.groupId, run.ready.serial)" "true")
+probe("extra RunEnd post" drv "    run.exit.since = now;" "    run.exit.since = now; dungeon_run::RunEndMailbox().Post({ run.ready.groupId, run.ready.serial, run.reason });")
+probe("call outside UpdateAIInternal" rnd "    // map threads idle (after sMapMgr.Update): StopRun, revive, teleport out and the reset act on members of any map.\n" "")
+probe("state outside the list" drv "    Log(\"exit\", run, run.reason.c_str());" "    Log(\"abort_or_end\", run, run.reason.c_str());")
+probe("exit before hold moves members" drv "    run.exit.handBack = !run.holdSeen;" "    run.exit.handBack = false;")
+probe("hand-back revives" pol "        if (!state.released)\n            return ExitStep::Release;\n        return ExitStep::HandedBack;" "        if (deadInside)\n            return ExitStep::Revive;\n        return ExitStep::HandedBack;")
+if(NOT caught EQUAL 14)
+  message(FATAL_ERROR "${TAG}: ${caught} negative probes caught, 14 expected")
 endif()
-message(STATUS "${TAG}: all checks passed, 7 negative probes caught")
+message(STATUS "${TAG}: all checks passed, 14 negative probes caught")

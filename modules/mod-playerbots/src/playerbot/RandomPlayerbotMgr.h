@@ -294,7 +294,7 @@ public:
         virtual void OnBotDeleted(uint32 botGuid, uint32 accountId) override;
 
     public:
-        bool IsParkedBot(uint32 guid) const { return parkedBots.count(guid) != 0; }
+        bool IsParkedBot(uint32 guid) const { return parkedBots.count(guid) != 0; }   // world thread only (parkedBots has no lock)
         // twow-repo#561 (AiPlayerbot.Park.PlayerCommand.Enable): a whispered park/unpark from a player; any thread,
         // executed in the world thread by ProcessPlayerParkRequests (public: PlayerbotMgr calls it).
         void QueuePlayerPark(uint32 botGuid, uint32 playerGuid, uint8 command);
