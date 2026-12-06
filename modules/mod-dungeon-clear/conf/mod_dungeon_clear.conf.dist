@@ -90,6 +90,21 @@ DungeonClear.Gate.ActiveRunOnly = 0
 DungeonClear.AutoRun = 0
 
 #
+#    DungeonClear.RosterFile
+#        Description: the curated boss roster (credit / order / drop / keep lines, see data/dc_roster.txt).
+#        twow-repo#752 (OB-15 06.12.2026): no image or deploy ever shipped the file, so before #752 the curated roster
+#        never loaded and maps such as Windhorn Canyon (820) had no bosses at all.
+#        "" = the built-in copy of data/dc_roster.txt (DcRosterEmbedded.h, byte-equal by contract).
+#        "none" = the compiled baseline only (the behaviour before #752).
+#        <path> = that file instead (edit, then .reload config - no rebuild).
+#        Log: [dungeon-clear] roster file: <n> directives loaded (source=built-in|none|<path>).
+#
+#        Default: ""
+#
+
+DungeonClear.RosterFile = ""
+
+#
 #    DungeonClear.SuppressDeathLoopEvac
 #        BUG FIX (CLI-GRP, G1 dry-r3 25.10.2026, enable after the G1 rerun + owner go). A party member that died 4 times
 #        within 15 min at one spot (AiPlayerbot.DeathLoop.*) was evacuated by the stock playerbot death loop: revived at

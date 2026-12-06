@@ -1,0 +1,279 @@
+/*
+ * Copyright (C) 2016+ AzerothCore <www.azerothcore.org>, released under GNU AGPL v3 license, you may redistribute it
+ * and/or modify it under version 3 of the License, or (at your option), any later version.
+ */
+
+#ifndef _PLAYERBOT_DCROSTEREMBEDDED_H
+#define _PLAYERBOT_DCROSTEREMBEDDED_H
+
+// twow-repo#752 (OB-15 06.12.2026): the built-in copy of data/dc_roster.txt. DcRosterFile parses it when
+// DungeonClear.RosterFile is empty (the default), so every image carries the curated roster without a file or a
+// mount. It must stay byte-equal to data/dc_roster.txt (contract t/roster_embedded_contract.cmake): edit the .txt,
+// then paste it between the markers below. A file named in DungeonClear.RosterFile still overrides it; "none" =
+// the compiled baseline only (the behaviour before #752).
+inline constexpr char const DC_ROSTER_EMBEDDED[] = R"DCROSTER(
+# Blackfathom-Deeps-style roster corrections, as data.
+#
+# The auto-derived boss roster misses bosses in every dungeon we have measured
+# so far, and it has no encounter order at all for most maps. Both used to live
+# in DcBossEntries1121.h, so each correction cost a full rebuild. They live
+# here now: edit, then `.reload config`. No build.
+#
+# Two directives, '#' starts a comment:
+#
+#     credit <entry> [<entry> ...]     add creature entries to the credit list
+#     order  <mapId> <entry> <index>   place an entry in that map's order
+#
+# An `order` line credits its entry as well, so a boss the curated list never
+# carried needs the order line and nothing else.
+#
+# `index` is 1-based and must stay within 1..32 - the completion mask bit is
+# index-1. Order is replaced PER MAP: naming any order for a map drops that
+# map's compiled rows outright, so what is written here is what runs, never a
+# half-merge with a stale compiled order.
+#
+# Rares are not objectives. A rare that may simply not be in the instance
+# (Bruegal Ironknuckle in The Stockade, Lorgus Jett in Blackfathom Deeps) must
+# never be given an order line, or every group waits on a spawn that is not
+# there.
+#
+# Worked example - what The Stockade would look like here, were it not already
+# compiled in. Two of its five bosses were missing from the credit list, one of
+# them Bazil Thredd, the END boss:
+#
+#     order 34 1696 1      # Targorr the Dread
+#     order 34 1663 2      # Dextren Ward
+#     order 34 1666 3      # Kam Deepfury
+#     order 34 1717 4      # Hamhock
+#     order 34 1716 5      # Bazil Thredd (end boss)
+#
+# Live directives below this line.
+
+# --- Rares that must never be objectives ---------------------------------
+# All six come out of a spawn pool. Credited, each becomes a required kill,
+# and the group then waits on something that usually is not in the instance
+# at all - Fallen Champion shows up in one run out of fifty.
+drop 4842     # Earthcaller Halmgar      Razorfen Kraul      30%
+drop 6228     # Dark Iron Ambassador     Gnomeregan          30%
+drop 6488     # Fallen Champion          Scarlet Monastery    2%
+drop 9218     # Spirestone Battle Lord   Blackrock Spire     15%
+drop 10558    # Hearthsinger Forresten   Stratholme          25%
+drop 12237    # Meshlok the Harvester    Maraudon            30%
+# NOT dropped: Lady Anacondra (3671, Wailing Caverns). She is pooled at chance
+# 0, which is the even split across her four spawn spots - always present,
+# just not always in the same place.
+
+# --- Razorfen Kraul (map 47) ---------------------------------------------
+# Five of the seven bosses were missing from the credit list: Roogug, Death
+# Speaker Jargba, Overlord Ramtusk, Agathelos the Raging and Turtle's own
+# Rotthorn.
+#
+# Order measured leg by leg on the navmesh from the entrance
+# (1942.3, 1544.2, 83.3), in polygons: entrance->Roogug 90, Roogug->Aggem 158,
+# ->Jargba 44, ->Ramtusk 35, ->Rotthorn 146, ->Agathelos 178, ->Charlga 72;
+# 723 in total. Running Charlga sixth and Agathelos last costs 737 AND ends
+# the clear on something other than the end boss. Measured leg by leg on
+# purpose: a single entrance-to-boss query exhausts the pathfinder's node
+# budget on a dungeon this size and comes back partial, which makes its
+# polygon count useless for comparing distances.
+#
+# Also left out: Blind Hunter (4425, a 30% pool rare like Halmgar) and Willix
+# the Importer (4508) - the escort gnome, elite-flagged but not an enemy.
+order 47 6168 1      # Roogug
+order 47 4424 2      # Aggem Thorncurse
+order 47 4428 3      # Death Speaker Jargba
+order 47 4420 4      # Overlord Ramtusk
+order 47 62503 5     # Rotthorn                (Turtle custom)
+order 47 4422 6      # Agathelos the Raging
+order 47 4421 7      # Charlga Razorflank      (end boss)
+
+# --- Blackfathom Deeps (map 48): Old Serra'kis moved to the end -----------
+# Owner's call, and the run data backs it: groups reach Serra'kis, kill him,
+# and then hang 19 yards BELOW Twilight Lord Kelris in the water - 706 stuck
+# reports at (-790.5, -162.2, -44.8) while Kelris sits at -25.8. The mesh does
+# offer a way up (107 polygons) but no single query finds it, and the learned
+# Kelris route starts at the same depth so it does not help either.
+#
+# Serra'kis is the underwater boss. Fought LAST, the dive is the final step and
+# nobody has to climb back out afterwards. This sidesteps the problem rather
+# than solving it - the climb out of water stays broken and is worth fixing on
+# its own, in Wailing Caverns too.
+#
+# Key 7 is deliberately skipped: it belongs to the Fires of Aku'mai objective,
+# which is compiled in with that index and now sorts between Kelris and
+# Aku'mai, exactly where it has to be.
+order 48 4887 1      # Ghamoo-ra
+order 48 4831 2      # Lady Sarevess
+order 48 6243 3      # Gelihast
+order 48 62530 4     # Velthelaxx the Defiler
+order 48 4832 5      # Twilight Lord Kelris
+order 48 4829 8      # Aku'mai
+order 48 4830 9      # Old Serra'kis  (underwater, deliberately last)
+
+# --- Gnomeregan (map 90) --------------------------------------------------
+# The roster knew ONE target, so the ladder counted the dungeon cleared the
+# moment Thermaplugg died - which is also why it fell in three minutes on
+# 31.08. These are every single-spawn elite on the map, minus two that are
+# not kill targets:
+#   6228 Dark Iron Ambassador  - a rare; owner's rule is never to wait on one
+#   7998 Blastmaster Emi Shortfuse - quest NPC for the bomb, not a fight
+# Grubbis is absent from creature on this map (event-spawned), so he cannot be
+# rostered - nothing to path to.
+#
+# Order measured as straight-line distance from the instance entrance
+# (-332.22, -2.28, -150.86); it matches the ordinary route through the place.
+credit 7079 6235 6229 7800
+order 90 7079 1      # Viscous Fallout        122yd
+order 90 6235 2      # Electrocutioner 6000   555yd
+order 90 6229 3      # Crowd Pummeler 9-60    677yd
+order 90 7800 4      # Mekgineer Thermaplugg  723yd
+
+# --- Dragonmaw Retreat (map 816) ------------------------------------------
+# The roster held nine of the eleven and sent the party to Elder Hollowblood
+# FIRST - 727yd out, past the ~296yd a single path query can cover, on a map
+# with no anchor route at all. Two hours of that: 67 stalled_timeout, not one
+# boss down, the log repeating "Can't path to Elder Hollowblood: path didn't
+# make forward progress" and "Stuck near Elder Hollowblood and no reachable
+# mobs left".
+#
+# The order below is the OWNER'S, walked on foot. My straight-line sort would
+# have been wrong: two of these sit at z=73 against an entrance at z=242, so
+# map distance says nothing about ground distance here.
+#
+# NOTE the drop between 2 and 3 - reaching Cavernweb Broodmother means letting
+# yourself fall. A roster file cannot express that; anchor flags live in the
+# route. The first party through has to survive it on the recorder's own drop
+# handling, and the route it then records carries the leg for everyone after.
+# Also from the owner: coming in through the far entrance reverses the whole
+# order, so this holds for the near one.
+credit 62066 62068
+order 816 62056 1     # Bogpaw Truthsay        - same spot as Gowlfang
+order 816 62057 2     # Gowlfang
+order 816 62067 3     # Web Master Torkon      - across the gap jump
+order 816 62066 4     # Cavernweb Broodmother
+order 816 62071 5     # Garlok Flamekeeper
+order 816 62068 6     # Slagfist Destroyer
+order 816 62069 7     # Halgan Redbrand
+order 816 62070 8     # Overlord Blackheart
+order 816 62038 9     # Elder Hollowblood
+order 816 62072 10    # Searistrasz
+order 816 62037 11    # Zuluhed the Whacked
+
+# --- Scarlet Monastery (189) -----------------------------------------------
+# Four isolated wings; the order is global per map but the wing filter shows a
+# party only its own wing, so what matters is the sequence WITHIN each wing.
+#
+# Walked and dictated by the server owner 2026-09-02. Three Turtle-custom
+# bosses were missing entirely - the auto-derived list never carried them, and
+# an `order` line credits an entry as well, which is what gives them their
+# kill-bit (index-1) so they can ever count as done:
+#     61972 Duke Dreadmoore              61.7x trash health, single spawn
+#     61983 Brother Wystan               12.7x
+#     61982 Armory Quartermaster Daghelm 16.3x
+#
+# Cathedral: Fairbanks first, then the Mograine/Whitemane fight. Whitemane is
+# listed again here after being removed in code for years - see
+# ScarletMonasteryEvents.cpp for why that removal went away.
+order 189 3983  1     # Interrogator Vishas            Graveyard
+order 189 61972 2     # Duke Dreadmoore                Graveyard  (Turtle custom)
+order 189 4543  3     # Bloodmage Thalnos              Graveyard
+order 189 3974  4     # Houndmaster Loksey             Library
+order 189 61983 5     # Brother Wystan                 Library    (Turtle custom)
+order 189 6487  6     # Arcanist Doan                  Library
+order 189 61982 7     # Armory Quartermaster Daghelm   Armory     (Turtle custom)
+order 189 3975  8     # Herod                          Armory
+order 189 4542  9     # High Inquisitor Fairbanks      Cathedral
+order 189 3976  10    # Scarlet Commander Mograine     Cathedral
+order 189 3977  11    # High Inquisitor Whitemane      Cathedral
+
+# --- Windhorn Canyon (map 820), Turtle custom -------------------------------
+# Boss order read off the in-game Atlas by the server owner on 2026-09-02.
+# Grand Elder Skystrider (62837) is NOT here: he is a FRIENDLY NPC, confirmed
+# by the owner - the green name in the Atlas listing. Champion Rotag (62785)
+# is not here either: Bonespeaker Narlgom summons him mid-fight
+# (SPELL_SUMMON_ROTAG, see windhorn_canyon.h), so he is an add, not a target.
+# The seven below are the only single-spawn 9.9-15.3k creatures on the map;
+# everything else sits at 5.3k or below with multiple spawns.
+order 820 62779 1     # Pathun Duskhide            St 25
+order 820 62778 2     # Ahgk'tos the Pure          St 24
+order 820 62783 3     # Ambassador Vortalus        St 26
+order 820 62784 4     # Walgan Bloodcaller         St 27
+order 820 62780 5     # Bonespeaker Narlgom        St 27
+order 820 62781 6     # Prophet Stormhoof          St 28
+order 820 62782 7     # Chieftain Shalk Blackwind  St 29
+
+# --- Uldaman (map 70) -------------------------------------------------------
+# Order read off the in-game Atlas by the server owner on 2026-09-02.
+# Grimlok was anchor 0 in the compiled roster and belongs SEVENTH; the bots
+# walked 270yd across an unopened dungeon to him, failed, learned a route,
+# and the recorder threw it away again - every run, all day.
+# Baelog (6906) was missing from the roster entirely.
+# NOT targets: Annora (11073) is a friendly enchanter (rank 0, grey in the
+# Atlas), and Eric "The Swift" (6907) / Olaf (6908) stand in Baelog's camp and
+# die with him under the boss-court rule.
+# Numbers skip 5 and 9: those two keys belong to the altar objectives, which
+# UldamanEvents.cpp anchors with orderOverride 4 and 8.
+order 70 6906 1      # Baelog                St 41
+order 70 6910 2      # Revelosh              St 40
+order 70 7228 3      # Ironaya               St 40
+order 70 7023 4      # Obsidian Sentinel     St 42
+order 70 7206 6      # Ancient Stone Keeper  St 44   (nach Altar of The Keepers)
+order 70 7291 7      # Galgann Firehammer    St 45
+order 70 4854 8      # Grimlok               St 45
+order 70 2748 10     # Archaedas             St 47   (nach Altar of Archaedas)
+
+# Razorfen Downs (map 129). Without this block the index numbered the spawned
+# bosses by itself and Tuten'kash (added by patch, encounterIndex 0, no static
+# spawn) shared bit 0 with one of them: 42 runs, 36 "successes" at 2/3, and
+# Tuten'kash never once killed - the other boss's death flipped his bit.
+# Order 1 keeps him on bit 0 to match the patch. Glutton (8567) is not in the
+# curated 1.12 list; naming him here is what makes him a boss to the router.
+# Ragglesnout (7354) is a rare and never an objective.
+order 129 7355 1     # Tuten'kash (gong at the entrance)
+order 129 7357 2     # Mordresh Fire Eye
+order 129 8567 3     # Glutton
+order 129 7358 4     # Amnennar the Coldbringer
+
+# Zul'Farrak (map 209). Owner's order 2026-09-04. Without this block the
+# compiled patch reordered Theka (1) and Velratha (6) that the curated 1.12
+# list never credited, so neither existed; Antu'sul and Sergeant Bly shared
+# bit 2 (Bly is credited by the list and is killed inside the temple event -
+# he is no anchor, hence the drop); Zel'jeb the Ancient (62495, Turtle) and
+# the Farraki Arena (Champion Razjal the Quick 62498, 1.18.0) were missing.
+# The two compiled objectives keep their keys: Temple Summit 4 (bit 7),
+# Sacred Pool / Gahz'rilla 7 (bit 8) - which is why Zel'jeb and Razjal sit
+# at 10 and 11, not 8 and 9: order-1 is the completion bit and 7/8 are taken.
+# Razjal needs the arena event (gossip, then Kath'zen 62496 and Juthza
+# 62497 in turn, then him) - ZulFarrakEvents.cpp, next build.
+order 209 7272 1      # Theka the Martyr
+order 209 8127 2      # Antu'sul
+order 209 7271 3      # Witch Doctor Zum'rah
+order 209 7267 5      # Chief Ukorz Sandscalp     (4 = Temple Summit objective)
+order 209 7795 6      # Hydromancer Velratha      (7 = Sacred Pool objective)
+order 209 62495 10    # Zel'jeb the Ancient       (owner: 8th)
+order 209 62498 13    # Champion Razjal the Quick (owner: Farraki Arena last)
+# Razjal AFTER the Farraki Arena objective (orderOverride 11 in ZulFarrakEvents.cpp;
+# a boss with order N takes key N-1, an objective with override N takes key N, so 13 -> key 12):
+# as boss 10 the party pulled him before the challenge, he is invulnerable until
+# his gossip starts it, and runs died at 8/10 (arch24, 2026-09-05). The arena
+# event kills him as its last step; his bit flips there.
+drop 7604             # Sergeant Bly - dies inside the temple event, not an anchor
+
+# --- Maraudon (map 349) -------------------------------------------------------
+# Auto-derived roster had six anchors with Princess Theradras (the end boss)
+# at position 4 and no Celebras the Cursed / Rotgrip at all. Full clear order,
+# orange wing first, then across Poison Falls to the purple wing, then the
+# inner caverns; Theradras last. Meshlok stays dropped (30 % rare).
+# Order confirmed by the owner 2026-09-05: Rotgrip last, after Theradras.
+order 349 13282 1     # Noxxion (Foulspore Cavern, orange)
+order 349 12258 2     # Razorlash (Poison Falls)
+order 349 12236 3     # Lord Vyletongue (Wicked Grotto, purple)
+order 349 12225 4     # Celebras the Cursed (Earth Song Falls)
+order 349 12203 5     # Landslide
+order 349 13601 6     # Tinkerer Gizlock
+order 349 12201 7     # Princess Theradras
+order 349 13596 8     # Rotgrip (open water; owner: last, after Theradras)
+keep  13596           # the module removes Rotgrip (open water); owner wants him in, last
+)DCROSTER";
+
+#endif
