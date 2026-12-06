@@ -13,6 +13,8 @@
 #include "playerbot/CohortPolicy.h"
 #include "playerbot/LeadProbePolicy.h"     // twow-repo#627 H-NP0: kNoLeadMs
 #include "playerbot/PlayerbotAIConfig.h"   // twow-repo#627 H-NP0: QuestGroups.Manager.LeadCheck
+#include "playerbot/DungeonRunBridge.h"    // twow-repo#751 part A (T34): the Dungeon gate reads part B's start hook
+#include "playerbot/DungeonGroupLink.h"    // twow-repo#751 part A (T34): the atomic entry counter (NoteEntryEnter, any thread)
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/values/TravelValues.h"
 #include "Group/Group.h"
@@ -28,8 +30,9 @@
 // SupervisorGroupPolicy.h (unit test t/supervisor_group_policy_tests.cpp). At the defaults no directive arrives: GroupTick is the
 // mailbox registration once per supervisor life, then the early return; HandleMail and GroupRelease return at once.
 // The manager is reached only through its two light headers: the ack and the left go through the manager inbox (one call each,
-// SendAck / SendLeft), the view question through group_mgr IsManaged with the serial (one call, ManagedNow). The live travel
-// target is written in two functions only, each under the Group writer scope: CloseLive (the closers, EXPIRED or NONE) and
+// SendAck / SendLeft), the view question through group_mgr IsManaged with the serial (one call, ManagedNow); twow-repo#751 part A
+// (T34) adds one relaxed atomic increment per fired entrance trigger (dungeon_link NoteEntryEnter, DungeonGroupLink.h). The live
+// travel target is written in two functions only, each under the Group writer scope: CloseLive (the closers, EXPIRED or NONE) and
 // PointWrite (the T33 gather point, one destination write with its result evaluated).
 namespace ai::supervisor
 {
@@ -110,6 +113,44 @@ bool AtGatherPoint(Player* bot, std::uint32_t mapId, float x, float y)
     return bot->GetMapId() == mapId && dx * dx + dy * dy <= group_mgr::kGatherYards * group_mgr::kGatherYards;
 }
 
+// twow-repo#751 part A (T34): the live target is still this handler's open point at (mapId, x, y) (a temporary destination
+// within kGatherYards), so the once-per-second leg step does not write it again.
+bool PointHeld(TravelTarget* target, std::uint32_t mapId, float x, float y)
+{
+    if (!target || !IsOpen(std::uint8_t(target->GetStatus()), IsNullDest(target->GetDestination())))
+        return false;
+    WorldPosition const* const pos = target->GetPosition();
+    if (!pos || !dynamic_cast<TemporaryTravelDestination const*>(target->GetDestination()) || pos->getMapId() != mapId)
+        return false;
+    float const dx = pos->getX() - x;
+    float const dy = pos->getY() - y;
+    return dx * dx + dy * dy <= group_mgr::kGatherYards * group_mgr::kGatherYards;
+}
+
+// twow-repo#751 part A (T34, design note v0.3 section 4): the bot's own place for NextEntryStep (own facts only). The anchor has
+// no height (the directive's z is 0), so the meeting point takes the bot's own z (Arrived is then a 2D check).
+group_mgr::Place OwnPlace(Player* bot)
+{
+    group_mgr::Place me;
+    me.alive = bot->IsAlive();
+    me.inWorld = bot->IsInWorld();
+    me.teleporting = bot->IsBeingTeleported();
+    me.mapId = bot->GetMapId();
+    me.instanceId = bot->GetInstanceId();
+    me.x = bot->GetPositionX();
+    me.y = bot->GetPositionY();
+    me.z = bot->GetPositionZ();
+    return me;
+}
+
+// twow-repo#751 part A (T34, CLI-Projekt (c) 06.12.2026): the bot's own master as a low guid from its own state (the guid shadow
+// SetMaster keeps; 0 = no master). The master Player itself is never read: it may stand on another map (harm_race_ratchet).
+std::uint32_t MasterLow(PlayerbotAI* ai)
+{
+    ObjectGuid const master = ai->GetMasterGuid();
+    return master.IsPlayer() ? std::uint32_t(master.GetCounter()) : 0;
+}
+
 // One [Supervisor] line of this file (the ev=mode line has its own formatter): the common head, then the event text, from the
 // shared budget of 300 lines per minute.
 void GroupLine(Player* bot, std::uint32_t arbiter, char const* format, ...)
@@ -187,7 +228,8 @@ void Supervisor::GroupTick(std::uint32_t nowMs, std::uint32_t arbiter)
             CountGrp(guidLow, GrpField::OwnerQ);
         else if (held == Lane::Group)
             CountGrp(guidLow, GrpField::OwnerG);
-        if (mode_ == Mode::Group && LiveClassOf(target, groupQuest_) == LiveClass::NonQuest)
+        // twow-repo#751 part A (T34, CLI-Projekt 3): groupQuest_ is a quest id only for Adhoc / Quest (QuestGoal).
+        if (mode_ == Mode::Group && QuestGoal() && LiveClassOf(target, groupQuest_) == LiveClass::NonQuest)
             CountGrp(guidLow, GrpField::Nonquest);
     }
 
@@ -277,7 +319,9 @@ void Supervisor::GroupTick(std::uint32_t nowMs, std::uint32_t arbiter)
         if (groupHeld_ && OrphanAskTake(orphanNextAskMs_, nowMs) && OrphanStep(orphanFalseSinceMs_, nowMs, ManagedNow()))
         {
             CountGrp(guidLow, GrpField::Orphan);
-            GroupLine(bot, arbiter, "ev=group_orphan serial=%u quest=%u in=RESCUE", unsigned(groupSerial_), groupQuest_);
+            // twow-repo#751 part A (T34, rb-7): a DUNGEON group prints trigger=<c> (Adhoc / Quest: quest= as before).
+            GroupLine(bot, arbiter, "ev=group_orphan serial=%u %s=%u in=RESCUE", unsigned(groupSerial_),
+                GoalKey(groupType_, "quest"), GoalValue(groupType_, groupQuest_, groupTrigger_));
             LeaveGroupMode("group_orphan");
         }
         return;
@@ -289,7 +333,9 @@ void Supervisor::GroupTick(std::uint32_t nowMs, std::uint32_t arbiter)
     if (OrphanAskTake(orphanNextAskMs_, nowMs) && OrphanStep(orphanFalseSinceMs_, nowMs, ManagedNow()))
     {
         CountGrp(guidLow, GrpField::Orphan);
-        GroupLine(bot, arbiter, "ev=group_orphan serial=%u quest=%u in=GROUP", unsigned(groupSerial_), groupQuest_);
+        // twow-repo#751 part A (T34, rb-7): a DUNGEON group prints trigger=<c> (Adhoc / Quest: quest= as before).
+        GroupLine(bot, arbiter, "ev=group_orphan serial=%u %s=%u in=GROUP", unsigned(groupSerial_), GoalKey(groupType_, "quest"),
+            GoalValue(groupType_, groupQuest_, groupTrigger_));
         LeaveGroupMode("group_orphan");
         GroupToQuest(Requester::Self, "group_orphan");
         return;
@@ -298,7 +344,15 @@ void Supervisor::GroupTick(std::uint32_t nowMs, std::uint32_t arbiter)
     // Goal end, R-c goal_close, the follower check and the adoption: together at most once per second.
     if (!PeriodDue(nextSecondMs_, nowMs, kGroupCheckMs))
         return;
-    GoalEnd const end = ClassifyGoal(quest_groups::TurnedIn(bot, groupQuest_), InQuestLog(bot, groupQuest_));
+    // twow-repo#751 part A (T34, design note v0.3 sections 1-4; OB-10 + CLI-Projekt 06.12.2026): a DUNGEON group has no quest goal
+    // (c is an areatrigger id): its leg step runs instead of the goal end, R-c, the follower check, the adoption and the lead checks.
+    if (DungeonType(groupType_))
+    {
+        DungeonLegMove(false, nowMs);
+        return;
+    }
+    bool const questGoal = QuestGoal();   // twow-repo#751 part A (T34, CLI-Projekt 3): every quest-id reader below is gated by it
+    GoalEnd const end = ClassifyGoal(questGoal && quest_groups::TurnedIn(bot, groupQuest_), !questGoal || InQuestLog(bot, groupQuest_));
     if (end != GoalEnd::None)
     {
         // Order (m3): leave and Decide first, then the left report, then the self-exit lock.
@@ -315,12 +369,12 @@ void Supervisor::GroupTick(std::uint32_t nowMs, std::uint32_t arbiter)
         return;
     }
     TravelTarget* const target = LiveTarget(ai_);
-    if (RcCheck(LiveClassOf(target, groupQuest_), false) == RcClose::Expire)
+    if (questGoal && RcCheck(LiveClassOf(target, groupQuest_), false) == RcClose::Expire)
         CloseLive(target, kStatusExpired, "group_goal", true);
     KeepTick(nowMs, arbiter);   // twow-repo#627 keep-together (key 0: one compare): before the follower check, which reads keepHeld_
     if (roleByHandler_)
         FollowCheck();
-    LiveClass const live = LiveClassOf(target, groupQuest_);
+    LiveClass const live = questGoal ? LiveClassOf(target, groupQuest_) : LiveClass::None;
     AdoptKind const adopt = AdoptCheck(adoptDue_, live, PeekOwner(target) == Lane::Group);
     if (adopt != AdoptKind::None)
         AdoptGroupOwner(target->WriteGen(), adopt == AdoptKind::Enter ? EnforceCount::GoalAdoptEnter : EnforceCount::CrossKeep);
@@ -430,13 +484,27 @@ void Supervisor::EnterGroup(Event const& e, bool arbiter2, bool handlerOn, std::
     // (1) the bot's own role (recheck 4): a role the handler did not set is S7's or BOT-12's.
     f.roleNotByHandler = ai_->GetQuestGroupRole() != 0 && !roleByHandler_;
     f.c = e.c;
+    // twow-repo#751 part A (T34, CLI-Projekt 1/2, 06.12.2026): the Dungeon gate as the bot sees it (Types bit 4 and part B's start
+    // hook), and the leg decoded totally (6..15 or a leg on another type: Unknown, 3/30).
+    f.dungeonGate = DungeonGateLive(sPlayerbotAIConfig.botGroupsManagerTypes, ai::dungeon_run::Registered().start != nullptr);
+    f.leg = group_mgr::DungeonLegOf(d.type, d.leg);
+    // twow-repo#751 part A (T34, CLI-Projekt (c) 06.12.2026): the core group's leader is read before the checks (still the one Group
+    // read of this file); a DUNGEON Enter while the gate is on refuses a foreign master (3/31), compared on the bot's own master guid.
+    Group* const coreGroup = bot->GetGroup();
+    std::uint32_t const newLeader = coreGroup ? std::uint32_t(coreGroup->GetLeaderGuid().GetCounter()) : 0;
+    if (DungeonType(f.type) && f.dungeonGate)
+        f.foreignMaster = ForeignMaster(MasterLow(ai_), newLeader, groupHeld_ ? leaderLow_ : 0, roleByHandler_);
     if (f.arbiter2 && f.handlerOn && !f.inRescue && !(f.inGroup && f.sameSerial))
     {
         f.startZoneHold = StartZoneHoldAt(bot, ai_, e.mapId, e.x, e.y);
-        f.goalInLog = InQuestLog(bot, e.c);
-        f.goalDone = e.c != 0 && quest_groups::Complete(bot, e.c);
-        f.goalTurnedIn = e.c != 0 && quest_groups::TurnedIn(bot, e.c);
-        f.focusQuest = FocusQuest(ai_, e.c);
+        // twow-repo#751 part A (T34, CLI-Projekt 3): checks (3)/(4) read c as a quest id: Adhoc / Quest only.
+        if (QuestGoalType(f.type))
+        {
+            f.goalInLog = InQuestLog(bot, e.c);
+            f.goalDone = e.c != 0 && quest_groups::Complete(bot, e.c);
+            f.goalTurnedIn = e.c != 0 && quest_groups::TurnedIn(bot, e.c);
+            f.focusQuest = FocusQuest(ai_, e.c);
+        }
     }
     AckDecision const checked = EnterCheck(f);
     bool const move = EnterIsMove(f);
@@ -471,9 +539,7 @@ void Supervisor::EnterGroup(Event const& e, bool arbiter2, bool handlerOn, std::
         }
     }
 
-    // The new group. The leader is the core group's leader now (re-read only here, on an accepted Enter or move).
-    Group* const coreGroup = bot->GetGroup();
-    std::uint32_t const newLeader = coreGroup ? std::uint32_t(coreGroup->GetLeaderGuid().GetCounter()) : 0;
+    // The new group. The leader is the core group's leader read before the checks (taken only here, on an accepted Enter or move).
     // A move: the old group's follow (master, set, phase) goes first unless the same leader is still followed; ApplyMove below
     // starts it afresh for the new group (leaderLow_ is still the old leader here).
     if (move && MoveUndoFollowFirst(roleByHandler_, newLeader == bot->GetGUIDLow(), newLeader == leaderLow_,
@@ -482,7 +548,15 @@ void Supervisor::EnterGroup(Event const& e, bool arbiter2, bool handlerOn, std::
     groupSerial_ = d.serial;
     groupSeq_ = e.a;
     groupType_ = std::uint8_t(d.type);
-    groupQuest_ = e.c;
+    // twow-repo#751 part A (T34, design note v0.3 section 3): c is the goal quest only for Adhoc / Quest; a DUNGEON group's c is its
+    // trigger (groupTrigger_), with the leg and a fresh leg clock (a new serial is a new directive, section 2).
+    groupQuest_ = QuestGoalType(groupType_) ? e.c : 0;
+    groupLeg_ = std::uint8_t(f.leg);
+    groupTrigger_ = DungeonType(groupType_) ? e.c : 0;
+    legSinceMs_ = WorldTimer::getMSTime();
+    legFired_ = false;
+    legLinePending_ = false;
+    legHomebound_ = false;
     groupObjective_ = d.objective;
     groupMap_ = e.mapId;
     groupX_ = e.x;
@@ -491,6 +565,8 @@ void Supervisor::EnterGroup(Event const& e, bool arbiter2, bool handlerOn, std::
     gatherFlag_ = d.gatherFlag;
     gatherDone_ = false;
     leaderLow_ = newLeader;
+    // twow-repo#751 part A (T34, OB-10 Q-B): the core group id from the read above, for the bot's dungeon lines (group=).
+    groupCoreId_ = coreGroup ? std::uint32_t(coreGroup->GetId()) : 0;
     leaderFar_ = false;
     leaderSeen_ = false;
     followSelf_ = false;
@@ -523,7 +599,11 @@ void Supervisor::EnterGroup(Event const& e, bool arbiter2, bool handlerOn, std::
     if (!move)
         CommitMode(result, from, Mode::Group, Requester::GroupMgr, "enter");
     else
-        GroupLine(bot, groupArbiter_, "ev=group_move serial=%u quest=%u leader=%u", unsigned(groupSerial_), groupQuest_, leaderLow_);
+    {
+        // twow-repo#751 part A (T34, rb-7): a DUNGEON group prints trigger=<c> (Adhoc / Quest: quest= as before).
+        GroupLine(bot, groupArbiter_, "ev=group_move serial=%u %s=%u leader=%u", unsigned(groupSerial_),
+            GoalKey(groupType_, "quest"), GoalValue(groupType_, groupQuest_, groupTrigger_), leaderLow_);
+    }
 }
 
 // Update (the T33 verb; the manager sends none before T33-0): the gather kind and flag of the held group, and the gather point.
@@ -533,7 +613,10 @@ void Supervisor::ChangeGroup(Event const& e, bool arbiter2, bool handlerOn, std:
 {
     Player* const bot = ai_->GetBot();
     group_mgr::DirectiveBits const d = group_mgr::UnpackDirective(e.b);
-    bool const point = d.gatherFlag && (d.gatherKind == kGatherAtLeader || d.gatherKind == kGatherMeet);
+    // twow-repo#751 part A (T34, design note v0.3 section 2, CLI-Projekt 4): an Update of a held DUNGEON group carries the leg, the
+    // anchor and c; it has no gather point. The leg is decoded against the held group's type (a leg on any other type: 3/30).
+    bool const dungeon = groupHeld_ && DungeonType(groupType_);
+    bool const point = !dungeon && d.gatherFlag && (d.gatherKind == kGatherAtLeader || d.gatherKind == kGatherMeet);
     ChangeFacts f;
     f.arbiter2 = arbiter2;
     f.handlerOn = handlerOn;
@@ -541,6 +624,11 @@ void Supervisor::ChangeGroup(Event const& e, bool arbiter2, bool handlerOn, std:
     f.sameSerial = groupHeld_ && d.serial == groupSerial_;
     f.pointOtherMap = point && e.mapId != bot->GetMapId();
     f.pointStartZoneHold = point && !f.pointOtherMap && StartZoneHoldAt(bot, ai_, e.mapId, e.x, e.y);
+    f.leg = group_mgr::DungeonLegOf(groupHeld_ ? group_mgr::GroupType(groupType_) : d.type, d.leg);
+    // twow-repo#751 part A (T34, review rb-1, CLI-GRP 06.12.2026): a held DUNGEON group takes its same-serial leg Update in
+    // RESCUE too.
+    f.dungeonHeld = dungeon;
+    f.inRescueHeld = mode_ == Mode::Rescue && groupHeld_;
     AckDecision const checked = ChangeCheck(f);
     state = checked.state;
     reason = checked.reason;
@@ -552,17 +640,42 @@ void Supervisor::ChangeGroup(Event const& e, bool arbiter2, bool handlerOn, std:
     std::uint32_t const oldMap = groupMap_;
     float const oldX = groupX_;
     float const oldY = groupY_;
-    if (gatherFlag_ && !d.gatherFlag)
-        gatherDone_ = true;
-    gatherKind_ = d.gatherKind;
-    gatherFlag_ = d.gatherFlag;
-    if (point)
+    bool legChanged = false;
+    if (dungeon)
     {
+        // twow-repo#751 part A (T34, CLI-Projekt (1) 06.12.2026): same serial: only the leg, the anchor and c change; groupSerial_,
+        // groupSeq_, leaderLow_, groupHeld_ and the ack and membership state stay as they are (a new serial comes as an Enter: the
+        // move path). The one role change that can follow is UndoFollow, only on a real leg change (ApplyMove -> DungeonLegMove,
+        // legs 1-5).
+        legChanged = DungeonLegApply(groupLeg_, groupTrigger_, legSinceMs_, legFired_, legHomebound_, f.leg, e.c, WorldTimer::getMSTime());
         groupMap_ = e.mapId;
         groupX_ = e.x;
         groupY_ = e.y;
+        // twow-repo#751 part A (T34, review rb-1, CLI-GRP 06.12.2026): in RESCUE the leg is only stored; RESCUE -> GROUP runs its
+        // move (ApplyMove there), the leg 5 clock runs from now.
+        if (ChangeDeferredInRescue(f))
+            return;
     }
-    if (ApplyMove())
+    else
+    {
+        if (gatherFlag_ && !d.gatherFlag)
+            gatherDone_ = true;
+        gatherKind_ = d.gatherKind;
+        gatherFlag_ = d.gatherFlag;
+        if (point)
+        {
+            groupMap_ = e.mapId;
+            groupX_ = e.x;
+            groupY_ = e.y;
+        }
+    }
+    // twow-repo#751 part A (T34, CLI-Projekt (1) 06.12.2026): the same leg again (a resend) moves nothing - no write, no role
+    // change, 2/0.
+    if (!LegUpdateMoves(dungeon, legChanged))
+        return;
+    // A denied own write rolls a gather Update back (3/23). twow-repo#751 part A (T34, review rb-1): a DUNGEON leg Update keeps its
+    // leg, c and anchor and stays 2/0 (the once-per-second leg step writes again).
+    if (!ChangeRollsBack(dungeon, ApplyMove()))
         return;
     gatherKind_ = oldKind;
     gatherFlag_ = oldFlag;
@@ -648,8 +761,9 @@ void Supervisor::CloseLive(ai::TravelTarget* target, std::uint8_t status, char c
         if (edges.warnEdge)
             CountGrp(guidLow, GrpField::CloseWarn);
     }
-    GroupLine(bot, groupArbiter_, "%s cause=%s writer=%s gen=%u quest=%u c=%u", ev, cause ? cause : "-", writer, gen, questId,
-        groupQuest_);
+    // twow-repo#751 part A (T34, rb-7): a DUNGEON group prints trigger=<c> in place of c=<goal quest> (Adhoc / Quest unchanged).
+    GroupLine(bot, groupArbiter_, "%s cause=%s writer=%s gen=%u quest=%u %s=%u", ev, cause ? cause : "-", writer, gen, questId,
+        GoalKey(groupType_, "c"), GoalValue(groupType_, groupQuest_, groupTrigger_));
 }
 
 // The view question (Q9 (a)): the registry holds the bot as a live member of the held group. Callers ask at most once per 10 s
@@ -664,10 +778,16 @@ bool Supervisor::ManagedNow()
 // Leader (flag 0, kind a) and every member after done = 1: the quest book travels to c (no write here). Follower: StartFollow.
 // Gather point (flag 1, kind b/c): PointWrite on the bot's own map; a point on another map holds (an Update refuses it with 3/19
 // before). false = the own write was denied: then nothing else changed here (the follow is undone only after the write held), so
-// the caller's roll back restores a consistent state (an Update keeps its follower).
+// the caller's roll back restores a consistent state (an Update keeps its follower). twow-repo#751 part A (T34, CLI-Projekt (1)):
+// a DUNGEON leg undoes the handler's follow at its application, before its write; its Update never rolls back, an Enter's roll
+// back undoes the follow anyway.
 bool Supervisor::ApplyMove()
 {
     Player* const bot = ai_->GetBot();
+    // twow-repo#751 part A (T34, design note v0.3 section 1): a DUNGEON group moves by its leg (DungeonLegMove); leg 0 follows the
+    // tank like Adhoc below (the leader writes no move).
+    if (DungeonType(groupType_) && DungeonMoveOf(group_mgr::DungeonLeg(groupLeg_)) != DungeonMove::Follow)
+        return DungeonLegMove(true, WorldTimer::getMSTime());
     bool const isLeader = leaderLow_ != 0 && leaderLow_ == bot->GetGUIDLow();
     bool const atPoint = AtGatherPoint(bot, groupMap_, groupX_, groupY_);
     MoveKind const kind = gatherDone_ ? MoveKind::LeaderTravel : ChooseMove(gatherFlag_, gatherKind_, isLeader, atPoint);
@@ -684,26 +804,192 @@ bool Supervisor::ApplyMove()
     return true;
 }
 
-// The gather point as a temporary destination (the target frees it when replaced; a denied write frees it in SetTarget's gate).
-// Height from the bot's own map object at the point, else the bot's own height.
+// The gather point (and the DUNGEON anchor of legs 1-3) as a temporary destination: PointWriteAt with the held anchor.
 bool Supervisor::PointWrite()
+{
+    return PointWriteAt(groupMap_, groupX_, groupY_, 0.0f, true);
+}
+
+// The one live destination write of this file (the target frees it when replaced; a denied write frees it in the gate). groundZ:
+// height from the bot's own map object at the point, else the bot's own height (the anchor carries no z); otherwise z as given
+// (twow-repo#751 part A, T34: the centre of an areatrigger box).
+bool Supervisor::PointWriteAt(std::uint32_t mapId, float x, float y, float z, bool groundZ)
 {
     ai::supervisor::WriterScope writerScope(ai::supervisor::WriterId::Group);
     Player* const bot = ai_ ? ai_->GetBot() : nullptr;
     TravelTarget* const target = LiveTarget(ai_);
     if (!bot || !target)
         return false;
-    float z = bot->GetPositionZ();
-    if (Map* const map = bot->FindMap())
+    if (groundZ)
     {
-        float const ground = map->GetHeight(groupX_, groupY_, z);
-        if (ground > INVALID_HEIGHT)
-            z = ground;
+        z = bot->GetPositionZ();
+        if (Map* const map = bot->FindMap())
+        {
+            float const ground = map->GetHeight(x, y, z);
+            if (ground > INVALID_HEIGHT)
+                z = ground;
+        }
     }
-    TemporaryTravelDestination* const dest = new TemporaryTravelDestination(WorldPosition(groupMap_, groupX_, groupY_, z));
+    TemporaryTravelDestination* const dest = new TemporaryTravelDestination(WorldPosition(mapId, x, y, z));
     if (!target->SetTarget(dest, dest->GetPosition()))
         return false;
     return true;
+}
+
+// twow-repo#751 part A (T34, design note v0.3 sections 1, 4, 6; OB-10 + CLI-Projekt 06.12.2026): the leg of a DUNGEON group, at its
+// application (atApply, from ApplyMove: Enter / move / Update / RESCUE -> GROUP) and once per second in GROUP (GroupTick). Own
+// facts only (Inside = the bot's own map is a dungeon map). false = the own write was denied at the application (an Enter rolls
+// back; a leg Update keeps its leg, review rb-1). The follow the handler set goes once, at the application (CLI-Projekt (1)).
+//   leg 0: the follower check (ApplyMove started the follow); leg 1: the anchor; legs 2/3: NextEntryStep (two waves, the
+//   entrance trigger c once per arrival); leg 4 run hold and Unknown: no follow, no move write (part B is the one writer);
+//   leg 5: the exit trigger c inside, after kExitHomebindSec still inside and alive: the homebind, once (a dead bot is left to
+//   the normal death / release logic: in RESCUE this step does not run).
+bool Supervisor::DungeonLegMove(bool atApply, std::uint32_t nowMs)
+{
+    Player* const bot = ai_->GetBot();
+    group_mgr::DungeonLeg const leg = group_mgr::DungeonLeg(groupLeg_);
+    DungeonMove const move = DungeonMoveOf(leg);
+    Map* const map = bot->FindMap();
+    bool const inside = map && map->IsDungeon();
+    bool const teleporting = bot->IsBeingTeleported();
+    // The one line of a fired trigger whose teleport was pending: the landing's own map and instance (the manager computes the
+    // entry split from the Status).
+    if (legLinePending_ && !teleporting && bot->IsInWorld())
+    {
+        legLinePending_ = false;
+        DungeonLegLine(leg == group_mgr::DungeonLeg::Exit ? "exit" : "enter", inside ? "inside" : "outside");
+    }
+    if (move == DungeonMove::Follow)
+    {
+        if (roleByHandler_)
+            FollowCheck();
+        return true;
+    }
+    // twow-repo#751 part A (T34, CLI-Projekt (1) 06.12.2026): every leg but 0 holds no follow (leg 4: CLI-Projekt 5). Only the
+    // follow the handler set (roleByHandler_) goes, once, at the leg's application (a real leg change), before the step's write;
+    // the once-per-second step changes no role. The master goes only when it is the group's leader (UndoFollow, CLI-Projekt (c)).
+    if (LegUndoesFollow(atApply, roleByHandler_))
+        UndoFollow();
+    // Inside, the continent point of legs 1-3 is stale (its route would lead the bot back out): closed once, no move write. Never
+    // in the run hold or on an Unknown leg (review rb-3: a hold writes nothing, a close included).
+    if (inside && !teleporting && !group_mgr::LegWritesNoMove(leg))
+    {
+        TravelTarget* const target = LiveTarget(ai_);
+        WorldPosition const* const pos = target ? target->GetPosition() : nullptr;
+        if (pos && dynamic_cast<TemporaryTravelDestination const*>(target->GetDestination()) && bot->GetMapId() != pos->getMapId() &&
+            IsOpen(std::uint8_t(target->GetStatus()), false))
+            CloseLive(target, kStatusExpired, "dungeon_inside", false);
+    }
+    bool wrote = true;
+    if (move == DungeonMove::Point)
+    {
+        if (!inside && bot->GetMapId() == groupMap_ && !AtGatherPoint(bot, groupMap_, groupX_, groupY_) &&
+            (atApply || !PointHeld(LiveTarget(ai_), groupMap_, groupX_, groupY_)))
+            wrote = PointWrite();
+    }
+    else if (move == DungeonMove::Entry)
+    {
+        bool const isLeader = leaderLow_ != 0 && leaderLow_ == bot->GetGUIDLow();
+        group_mgr::Place const me = OwnPlace(bot);
+        group_mgr::GatherPoint const meeting = group_mgr::EntryMeeting(groupMap_, groupX_, groupY_, me.z);
+        bool const wave2 = leg == group_mgr::DungeonLeg::Wave2;
+        group_mgr::EntryStep const step = group_mgr::NextEntryStep(me, meeting, OwnDungeonMap(inside, me.mapId), isLeader, wave2);
+        // The entrance box may lie beyond the meeting radius: a bot that may enter (the leader, or wave 2) and walks to the box
+        // or stands in it keeps the trigger step (no walk back to the anchor between the two points).
+        AreaTriggerEntry const* const box = groupTrigger_ ? sAreaTriggerStore.LookupEntry(groupTrigger_) : nullptr;
+        bool const mayEnter = isLeader || wave2;
+        bool const atBox = box && me.alive && !me.teleporting &&
+            (PointHeld(LiveTarget(ai_), box->mapid, box->x, box->y) ||
+             IsPointInAreaTriggerZone(box, me.mapId, me.x, me.y, me.z, kTriggerToleranceYards));
+        if (step == group_mgr::EntryStep::Inside)
+            legFired_ = false;   // a landing re-arms the one-shot (a bot put outside again may enter once more)
+        else if (step == group_mgr::EntryStep::Enter || (step == group_mgr::EntryStep::ToMeeting && mayEnter && atBox))
+            wrote = DungeonTrigger(atApply, "enter");
+        else if (step == group_mgr::EntryStep::ToMeeting && bot->GetMapId() == groupMap_ &&
+            (atApply || !PointHeld(LiveTarget(ai_), groupMap_, groupX_, groupY_)))
+            wrote = PointWrite();
+    }
+    else if (move == DungeonMove::Exit && inside && !teleporting)
+    {
+        if (ExitHomebindDue(leg, inside, bot->IsAlive(), legHomebound_, legSinceMs_, nowMs))
+        {
+            // OB-10 (1): 0 lost bots outranks "no teleport"; the bot's own thread, once per leg 5.
+            legHomebound_ = true;
+            bool const homed = bot->TeleportToHomebind();
+            DungeonLegLine("homebind", homed ? "teleport" : "refused");
+        }
+        else if (bot->IsAlive())
+            wrote = DungeonTrigger(atApply, "exit");
+    }
+    return wrote;
+}
+
+// twow-repo#751 part A (T34, design note v0.2 section 4 + OB-10 review 05.12., v0.3 section 1): the trigger c of this leg (the
+// entrance on legs 2/3, the exit on leg 5). The box comes from the areatrigger store; the bot fires only inside it (the core's
+// tolerance, so nothing is dropped silently), once per leg and landing (legFired_; a refused trigger is not retried - the
+// manager's timeout, or on leg 5 the homebind, ends it), through the client path. Outside the box: the point write to its centre.
+bool Supervisor::DungeonTrigger(bool atApply, char const* what)
+{
+    Player* const bot = ai_->GetBot();
+    AreaTriggerEntry const* const atEntry = groupTrigger_ ? sAreaTriggerStore.LookupEntry(groupTrigger_) : nullptr;
+    if (!atEntry || atEntry->mapid != bot->GetMapId())
+    {
+        if (!legFired_)
+        {
+            legFired_ = true;
+            DungeonLegLine(what, "no_trigger");
+        }
+        return true;
+    }
+    if (IsPointInAreaTriggerZone(atEntry, bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+            kTriggerToleranceYards))
+    {
+        if (legFired_)
+            return true;
+        legFired_ = true;
+        std::uint32_t const triggerId = groupTrigger_;
+        WorldPacket p(CMSG_AREATRIGGER);
+        p << triggerId;
+        p.rpos(0);
+        bot->GetSession()->HandleAreaTriggerOpcode(p);
+        // twow-repo#751 part A (T34, design note v0.2 section 5 / v0.3 section 7): each fired entrance trigger (legs 2/3, not the
+        // exit) counts once for the manager's dungeon_entry_enter (an atomic, taken once per pass). The entry split needs the
+        // leader's instance, a cross-Map fact: the bot does not count it (own facts only). The leg gate is CountsEntryEnter (unit
+        // test and contract pin).
+        if (CountsEntryEnter(group_mgr::DungeonLeg(groupLeg_)))
+            ai::dungeon_link::NoteEntryEnter();
+        if (bot->IsBeingTeleported())
+            legLinePending_ = true;   // the line comes with the landing (DungeonLegMove)
+        else
+            DungeonLegLine(what, "refused");
+        return true;
+    }
+    if (legFired_ || (!atApply && PointHeld(LiveTarget(ai_), atEntry->mapid, atEntry->x, atEntry->y)))
+        return true;
+    return PointWriteAt(atEntry->mapid, atEntry->x, atEntry->y, atEntry->z, false);
+}
+
+// twow-repo#751 part A (T34, design note v0.2 section 5, OB-10 Q-B 06.12.2026): one line per trigger (enter / exit, with its
+// result) and per homebind: the bot's own map and instance; group = the core group id the bot read at its Enter / move
+// (groupCoreId_), serial = its held serial (low 16 bits); no Group read here.
+void Supervisor::DungeonLegLine(char const* what, char const* result)
+{
+    Player* const bot = ai_->GetBot();
+    GroupLine(bot, groupArbiter_, "ev=dungeon_%s group=%u serial=%u leg=%s trigger=%u map=%u instance=%u result=%s", what,
+        groupCoreId_, unsigned(groupSerial_), group_mgr::DungeonLegName(group_mgr::DungeonLeg(groupLeg_)), groupTrigger_,
+        bot->GetMapId(), bot->GetInstanceId(), result);
+}
+
+// twow-repo#751 part A (T34, design note v0.3 section 3, CLI-Projekt 3): groupQuest_ / c is a quest id only for Adhoc and Quest.
+bool Supervisor::QuestGoal() const
+{
+    return QuestGoalType(groupType_);
+}
+
+// twow-repo#751 part A (T34, OB-10 1a 06.12.2026): own state only (the held type), for the bot's GatherPlace post with Gather 0.
+bool Supervisor::HoldsDungeonGroup() const
+{
+    return groupHeld_ && DungeonType(groupType_);
 }
 
 // R-c at Enter, at a move and at RESCUE -> GROUP (design 7.7): an open quest target of another quest expires (group_goal), a
@@ -714,7 +1000,8 @@ void Supervisor::ApplyGoalRule(ai::TravelTarget* target)
     if (AiObjectContext* const context = ai_->GetAiObjectContext())
         context->ClearValues("no active travel destinations");
     adoptDue_ = true;
-    RcClose const close = RcCheck(LiveClassOf(target, groupQuest_), true);
+    // twow-repo#751 part A (T34, CLI-Projekt 3): R-c reads c as a quest id - Adhoc / Quest only.
+    RcClose const close = QuestGoal() ? RcCheck(LiveClassOf(target, groupQuest_), true) : RcClose::None;
     if (close == RcClose::Expire)
         CloseLive(target, kStatusExpired, "group_goal", true);
     else if (close == RcClose::Cancel)
@@ -762,7 +1049,9 @@ void Supervisor::FollowCheck()
     bool const leaderNear = leader && SameMapObject(bot, leader);
     bool const intact = leaderNear && quest_groups::FollowerIntact(ai_, leader);
     // twow-repo#627 keep-together K-a: a held helper is not complete for the follower check (it keeps following, no turn-in set).
-    FollowDecision const step =
+    // twow-repo#751 part A (T34, CLI-Projekt 3): the turn-in phase reads c as a quest id - Adhoc / Quest only (a DUNGEON follower of
+    // leg 0 is never complete).
+    FollowDecision const step = !QuestGoal() ? FollowStep(FollowPhase::Follow, leaderNear, intact, false, leaderFar_) :
         FollowStep(FollowPhase::Follow, leaderNear, intact, quest_groups::Complete(bot, groupQuest_) && !keepHeld_, leaderFar_);
     followPhase_ = std::uint8_t(step.newPhase);
     leaderFar_ = step.leaderFar;
@@ -786,7 +1075,7 @@ void Supervisor::FollowCheck()
         quest_groups::MakeFollower(ai_, leader);
         CountGrp(guidLow, GrpField::FollowMake);
         TravelTarget* const target = LiveTarget(ai_);
-        if (LiveClassOf(target, groupQuest_) == LiveClass::NonQuest)
+        if (QuestGoal() && LiveClassOf(target, groupQuest_) == LiveClass::NonQuest)   // twow-repo#751 part A (T34, CLI-Projekt 3)
             CloseLive(target, kStatusExpired, "follow_start", true);
     }
 }
@@ -795,12 +1084,14 @@ void Supervisor::FollowCheck()
 // reset posted to the bot's own next UpdateAI (it drops a pending follow or turn-in set, GroupAiRefresh.h Merge).
 // twow-repo#561 (AiPlayerbot.Supervisor.KeepPlayerMaster, default 0): with the key on, a real player's master (an invite
 // accepted while the handler still held the group) and the strategies of that join stay; the master is read only with the key on.
+// twow-repo#751 part A (T34, CLI-Projekt (c) 06.12.2026): a DUNGEON group clears the master only when it is the leader of its own
+// group (UndoClearsMaster on the bot's own master guid); Adhoc / Quest clear it as before.
 void Supervisor::UndoFollow()
 {
     ai_->SetQuestGroupRole(0);
     bool const keepKey = sPlayerbotAIConfig.supervisorKeepPlayerMaster != 0;
     UndoFollowPlan const plan = PlanUndoFollow(keepKey, keepKey && ai_->HasRealPlayerMaster());
-    if (plan.clearMaster)
+    if (plan.clearMaster && UndoClearsMaster(groupType_, MasterLow(ai_), leaderLow_))
         ai_->SetMaster(nullptr);
     if (plan.leaveReset)
         ai_->RequestGroupAi(group_ai_refresh::LeaveReset);
@@ -902,7 +1193,9 @@ void Supervisor::KeepTick(std::uint32_t nowMs, std::uint32_t arbiter)
     {
         TravelTarget* const target = LiveTarget(ai_);
         auto const* rel = target ? dynamic_cast<QuestRelationTravelDestination const*>(target->GetDestination()) : nullptr;
-        if (rel && rel->GetRelation() == 1 && rel->GetQuestId() == groupQuest_ && IsOpen(std::uint8_t(target->GetStatus()), false))
+        // twow-repo#751 part A (T34, CLI-Projekt 3): c as a quest id - Adhoc / Quest only (KeepHold reads it gated: GroupGoalQuest).
+        if (QuestGoal() && rel && rel->GetRelation() == 1 && rel->GetQuestId() == groupQuest_ &&
+            IsOpen(std::uint8_t(target->GetStatus()), false))
             CloseLive(target, kStatusExpired, "keep_hold", true);
     }
     if (skipped && !keepSkipped_)
@@ -933,6 +1226,13 @@ void Supervisor::ForgetGroup()
     groupSeq_ = 0;
     groupType_ = 0;
     groupQuest_ = 0;
+    groupLeg_ = 0;            // twow-repo#751 part A (T34): the leg state goes with the group
+    groupTrigger_ = 0;
+    groupCoreId_ = 0;
+    legSinceMs_ = 0;
+    legFired_ = false;
+    legLinePending_ = false;
+    legHomebound_ = false;
     groupObjective_ = -1;
     groupMap_ = 0;
     groupX_ = 0.0f;

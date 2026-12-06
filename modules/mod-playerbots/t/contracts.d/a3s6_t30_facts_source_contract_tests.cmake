@@ -307,7 +307,8 @@ function(check_op_path ops_policy ops_h ops_cpp all_sources out)
   endforeach()
   region("${ops_cpp}" "bool QueueManagerJoin(" "\n}\n" join)
   region("${ops_cpp}" "bool QueueManagerLeave(" "\n}\n" leave)
-  foreach(needle "    op.kind = OpKind::Join;" "    op.reason = ManagerJoinReason(type == group_mgr::GroupType::Quest);"
+  # twow-repo#751 part A (T34, OB-10 Q4 (a)): a DUNGEON join takes the QUEST join path (type != Adhoc; ADHOC unchanged).
+  foreach(needle "    op.kind = OpKind::Join;" "    op.reason = ManagerJoinReason(type != group_mgr::GroupType::Adhoc);"
       "type == group_mgr::GroupType::Dungeon" "    if (Enqueue(op, inviteeAi, inviterAi) != Pushed::Queued)")
     string(FIND "${join}" "${needle}" at)
     if(at EQUAL -1)

@@ -35,4 +35,9 @@ bool QuestBlockedForWish(std::uint32_t low, std::uint32_t questId);
 std::uint32_t QueuedAge(std::uint32_t guidLow, std::uint32_t questId);
 // The key of a manager group by its core group id (ManagerFacts::ReadKey): false = not a manager group.
 bool ManagedKeyOf(std::uint32_t coreGroupId, std::uint32_t& questId, std::int8_t& objective);
+// twow-repo#751 part A (T34, design note v0.3 section 5; OB-10 + CLI-Projekt 06.12.2026): the manager holds this DUNGEON group for
+// part B's run - Started for exactly this core group id and full serial drained and the leg-4 Update posted to all its
+// members; false again at the RunEnd of that pair (part B's inRunHold hook, DungeonGroupLink.h). False without a lock while no
+// group is held; no log, no allocation.
+bool InRunHold(std::uint32_t coreGroupId, std::uint32_t serial);
 }

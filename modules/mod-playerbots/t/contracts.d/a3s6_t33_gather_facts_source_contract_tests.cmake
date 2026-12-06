@@ -7,10 +7,13 @@ cmake_policy(VERSION 3.16)
 #   (b) the bot side: PostManagerStatus reads its own place (ManagerFacts ReadPlace, no registry, no other player) only behind
 #       the existing gate AND Gather != 0 AND its own edge's group, and posts one GatherPlace with every status and on a
 #       map/instance change, after the roster scope test; Gather 0 leaves the edge post byte-identical (due or changed);
-#       GatherPlace is appended to Kind (the existing kinds keep their values);
+#       GatherPlace is appended to Kind (the existing kinds keep their values). twow-repo#751 part A (T34, OB-10 1a 06.12.2026):
+#       Gather != 0 OR a held DUNGEON member while the T34 gate is live (PostPlaceForDungeon; key 0: false);
 #   (c) the manager side: the one manager clock (AdvanceClock) moves before DrainInbox; RunGather runs after the directive pass
 #       and is a no-op at Gather 0 (place table cleared, shadow Off, return before anything else); a GatherPlace is stored only
-#       while Gather is on; the place table is dropped with the other tables;
+#       while Gather is on; the place table is dropped with the other tables. twow-repo#751 part A (T34, OB-10 1a 06.12.2026):
+#       at Gather 0 a GatherPlace of a held DUNGEON member is stored plainly while the DUNGEON gate is live (no shadow store, no
+#       place_jump), and the table is then kept (cleared after a resume or with the gate off); key 0 unchanged (pinned in t34);
 #   (d) the shadow: pure headers (no game header, no config, no log), the registry read through a const view only, the T33
 #       arrival rule only in ArrivedForGroup (group_mgr::Arrived, S7's rule), the virtual deadline on the manager clock and not
 #       in a resumed pass, T30's wall-clock rendezvous_timeout counted as expired only past the virtual deadline less T30's
@@ -177,7 +180,8 @@ function(check_switch config_h config_cpp conf_dist gather_h out)
 endfunction()
 
 # ---- (b) the bot side --------------------------------------------------------------------------------------------------------
-set(GATE "    bool const gather = sPlayerbotAIConfig.botGroupsManagerGather && edge.groupId &&\n        ai::group_mgr::Applies(sPlayerbotAIConfig.botGroupsManager, bot->GetGUIDLow());")
+# twow-repo#751 part A (T34, OB-10 1a 06.12.2026): also open at Gather 0 for a held DUNGEON member, gate live (t34 check_role).
+set(GATE "    bool const gather = (sPlayerbotAIConfig.botGroupsManagerGather || ai::dungeon_link::PostPlaceForDungeon(heldDungeon)) &&\n        edge.groupId && ai::group_mgr::Applies(sPlayerbotAIConfig.botGroupsManager, bot->GetGUIDLow());")
 set(PLACE_POST "    if (gather && (due || placeChanged))\n        ai::manager_inbox::Post(ai::group_mgr::MakeGatherPlace(bot->GetGUIDLow(), place));")
 set(EDGE_POST "    if (due || edgeChanged)\n        ai::manager_inbox::Post(ai::manager_inbox::MakeEdge(bot->GetGUIDLow(), edge, x, y));")
 
@@ -281,8 +285,10 @@ endfunction()
 
 # ---- (c) the manager side ----------------------------------------------------------------------------------------------------
 set(UPDATE "void WorldThreadManager::Update(std::map<std::uint32_t, Player*> const& bots, std::uint32_t now)\n{\n    ++passes_;\n    std::uint32_t const nowMs = WorldTimer::getMSTime();\n    mgrMs_ = AdvanceClock(mgrMs_, clockLastMs_, nowMs, sPlayerbotAIConfig.randomBotUpdateInterval);\n    DrainInbox(bots, nowMs);\n    RunDirectives(bots, nowMs, now);\n    RunGather(nowMs);\n}")
-set(OFF "void WorldThreadManager::RunGather(std::uint32_t nowMs)\n{\n    // The loader keeps Gather 0 while Types is 0 (EffectiveGather).\n    std::uint32_t const gather = sPlayerbotAIConfig.botGroupsManagerGather;\n    if (!gather)\n    {\n        if (!places_.empty())\n            places_.clear();\n        gather_.Off();\n        return;\n    }")
-set(STORE "        case manager_inbox::Kind::GatherPlace:\n            // T33-0: the bot's own place for the meeting shadow; kept only while Gather is on (no table when 0).\n            if (sPlayerbotAIConfig.botGroupsManagerGather)\n                gather_.StorePlace(places_, status_, event, nowMs,\n                    PlaceMaxAgeMs(sPlayerbotAIConfig.botGroupsManagerStatusSeconds, sPlayerbotAIConfig.randomBotUpdateInterval));\n            break;")
+# twow-repo#751 part A (T34, OB-10 1a 06.12.2026): OFF and STORE take the DUNGEON place at Gather 0 (the table kept while the
+# DUNGEON gate is live, a plain store for a held DUNGEON member); the gate and the key-0 identity are pinned in t34 check_r3.
+set(OFF "void WorldThreadManager::RunGather(std::uint32_t nowMs)\n{\n    // The loader keeps Gather 0 while Types is 0 (EffectiveGather).\n    std::uint32_t const gather = sPlayerbotAIConfig.botGroupsManagerGather;\n    if (!gather)\n    {\n        // twow-repo#751 part A (T34, OB-10 1a 06.12.2026): while the DUNGEON gate is live the table keeps the DUNGEON\n        // members' places across passes (the leader's place for leader_instance); cleared after a resume or with the gate off.\n        if (!places_.empty() && (resumedPass_ || !dungeon_link::LiveFromConfig()))\n            places_.clear();\n        gather_.Off();\n        return;\n    }")
+set(STORE "        case manager_inbox::Kind::GatherPlace:\n            // T33-0: the bot's own place for the meeting shadow; kept only while Gather is on (no table when 0).\n            if (sPlayerbotAIConfig.botGroupsManagerGather)\n                gather_.StorePlace(places_, status_, event, nowMs,\n                    PlaceMaxAgeMs(sPlayerbotAIConfig.botGroupsManagerStatusSeconds, sPlayerbotAIConfig.randomBotUpdateInterval));\n            // twow-repo#751 part A (T34, OB-10 1a 06.12.2026): at Gather 0 only the place of a bot of a held DUNGEON group and\n            // only while the DUNGEON gate is live (the dungeon_inside instance); stored plainly, no shadow (no place_jump).\n            // Key 0: the bots post no place, nothing is stored.\n            else if (dungeon_link::PostPlaceForDungeon(InDungeonGroup(engine_, event.botLow)))\n                places_[event.botLow] = PlaceSnapshotOf(event, nowMs);\n            break;")
 
 function(check_manager mgr_h mgr_cpp out)
   string(FIND "${mgr_cpp}" "${UPDATE}" at)
@@ -335,8 +341,9 @@ function(check_manager mgr_h mgr_cpp out)
   endif()
   count_text("${mgr_cpp}" "places_" n)
   count_text("${mgr_cpp}" "DropGone(places_, bots);" nd)
-  if(NOT n EQUAL 7 OR NOT nd EQUAL 1)
-    set(${out} "manager: places_ used ${n} times in GroupManager.cpp (7 expected: off empty/clear, resume clear, shadow input, T33-1 directive input, store, drop) or not dropped with the tables" PARENT_SCOPE)
+  # twow-repo#751 part A (T34, OB-10 1a): 7 -> 8, the plain store of a held DUNGEON member's place at Gather 0.
+  if(NOT n EQUAL 8 OR NOT nd EQUAL 1)
+    set(${out} "manager: places_ used ${n} times in GroupManager.cpp (8 expected: off empty/clear, resume clear, shadow input, T33-1 directive input, store, T34 DUNGEON store, drop) or not dropped with the tables" PARENT_SCOPE)
     return()
   endif()
   count_text("${mgr_cpp}" "AdvanceClock(" n)
@@ -554,7 +561,9 @@ function(check_absent mgr_h mgr_cpp facts_cpp gather_h shadow_h all_sources out)
   # kAckReasonGatherOtherMap 4 and kAckReasonNoOpenGroup 4 = definition and name in GroupDirectivePolicy.h (2 each) plus the
   # bot-side handler A3 step 3 T02-GROUP (#1026/#1027, SupervisorGroupPolicy.h: the Update acks 3/19 and 3/20 in ChangeCheck
   # and their counters in ReasonField, 2 each). A manager use makes it 5 and fails here.
-  foreach(pair "NextFallback(@2" "Verb::Update@1" "kAckReasonGatherOtherMap@4" "kAckReasonNoOpenGroup@4" "supervisor::Post(@1" "->Tick(@1")
+  # twow-repo#751 part A (T34, design note v0.3 section 2): Verb::Update 3 = VerbName plus the DUNGEON leg Update in
+  # GroupDirectivePolicy.h (SendLeg sends it, UpdateAck names it in the ack line); T33's own Update sender stays absent.
+  foreach(pair "NextFallback(@2" "Verb::Update@3" "kAckReasonGatherOtherMap@4" "kAckReasonNoOpenGroup@4" "supervisor::Post(@1" "->Tick(@1")
     string(FIND "${pair}" "@" cut)
     string(SUBSTRING "${pair}" 0 ${cut} needle)
     math(EXPR cut "${cut} + 1")
@@ -640,7 +649,8 @@ check_switch("${config_h}" "${config_cpp}" "${m}" "${gather_h}" r)
 expect_reason("conf.dist default 1" "${r}" "conf.dist documents")
 # (b) the post without the Gather gate, a registry read in the gate, the place before the scope test, a second post, the edge
 #     posted every pass, the serial filled by a registry read, a kind inserted before GroupEdge.
-string(REPLACE "sPlayerbotAIConfig.botGroupsManagerGather && edge.groupId &&" "edge.groupId &&" m "${ai_cpp}")
+# twow-repo#751 part A (T34): the anchor follows the widened gate (the Gather switch dropped from it).
+string(REPLACE "(sPlayerbotAIConfig.botGroupsManagerGather || " "(" m "${ai_cpp}")
 check_bot("${m}" "${ai_h}" "${facts_cpp}" "${facts_h}" "${inbox_policy}" "${gather_h}" "${all_sources}" r)
 expect_reason("GatherPlace without the Gather switch" "${r}" "PostManagerStatus missing")
 string(REPLACE "        managerPlaceKnown = true;\n" "        managerPlaceKnown = true;\n        place.serial = ai::group_mgr::QuestRoleOf(bot->GetGUIDLow());\n" m "${ai_cpp}")
@@ -793,7 +803,7 @@ expect_reason("reason 19 used" "${r}" "kAckReasonGatherOtherMap appears 5 times"
 check_absent("${mgr_h}" "${mgr_cpp}" "${facts_cpp}" "${gather_h}" "${shadow_h}" "${all_sources}\n    a.reason = kAckReasonNoOpenGroup;" r)
 expect_reason("reason 20 used" "${r}" "kAckReasonNoOpenGroup appears 5 times")
 check_absent("${mgr_h}" "${mgr_cpp}" "${facts_cpp}" "${gather_h}" "${shadow_h}" "${all_sources}\n    d.verb = Verb::Update;" r)
-expect_reason("the Update verb sent" "${r}" "Verb::Update appears 2 times")
+expect_reason("the Update verb sent" "${r}" "Verb::Update appears 4 times")
 check_absent("${mgr_h}" "${mgr_cpp}" "${facts_cpp}" "${gather_h}" "${shadow_h}" "${all_sources}\n    f = NextFallback(f, true, true);" r)
 expect_reason("a NextFallback caller" "${r}" "NextFallback\\( appears 3 times")
 check_absent("${mgr_h}" "${mgr_cpp}\n    bot->TeleportTo(map, x, y, z, 0.0f);" "${facts_cpp}" "${gather_h}" "${shadow_h}" "${all_sources}" r)

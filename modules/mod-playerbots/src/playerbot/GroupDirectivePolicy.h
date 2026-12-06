@@ -10,6 +10,7 @@
 #include "GroupDeadQuestPolicy.h"   // twow-repo#627 GRP2030 lever 2 (pure)
 #include "LeadProbePolicy.h"        // twow-repo#627 H-NP0 (pure): the lead probe counts and reject names
 #include "KeepTogetherPolicy.h"     // twow-repo#627 keep-together (pure): the hold / leash counts
+#include "DungeonGroupPolicy.h"     // twow-repo#751 part A T34 (pure): DUNGEON groups, the leg, the run-end buckets
 
 #include <algorithm>
 #include <atomic>
@@ -103,6 +104,12 @@ enum class EndReason : std::uint8_t
     // GROUP (left reason 28 no_lead). The manager's own (retry cooldown only; OB-10 37a3bd1e (b): no dead-quest count). Appended:
     // the values above stay; minute2 shows it only with the key on, at the end of the line.
     NoLead,
+    // twow-repo#751 part A (T34, plan 2.3, OB-10 05./06.12.2026): the DUNGEON group's ends. The manager's own (retry cooldown
+    // only); appended after NoLead, so the minute2 leave loop (kEndReasonsMinute2) and every value above stay. The bucket of
+    // each end (part B's RunEnd reason or A's own) is the group's DungeonEnd (dungeon_disband_<bucket>, Dungeon type on only).
+    DungeonNotReady,   // before Ready (or before Started): a member lost, or the Ready / entry leg clock ran out
+    DungeonRunEnd,     // part B's RunEnd with the group's serial (after the way out)
+    DungeonNoRunEnd,   // A's backstop: no RunEnd kDungeonRunMaxSec after Ready
     Count,
 };
 constexpr std::size_t kEndReasons = std::size_t(EndReason::Count);
@@ -147,6 +154,9 @@ inline char const* EndReasonName(EndReason r)
         case EndReason::BotLeftOff: return "bot_left_off";
         case EndReason::GatherTimeout: return "gather_timeout";
         case EndReason::NoLead: return "no_lead";
+        case EndReason::DungeonNotReady: return "dungeon_not_ready";
+        case EndReason::DungeonRunEnd: return "dungeon_run_end";
+        case EndReason::DungeonNoRunEnd: return "dungeon_no_run_end";
         case EndReason::Count: break;
     }
     return "unknown";
@@ -262,14 +272,16 @@ struct DirectiveBits
     std::uint16_t serial = 0;
     std::uint8_t gatherKind = 0;   // b13-14, Enter/Update (T33)
     bool gatherFlag = false;   // b15, Enter/Update (T33)
+    std::uint8_t leg = 0;   // b9-12, Enter/Update (T34, twow-repo#751 part A: DungeonLeg; 0 for every type but Dungeon)
 };
 
 inline std::uint32_t PackDirective(DirectiveBits const& d)
 {
     std::uint32_t const objective = d.objective >= 0 && d.objective <= 6 ? std::uint32_t(d.objective + 1) : 0u;
     std::uint32_t const reason = d.verb == Verb::Exit ? (std::uint32_t(d.reason) & 0x7Fu) : 0u;
-    // Q8 (a): b13-15 outside Exit only; b9-12 stay 0 (T34).
-    std::uint32_t const gather = d.verb != Verb::Exit ? ((std::uint32_t(d.gatherKind) & 0x3u) << 13) | (d.gatherFlag ? (1u << 15) : 0u) : 0u;
+    // Q8 (a): b13-15 outside Exit only; b9-12 the T34 leg, outside Exit and only for a Dungeon group (else 0: key 0 byte-identical).
+    std::uint32_t const leg = d.type == GroupType::Dungeon ? (std::uint32_t(d.leg) & 0xFu) << 9 : 0u;
+    std::uint32_t const gather = d.verb != Verb::Exit ? leg | ((std::uint32_t(d.gatherKind) & 0x3u) << 13) | (d.gatherFlag ? (1u << 15) : 0u) : 0u;
     return (std::uint32_t(d.verb) & 0xFu) | ((std::uint32_t(d.type) & 0x3u) << 4) | (objective << 6) | (reason << 9) | gather |
         (std::uint32_t(d.serial) << 16);
 }
@@ -287,6 +299,7 @@ inline DirectiveBits UnpackDirective(std::uint32_t b)
     {
         d.gatherKind = std::uint8_t((b >> 13) & 0x3u);
         d.gatherFlag = ((b >> 15) & 0x1u) != 0;
+        d.leg = std::uint8_t((b >> 9) & 0xFu);   // T34: decoded by DungeonLegOf (total: 6..15 = Unknown)
     }
     return d;
 }
@@ -327,6 +340,14 @@ constexpr std::uint8_t kAckReasonGoalLost = 27;
 // twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck, default 0): a left ack (state 4) of a leader without a goal target for
 // 600 s in GROUP.
 constexpr std::uint8_t kAckReasonNoLead = 28;
+// twow-repo#751 part A (T34, design note v0.3 sections 1 and 7; OB-10 + CLI-Projekt 06.12.2026): the bot-side refusals of a
+// DUNGEON directive. 29: the Dungeon gate is off as the bot sees it (Types bit 4 or part B's start hook missing); 30: a leg the
+// bot cannot decode (6..15, or a leg on a non-Dungeon type), no movement (fail closed). The manager counts 30 as dungeon_leg_reject.
+constexpr std::uint8_t kAckReasonDungeonOff = 29;
+constexpr std::uint8_t kAckReasonLegUnknown = 30;
+// twow-repo#751 part A (T34, CLI-Projekt (c) 06.12.2026): a DUNGEON Enter refused while the gate is on because the bot's master
+// is set and is not the leader of its core group (a foreign master: GROUP never clears it).
+constexpr std::uint8_t kAckReasonForeignMaster = 31;
 
 inline char const* AckReasonName(std::uint8_t reason)
 {
@@ -349,6 +370,9 @@ inline char const* AckReasonName(std::uint8_t reason)
         case kAckReasonGoalDone: return "goal_done";
         case kAckReasonGoalLost: return "goal_lost";
         case kAckReasonNoLead: return "no_lead";
+        case kAckReasonDungeonOff: return "dungeon_off";   // twow-repo#751 part A (T34)
+        case kAckReasonLegUnknown: return "leg_unknown";   // twow-repo#751 part A (T34)
+        case kAckReasonForeignMaster: return "foreign_master";   // twow-repo#751 part A (T34, CLI-Projekt (c))
         default: break;
     }
     return "unknown";
@@ -385,6 +409,53 @@ inline bool ExitDone(std::uint8_t state, std::uint8_t reason)
         (state == manager_inbox::kAckRefused &&
             (reason == std::uint8_t(supervisor::Deny::SameMode) || reason == std::uint8_t(supervisor::Deny::PassiveHold)));
 }
+
+// ---- twow-repo#751 part A (T34): the DUNGEON group's game-side data and part B's posts (design notes v0.2/v0.3, OB-10 +
+// CLI-Projekt 06.12.2026) ----------------------------------------------------------------------------------------------------
+// After the RunEnd the manager waits for every member's status outside, per member from its last leg-5 Update
+// (DungeonExitWaitSec: kExitHomebindSec + 2 x StatusSeconds; the whole way out capped at DungeonExitCapSec, review rm 7). Past
+// it a member still inside is dungeon_exit_stuck.
+// twow-repo#751 part A (T34, review rb-1 / rv 2-3, CLI-GRP 06.12.2026): a refused leg Update - the member keeps that leg as
+// legRefused and gets it again at most kLegResendMax times per member and leg, each at least StatusSeconds after its last
+// Update (LegResendDue); never after 3/22 arbiter_off, and a refused leg 5 is never moved to the hold.
+constexpr std::uint8_t kLegResendMax = 3;
+// The swept READY (core, serial) pairs kept for a late RunEnd (its Disbanded posted again, dungeon_gone_repost).
+constexpr std::size_t kGoneKept = 64;
+
+// One allowlisted dungeon of the game side's per-map cache (DungeonGroupLink.h BuildDungeonInfos, read once per map on the
+// world thread): the pick data (PickDungeon), the entrance trigger in front of the portal (c of legs 1-3, the meeting point =
+// the go-back trigger's destination) and the exit trigger inside (c of leg 5, its box centre = the leg-5 anchor).
+struct DungeonMapInfo
+{
+    DungeonInfo info;
+    std::uint32_t entranceTrigger = 0;
+    std::uint32_t exitTrigger = 0;
+    float exitX = 0.0f;
+    float exitY = 0.0f;
+};
+
+// Part B's RunEnd (any reason, bucketed by RunEndBucketOf) and Started for a (core group id, full serial) pair, drained by the
+// world thread after the manager's early-out (DungeonGroupLink.h TakeRunEnds / TakeStarted).
+struct RunEndIn
+{
+    std::uint32_t core = 0;
+    std::uint32_t serial = 0;
+    DungeonEnd bucket = DungeonEnd::Other;
+};
+
+struct RunStartedIn
+{
+    std::uint32_t core = 0;
+    std::uint32_t serial = 0;
+};
+
+// The bots' own entry counts since the last pass (DungeonGroupLink.h TakeBotCounts; the bot side notes them, v0.2 section 5 /
+// v0.3 section 7): entrance triggers fired (attempts, a refused one included). The entry split is the manager's own count
+// (dungeon_inside, OB-10 Q-B): the bot does not know its leader's instance.
+struct DungeonBotCounts
+{
+    std::uint64_t entryEnter = 0;
+};
 
 // ---- the rules the engine reads (GroupManager.cpp fills them from the config each pass) -------------------------------------
 struct Rules
@@ -430,6 +501,12 @@ struct Rules
     // eliteCohortSplit = a cohort mode (2 / 3): the bucket key carries the bot's cohort bit (EliteQuestPolicy.h BucketCohortBit).
     bool (*eliteFormOk)(std::uint32_t questId, std::uint32_t leaderLow, std::uint32_t size, std::uint32_t minLevel) = nullptr;
     bool eliteCohortSplit = false;
+    // twow-repo#751 part A (T34, plan 1.1): the DUNGEON gate is live (Types bit 4, DungeonRun.Enable, part B's start hook,
+    // QuestGroups.MaxSize >= 5; DungeonGroupLink.h Live). Off: no DUNGEON group forms, open ones end with switch_off. The pick
+    // radius is recruitRadius (the QUEST join path's range); the dungeons are the game side's cache (nullptr / 0 = none).
+    bool dungeonOn = false;
+    DungeonMapInfo const* dungeonInfos = nullptr;
+    std::size_t dungeonInfoCount = 0;
 };
 
 // ---- the I/O the engine needs (GroupManager.cpp: ops, the supervisor's postbox, the log; tests: a fake) ---------------------
@@ -451,12 +528,20 @@ public:
     virtual void EliteFormRefused(std::uint32_t /*leaderLow*/) {}
     // WS30-ELITE-QUEST-01 E4 refusal lock (OB-10 Q2): one (bot, quest) pair locked after a refused bucket (refusal_locked).
     virtual void EliteRefusalLocked(std::uint32_t /*low*/) {}
+    // twow-repo#751 part A (T34, plan 2.3): part B's handshake. PostRunReady = the Ready post (false = box full, again next
+    // pass); PostRunGone = the group is gone (all members out of the core group), B may reset the instance. Defaults: Ready taken,
+    // nothing posted (fakes that do not count).
+    virtual bool PostRunReady(std::uint32_t /*core*/, std::uint32_t /*serial*/, std::uint32_t /*leaderLow*/, std::uint32_t /*map*/,
+        std::uint32_t /*minLevel*/, std::uint32_t /*maxLevel*/) { return true; }
+    virtual void PostRunGone(std::uint32_t /*core*/, std::uint32_t /*serial*/) {}
 };
 
 using StatusTable = std::unordered_map<std::uint32_t, manager_inbox::StatusSnapshot>;
 using EdgeTable = std::unordered_map<std::uint32_t, manager_inbox::EdgeSnapshot>;
 using WishTable = std::unordered_map<std::uint32_t, manager_inbox::WishSnapshot>;
-using PlaceTable = std::unordered_map<std::uint32_t, PlaceSnapshot>;   // T33: guid low -> latest GatherPlace (only while Gather != 0)
+// T33: guid low -> latest GatherPlace (while Gather != 0; twow-repo#751 part A (T34, OB-10 1a): at Gather 0 only the held
+// DUNGEON members' places, while the DUNGEON gate is live).
+using PlaceTable = std::unordered_map<std::uint32_t, PlaceSnapshot>;
 
 struct Ack
 {
@@ -501,6 +586,11 @@ struct PassInput
     ai::lead_probe::Counts leadProbe;
     // twow-repo#627 keep-together: the bots' hold / leash counts since the last pass (ai::keep_together::Harvest); key on only.
     ai::keep_together::Counts keep;
+    // twow-repo#751 part A (T34): part B's Started and RunEnd posts since the last pass (taken after the early-out, honoured on
+    // resumed passes too) and the bots' entry counts (added only with the Dungeon type on).
+    std::vector<RunStartedIn> const* started = nullptr;
+    std::vector<RunEndIn> const* runEnds = nullptr;
+    DungeonBotCounts dungeonBot;
 };
 
 // ---- the registry (design 3.2) --------------------------------------------------------------------------------------------
@@ -565,6 +655,22 @@ struct Member
     bool joinHeld = false;               // F13 (a): its join waited for the meeting (gather_join_held once per member)
     std::uint64_t meetDeadlineMs = 0;    // K1-4: joined after gathered - its own deadline on the manager clock (0 = none)
     std::uint64_t meetAnchorMs = 0;      // K1-4: its ack (the anchor of event=arrived late=1)
+    // twow-repo#751 part A (T34, design note v0.3 sections 1-2): a DUNGEON member's leg. leg = the last leg posted to it (an
+    // Update with the group's serial; 0 = follow, the Enter's); updateSeq / updateSentMs = that Update (its ack is matched by the
+    // seq and changes no ack, role or member state, CLI-Projekt 4). insideSeen / exitDeadSeen: counted once per member
+    // (insideSeen also gives its one dungeon_inside line, OB-10 Q-B).
+    std::uint8_t leg = 0;
+    std::uint32_t updateSeq = 0;
+    std::uint32_t updateSentMs = 0;
+    bool insideSeen = false;
+    bool exitDeadSeen = false;
+    // Review rm 7: the first leg-5 Update posted to it (its exit wait runs from here; 0 = none, the RunEnd counts). A resend of
+    // the refused leg 5 does not restart it (review rv 2).
+    std::uint32_t exitLegMs = 0;
+    // twow-repo#751 part A (T34, review rv 2/3, CLI-GRP 06.12.2026): the leg of its last Update when the bot refused it (0 =
+    // none; legs 1-5 only) and how often that leg went out again (reset by every other leg).
+    std::uint8_t legRefused = 0;
+    std::uint8_t legResends = 0;
 };
 
 enum class GroupState : std::uint8_t
@@ -608,6 +714,32 @@ struct ManagedGroup
     std::uint64_t meetDeadlineMs = 0;    // anchor + RendezvousMinutes; a resume restarts it
     std::uint32_t meetJudged = 0;        // members judged in the last verdict
     std::uint32_t meetArrived = 0;       // of those, arrived
+    // twow-repo#751 part A (T34, plan 2.3, design notes v0.2/v0.3): a DUNGEON group's run (questId 0; c is set per leg).
+    std::uint32_t dungeonMap = 0;
+    std::uint32_t minLevel = 0;          // the band of the Ready post (the healer floor, dungeonMax)
+    std::uint32_t maxLevel = 0;
+    std::uint32_t meetingMap = 0;        // the point in front of the portal (the go-back trigger's destination)
+    float meetX = 0.0f;
+    float meetY = 0.0f;
+    std::uint32_t entranceTrigger = 0;   // c of legs 1-3
+    std::uint32_t exitTrigger = 0;       // c of leg 5
+    float exitX = 0.0f;                  // the leg-5 anchor (the exit trigger inside)
+    float exitY = 0.0f;
+    bool readyPosted = false;            // Ready taken by part B (Disbanded only then)
+    std::uint32_t readySec = 0;
+    DungeonEnd dEnd = DungeonEnd::Count; // the end's bucket (Count = not set: EndGroup maps it, never an index at Count)
+    std::uint8_t leg = 0;                // the group's leg: Follow before Ready, then Meeting, Wave1, Wave2, Hold, Exit
+    bool started = false;                // part B's Started for (core, serial) drained
+    bool holdOn = false;                 // the run hold: Started drained AND the leg-4 Update posted to ALL members
+    bool runEnded = false;               // part B's RunEnd drained: the way out (leg 5), then the end
+    std::uint32_t exitSinceSec = 0;      // the exit leg's start (the RunEnd)
+    std::uint32_t exitSinceMs = 0;       // the same on the ms clock: only a status received after it shows a member outside
+    // twow-repo#751 part A (T34, OB-10 Q-A (a) 06.12.2026): the gate dropped after Ready with members inside while the handler
+    // still takes directives - the way out (leg 5) runs first, then the group ends with switch_off (DungeonExit).
+    bool switchOffExit = false;
+    // twow-repo#751 part A (T34, review rv 5, CLI-GRP 06.12.2026): part B's RunEnd came after that switch-off (counted as
+    // dungeon_stale_runend with one dungeon_run_end line, the bucket kept switch_off); a repeat does nothing.
+    bool switchOffRunEnd = false;
 };
 
 // T33-1: the lever's totals since start (the shadow's minute3 prints their increments, gather_* fields).
@@ -775,6 +907,34 @@ public:
         blocked.clear();
     }
 
+    // twow-repo#751 part A (T34, design note v0.3 section 5): the manager holds this DUNGEON group for part B's run - Started for
+    // exactly this core group id and full serial drained and the leg-4 Update posted to all members; false again at its RunEnd.
+    // Part B's thread asks it (GroupManagerView.h InRunHold, the registered inRunHold hook). Its own atomic: no lock while no
+    // group is held (the Dungeon type off: never); no log, no allocation.
+    bool InRunHold(std::uint32_t coreGroupId, std::uint32_t serial) const
+    {
+        if (!anyHold_.load(std::memory_order_acquire) || !coreGroupId)
+            return false;
+        std::uint64_t const key = (std::uint64_t(coreGroupId) << 32) | serial;
+        std::lock_guard<std::mutex> lock(mutex_);
+        return std::find(holds_.begin(), holds_.end(), key) != holds_.end();
+    }
+
+    // twow-repo#751 part A (T34), world thread: the held (core << 32 | serial) pairs of this pass replace the old list (swap
+    // under the lock), the PublishDead pattern; nothing held before or now: no lock per pass.
+    void PublishHolds(std::vector<std::uint64_t>& holds)
+    {
+        bool const any = !holds.empty();
+        if (!any && !anyHold_.load(std::memory_order_acquire))
+            return;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            holds_.swap(holds);
+        }
+        anyHold_.store(any, std::memory_order_release);
+        holds.clear();
+    }
+
     // World thread: the new view replaces the old one (swap under the lock; the old maps are reused next time).
     void Publish(std::unordered_map<std::uint32_t, ViewEntry>& bots, std::unordered_map<std::uint32_t, ViewEntry>& cores)
     {
@@ -799,6 +959,9 @@ private:
     // twow-repo#627 GRP2030 wish skip (OB-00 28.11. R1): its own atomic, the sorted BlockKey pairs.
     std::atomic<bool> anyBlocked_{ false };
     std::vector<std::uint64_t> blocked_;
+    // twow-repo#751 part A (T34): its own atomic, the held (core << 32 | serial) pairs.
+    std::atomic<bool> anyHold_{ false };
+    std::vector<std::uint64_t> holds_;
 };
 
 // ---- lookups and candidate facts (2.4) ------------------------------------------------------------------------------------
@@ -859,6 +1022,9 @@ struct CandidateFacts
     bool adhoc = false;       // an ADHOC candidate (key valid, incomplete, own objective open)
     bool quest = false;       // a QUEST candidate (fresh wish, no start-zone hold, not blocked)
     bool zoneHold = false;    // would be a QUEST candidate but held in its start zone (F14 (a): never a QUEST candidate)
+    // twow-repo#751 part A (T34, plan 3.2): every gate above the key and the wish passed (fresh, alive, candidate, no BG queue,
+    // not on a dungeon map, ungrouped and no invite, not busy, the supervisor applies) - the DUNGEON free-bot rule.
+    bool free = false;
 };
 
 inline CandidateFacts Candidate(manager_inbox::StatusSnapshot const& s, manager_inbox::EdgeSnapshot const* edge,
@@ -885,6 +1051,7 @@ inline CandidateFacts Candidate(manager_inbox::StatusSnapshot const& s, manager_
         c.noSupervisor = true;   // F2 (a): no candidate without the supervisor
         return c;
     }
+    c.free = true;   // twow-repo#751 part A (T34): the DUNGEON free-bot rule (no key or wish needed)
     manager_inbox::KeyFacts const k = manager_inbox::UnpackKey(s.key);
     c.adhoc = k.questId != 0 && k.objective >= 0 && k.questStatus == manager_inbox::kQuestIncomplete && !k.objDone;
     if (wish && manager_inbox::Fresh(wish->receivedMs, nowMs, staleMs) && wish->wish.questId)
@@ -1054,6 +1221,32 @@ struct MinuteCounts
     std::uint64_t probeRej[ai::lead_probe::kRejects] = {};
     // twow-repo#627 keep-together (QuestGroups.Manager.KeepTogether): the bots' counts, increments, filled and printed only with the key on.
     ai::keep_together::Counts keep;
+    // twow-repo#751 part A (T34; plan section 4, design note v0.2 section 5, v0.3 section 7): the DUNGEON counts, not in Cnt (the
+    // minute / minute2 loops stay as they are), printed by AppendDungeon only with the Dungeon type on. Increments, except
+    // dungeonNearEntrance (the largest scan of the minute, distinct bots; dungeon_live is the gate at the line).
+    std::uint64_t dungeonFormed = 0;
+    std::uint64_t dungeonRejectComp = 0;
+    std::uint64_t dungeonRejectLevel = 0;
+    std::uint64_t dungeonRejectFar = 0;
+    std::uint64_t dungeonNearEntrance = 0;
+    std::uint64_t dungeonReady = 0;
+    std::uint64_t dungeonReadyRetry = 0;
+    std::uint64_t dungeonEntryEnter = 0;     // the bots' entrance triggers fired, attempts (DungeonBotCounts)
+    std::uint64_t dungeonEntryInside = 0;    // members whose status first showed the dungeon map after Ready
+    std::uint64_t dungeonEntrySplit = 0;     // dungeon_inside lines with instance != leader_instance, both known (OB-10 Q-B)
+    std::uint64_t dungeonHoldOn = 0;
+    std::uint64_t dungeonHoldOff = 0;
+    std::uint64_t dungeonExitStuck = 0;      // members still inside after the homebind fallback, or left inside by a switch-off
+                                             // the handler could not take (switch_off_inside, OB-10 Q-A; expected 0)
+    std::uint64_t dungeonExitDead = 0;       // members dead inside on the exit leg (once per member)
+    std::uint64_t dungeonLegReject = 0;      // Update acks refused with kAckReasonLegUnknown (the bot could not decode the leg)
+    std::uint64_t dungeonOff = 0;            // Enter / Update acks refused with kAckReasonDungeonOff (the bot's gate off)
+    std::uint64_t dungeonStaleRunEnd = 0;    // a RunEnd of no READY group of the manager (and not a swept one)
+    std::uint64_t dungeonGonePosted = 0;
+    std::uint64_t dungeonGoneRepost = 0;     // a RunEnd for a swept group: its Disbanded posted again
+    std::uint64_t dungeonDisband[kDungeonEnds] = {};
+    std::uint64_t dungeonStaleStarted = 0;   // review rm 9: a Started of no READY group (its own count, not stale_runend)
+    std::uint64_t dungeonLegResend = 0;      // a refused leg sent again (rb-1, rv 2: throttled, at most 3 per leg)
 };
 
 // "[GroupMgr] minute types= passes= cand_adhoc= ... owned=": fixed fields, increments except the stands (types, groups,
@@ -1146,6 +1339,59 @@ inline int AppendKeep(char* buf, std::size_t size, int n, MinuteCounts const& m)
     return n;
 }
 
+// twow-repo#751 part A (T34): one " <prefix><name>=<value>" field appended whole or not at all (the line is cut only at a
+// field boundary, plan section 4). The first field that does not fit closes the line: returns size, so no later field follows.
+inline int AppendDungeonField(char* buf, std::size_t size, int n, char const* prefix, char const* name, std::uint64_t value)
+{
+    if (n < 0 || std::size_t(n) >= size)
+        return n;
+    char field[96];
+    int const k = std::snprintf(field, sizeof(field), " %s%s=%llu", prefix, name, (unsigned long long)value);
+    if (k <= 0 || std::size_t(k) >= sizeof(field) || std::size_t(n) + std::size_t(k) >= size)
+        return int(size);
+    std::memcpy(buf + n, field, std::size_t(k) + 1);
+    return n + k;
+}
+
+// twow-repo#751 part A (T34; plan section 4, design note v0.2 section 5, v0.3 section 7; OB-10 Q10 (a)): appended to the minute2
+// line after every other tail, only while the Dungeon type is on or was on in this minute / DUNGEON groups are still held
+// (review rm 8: a switch-off keeps the tail until they are gone; key 0 never calls it: the line as before). n = the line's
+// length so far. Order fixed: dungeon_live= (the gate at the line, 0/1) dungeon_formed=
+// dungeon_reject_comp= dungeon_reject_level= dungeon_reject_far= dungeon_near_entrance= (the largest scan of the minute)
+// dungeon_ready= dungeon_ready_retry= dungeon_entry_enter= dungeon_entry_inside= dungeon_entry_split= dungeon_hold_on=
+// dungeon_hold_off= dungeon_exit_stuck= dungeon_exit_dead= dungeon_leg_reject= dungeon_off= dungeon_stale_runend=
+// dungeon_gone_posted= dungeon_gone_repost= dungeon_disband_<bucket>= (DungeonGroupPolicy.h order), then appended (review
+// rm 9 / rb-1) dungeon_stale_started= dungeon_leg_resend=. Whole fields only: with every other tail on the line may end
+// early, at a field boundary below 2048 characters.
+inline int AppendDungeon(char* buf, std::size_t size, int n, MinuteCounts const& m, bool live)
+{
+    n = AppendDungeonField(buf, size, n, "dungeon_", "live", live ? 1u : 0u);
+    n = AppendDungeonField(buf, size, n, "dungeon_", "formed", m.dungeonFormed);
+    n = AppendDungeonField(buf, size, n, "dungeon_", "reject_comp", m.dungeonRejectComp);
+    n = AppendDungeonField(buf, size, n, "dungeon_", "reject_level", m.dungeonRejectLevel);
+    n = AppendDungeonField(buf, size, n, "dungeon_", "reject_far", m.dungeonRejectFar);
+    n = AppendDungeonField(buf, size, n, "dungeon_", "near_entrance", m.dungeonNearEntrance);
+    n = AppendDungeonField(buf, size, n, "dungeon_", "ready", m.dungeonReady);
+    n = AppendDungeonField(buf, size, n, "dungeon_", "ready_retry", m.dungeonReadyRetry);
+    n = AppendDungeonField(buf, size, n, "dungeon_", "entry_enter", m.dungeonEntryEnter);
+    n = AppendDungeonField(buf, size, n, "dungeon_", "entry_inside", m.dungeonEntryInside);
+    n = AppendDungeonField(buf, size, n, "dungeon_", "entry_split", m.dungeonEntrySplit);
+    n = AppendDungeonField(buf, size, n, "dungeon_", "hold_on", m.dungeonHoldOn);
+    n = AppendDungeonField(buf, size, n, "dungeon_", "hold_off", m.dungeonHoldOff);
+    n = AppendDungeonField(buf, size, n, "dungeon_", "exit_stuck", m.dungeonExitStuck);
+    n = AppendDungeonField(buf, size, n, "dungeon_", "exit_dead", m.dungeonExitDead);
+    n = AppendDungeonField(buf, size, n, "dungeon_", "leg_reject", m.dungeonLegReject);
+    n = AppendDungeonField(buf, size, n, "dungeon_", "off", m.dungeonOff);
+    n = AppendDungeonField(buf, size, n, "dungeon_", "stale_runend", m.dungeonStaleRunEnd);
+    n = AppendDungeonField(buf, size, n, "dungeon_", "gone_posted", m.dungeonGonePosted);
+    n = AppendDungeonField(buf, size, n, "dungeon_", "gone_repost", m.dungeonGoneRepost);
+    for (std::size_t i = 0; i < kDungeonEnds; ++i)
+        n = AppendDungeonField(buf, size, n, "dungeon_disband_", DungeonEndName(DungeonEnd(i)), m.dungeonDisband[i]);
+    n = AppendDungeonField(buf, size, n, "dungeon_", "stale_started", m.dungeonStaleStarted);
+    n = AppendDungeonField(buf, size, n, "dungeon_", "leg_resend", m.dungeonLegResend);
+    return n;
+}
+
 // The group serial after last (design 3.2, 9b R3). The directive carries only its low 16 bits (b16-31), so a value whose low
 // 16 bits are 0 (the view's "no live membership") or still in use (inUse: a group in the registry, an open Exit) is skipped.
 // Terminates: far fewer than 65535 groups and Exits are ever held at once.
@@ -1223,6 +1469,23 @@ public:
             minute_.keep.waitMs += in.keep.waitMs;
             minute_.keep.leashOff += in.keep.leashOff;
         }
+        // twow-repo#751 part A (T34, plan 2.3): this pass's DUNGEON gate (forming, Ready) and type (the end rules, the minute2
+        // fields, the cold-start orphan rule); the Io for Sweep's Disbanded post; the bots' entry counts (type on only).
+        dungeonTypeOn_ = TypeOn(r.types, GroupType::Dungeon);
+        dungeonOn_ = r.dungeonOn && dungeonTypeOn_;   // fail closed: never live without the type
+        statusSec_ = r.statusSeconds;                  // the exit wait (DungeonExitWaitSec, review rm 7)
+        if (dungeonTypeOn_ || HoldsDungeon())
+            dungeonTail_ = true;                       // review rm 8: the minute2 tail of this minute (latched before Sweep)
+        passIo_ = &io;
+        if (!coldStarted_)
+        {
+            coldStarted_ = true;
+            coldStartSec_ = in.nowSec;
+        }
+        if (!orphanCores_.empty() && !OrphanWindow())
+            orphanCores_.clear();
+        if (dungeonTypeOn_)
+            minute_.dungeonEntryEnter += in.dungeonBot.entryEnter;
         // T33-1: the lever's inputs of this pass (the manager clock, the leg = RendezvousMinutes); after an off gap the open
         // meetings get a fresh deadline (2.5) - no deadline or end rule runs in a resumed pass anyway.
         gatherNow_ = in.gather;
@@ -1234,8 +1497,10 @@ public:
         Count(Cnt::Passes);
         ApplyOutcomes(in, io);
         ApplyAcks(in, r, io);
+        ApplyRunEnds(in, io);   // twow-repo#751 part A (T34): part B's Started / RunEnd, resumed passes too
         GapRule(in, r, io);
         ConfirmEdges(in, r, io);
+        DungeonRun(in, io);     // twow-repo#751 part A (T34): Ready, the legs, the hold, the way out (DUNGEON groups only)
         if (!in.resumed)
             Deadlines(r, io);
         if (!in.resumed)
@@ -1246,10 +1511,23 @@ public:
         lastPassMs_ = in.nowMs;
         passed_ = true;
         MinuteLine(in, r, io);
+        passIo_ = nullptr;
     }
 
     // The call site keeps the pass while anything is held (groups, an open Exit, a block): the switch-off path (2.8, M1).
-    bool HasGroups() const { return !groups_.empty() || !bots_.empty(); }
+    // twow-repo#751 part A (T34, review rm 4): a group-gone post still waiting for a member's leave counts as held.
+    bool HasGroups() const { return !groups_.empty() || !bots_.empty() || !goneWait_.empty(); }
+
+    // twow-repo#751 part A (T34, review rm 8): a DUNGEON group held, or its group-gone post waiting (never with key 0).
+    bool HoldsDungeon() const
+    {
+        if (!goneWait_.empty())
+            return true;
+        for (auto const& entry : groups_)
+            if (entry.second.type == GroupType::Dungeon)
+                return true;
+        return false;
+    }
 
     // Each pass but a resumed one (world thread): bots no longer in the bot map are forgotten (logout, release; no op possible).
     template <typename Present>
@@ -1304,6 +1582,8 @@ public:
     std::uint64_t TotalLeave(EndReason r) const { return totalLeave_[std::size_t(r)]; }
     std::uint32_t QuestAttempts(std::uint32_t low, std::uint32_t questId) const { return questQueue_.Attempts(low, questId); }
     bool QuestCooldown(std::uint32_t low, std::uint32_t questId, std::uint32_t nowSec) const { return QuestBlocked(low, questId, nowSec, 0); }
+    // twow-repo#751 part A (T34, review rv 5): the bots in their DUNGEON retry cooldown (the minute sweep drops expired ones).
+    std::size_t DungeonCooldowns() const { return dungeonCooldown_.size(); }
 
 private:
     // ---- counting and lines ----
@@ -1521,6 +1801,14 @@ private:
             Member* m = nullptr;
             ManagedGroup* g = exitAck ? nullptr : GroupOf(a.low, &m);
             bool const enterAck = g && m->state == MemberState::Directed && a.seq == m->enterSeq;
+            // twow-repo#751 part A (T34, design note v0.3 section 2, CLI-Projekt 4): the ack of a DUNGEON leg Update, matched by
+            // the seq of the member's last Update (an older Update's ack is superseded: ack_stale below). It changes no ack, role
+            // or member state.
+            if (!exitAck && !enterAck && g && m->updateSeq && a.seq == m->updateSeq)
+            {
+                UpdateAck(*g, *m, a, io);
+                continue;
+            }
             if (!exitAck && !enterAck)
             {
                 Count(Cnt::AckStale);   // superseded or unknown (R4), any state: counted, nothing else
@@ -1560,9 +1848,192 @@ private:
                 continue;
             }
             Count(Cnt::AckRef);
+            if (a.reason == kAckReasonDungeonOff)   // twow-repo#751 part A (T34): the bot's Dungeon gate off (minute2, type on)
+                ++minute_.dungeonOff;
             EndMember(*g, *m, EndReason::AckRefused, io, true);
         }
         (void)r;
+    }
+
+    // twow-repo#751 part A (T34): received / applied / refused of a leg Update. A refusal is counted (kAckReasonLegUnknown =
+    // dungeon_leg_reject, kAckReasonDungeonOff = dungeon_off) and ends nothing: the bot did not move for that leg (fail closed).
+    // twow-repo#751 part A (T34, review rb-1 / rv 2-3): any other refusal (a denied point write, the bot not in GROUP) left
+    // the bot on its old leg - legRefused remembers the refused leg (m.leg, the leg of the Update this ack answers), and DungeonRun / DungeonExit
+    // send that leg again when LegResendDue. 3/22 arbiter_off: nothing is sent again (the handler takes no directive). The
+    // member's state, ack and role stay as they are (CLI-Projekt 4).
+    void UpdateAck(ManagedGroup& g, Member& m, Ack const& a, Io& io)
+    {
+        if (a.state == manager_inbox::kAckReceived)
+        {
+            Count(Cnt::AckRcv);
+            return;
+        }
+        AckLine(io, g.serial, a, Verb::Update, now_ - m.updateSentMs);
+        m.updateSeq = 0;   // answered
+        if (a.state == manager_inbox::kAckApplied)
+        {
+            Count(Cnt::AckApp);
+            return;
+        }
+        Count(Cnt::AckRef);
+        if (a.reason == kAckReasonLegUnknown)
+            ++minute_.dungeonLegReject;
+        else if (a.reason == kAckReasonDungeonOff)
+            ++minute_.dungeonOff;
+        else if (a.reason != kAckReasonArbiterOff)
+            m.legRefused = m.leg;
+    }
+
+    // twow-repo#751 part A (T34, review rv 2): a refused leg goes out again only while it is still the member's leg, at most
+    // kLegResendMax times per member and leg, and at least one status period after its last Update (a bot that keeps refusing gives a few
+    // lines, not one Update per pass).
+    bool LegResendDue(Member const& m) const
+    {
+        return m.legRefused != 0 && m.legRefused == m.leg && m.legResends < kLegResendMax &&
+            std::uint32_t(now_ - m.updateSentMs) >= statusSec_ * 1000u;
+    }
+
+    // ---- twow-repo#751 part A (T34): part B's Started and RunEnd (design note v0.2 section 1, v0.3 sections 5-6) ----
+    // The READY group of exactly this core group id and full serial (0 = none).
+    ManagedGroup* FindRun(std::uint32_t core, std::uint32_t serial)
+    {
+        auto const it = groups_.find(serial);
+        if (it == groups_.end())
+            return nullptr;
+        ManagedGroup& g = it->second;
+        return g.type == GroupType::Dungeon && g.readyPosted && core && g.coreGroupId == core ? &g : nullptr;
+    }
+
+    // Started arms the hold (the leg-4 Updates go out in DungeonRun; the hold is on once all are posted). A Started after its
+    // RunEnd or for an ending group arms nothing. Any RunEnd of the pair releases the hold (a late one after part B's timeout
+    // too) and starts the way out; a duplicate does nothing. A RunEnd of a swept group posts its Disbanded again (one whose
+    // Disbanded still waits: nothing); anything else is stale (counted, no line; a stale Started: dungeon_stale_started). The
+    // first RunEnd of a group on its switch-off way out is stale too, with one dungeon_run_end line (stale=1, B's bucket as
+    // b_bucket, the group's bucket kept).
+    void ApplyRunEnds(PassInput const& in, Io& io)
+    {
+        if (in.started)
+            for (RunStartedIn const& s : *in.started)
+            {
+                ManagedGroup* g = FindRun(s.core, s.serial);
+                if (!g)
+                    ++minute_.dungeonStaleStarted;   // review rm 9: its own count (not stale_runend)
+                else if (!g->runEnded && g->state != GroupState::Ending)
+                    g->started = true;
+            }
+        if (!in.runEnds)
+            return;
+        for (RunEndIn const& e : *in.runEnds)
+        {
+            ManagedGroup* g = FindRun(e.core, e.serial);
+            if (g)
+            {
+                // twow-repo#751 part A (T34, review rv 5, CLI-GRP 06.12.2026): the first RunEnd after a switch-off way out
+                // (its bucket is A's switch_off: B's buckets never map there) is stale - counted, one line, the bucket kept.
+                if (g->switchOffExit && g->dEnd == DungeonEnd::SwitchOff && !g->switchOffRunEnd)
+                {
+                    g->switchOffRunEnd = true;
+                    ++minute_.dungeonStaleRunEnd;
+                    char line[224];
+                    std::snprintf(line, sizeof(line),
+                        "[GroupMgr] event=dungeon_run_end group=%u core=%u bucket=%s started=%u stale=1 b_bucket=%s", g->serial,
+                        g->coreGroupId, DungeonEndName(g->dEnd), g->started ? 1u : 0u,
+                        DungeonEndName(e.bucket < DungeonEnd::Count ? e.bucket : DungeonEnd::Other));
+                    Emit(io, line);
+                    continue;
+                }
+                if (g->runEnded || g->state == GroupState::Ending)
+                    continue;
+                g->runEnded = true;
+                g->dEnd = e.bucket < DungeonEnd::Count ? e.bucket : DungeonEnd::Other;
+                g->exitSinceSec = nowSec_;
+                g->exitSinceMs = now_;
+                g->leg = std::uint8_t(DungeonLeg::Exit);
+                char line[192];
+                std::snprintf(line, sizeof(line), "[GroupMgr] event=dungeon_run_end group=%u core=%u bucket=%s started=%u",
+                    g->serial, g->coreGroupId, DungeonEndName(g->dEnd), g->started ? 1u : 0u);
+                Emit(io, line);
+                HoldOff(*g, io);
+                continue;
+            }
+            if (GoneWaiting(e.core, e.serial))
+                continue;   // review rm 4: its group-gone post is still waiting for a member's leave and comes anyway
+            if (Gone(e.core, e.serial))
+            {
+                io.PostRunGone(e.core, e.serial);
+                ++minute_.dungeonGoneRepost;
+                continue;
+            }
+            ++minute_.dungeonStaleRunEnd;
+        }
+    }
+
+    void HoldOff(ManagedGroup& g, Io& io)
+    {
+        if (!g.holdOn)
+            return;
+        g.holdOn = false;
+        ++minute_.dungeonHoldOff;
+        HoldLine(g, "off", io);
+    }
+
+    void HoldLine(ManagedGroup const& g, char const* state, Io& io)
+    {
+        char line[160];
+        std::snprintf(line, sizeof(line), "[GroupMgr] event=dungeon_hold group=%u core=%u state=%s", g.serial, g.coreGroupId, state);
+        Emit(io, line);
+    }
+
+    // twow-repo#751 part A (T34, review rm 4): part B resets the instance once every member is out of the core group. A member
+    // marked Left with staleGroupId == the core (leave_unconfirmed: its leave op never confirmed) may still be in it, so the
+    // swept READY group's Disbanded waits until that edge clears (Sweep) or kLeaveConfirmMs has passed.
+    struct GoneWait
+    {
+        std::uint32_t core = 0;
+        std::uint32_t serial = 0;
+        std::uint32_t sinceMs = 0;
+    };
+
+    bool StaleIn(std::uint32_t core) const
+    {
+        if (!core)
+            return false;
+        for (auto const& entry : bots_)
+            if (entry.second.staleGroupId == core)
+                return true;
+        return false;
+    }
+
+    bool GoneWaiting(std::uint32_t core, std::uint32_t serial) const
+    {
+        for (GoneWait const& w : goneWait_)
+            if (w.core == core && w.serial == serial)
+                return true;
+        return false;
+    }
+
+    void PostGone(std::uint32_t core, std::uint32_t serial)
+    {
+        if (passIo_)
+            passIo_->PostRunGone(core, serial);
+        ++minute_.dungeonGonePosted;
+        NoteGone(core, serial);
+    }
+
+    // The swept READY pairs (the last kGoneKept), for a RunEnd that comes after the group is gone.
+    void NoteGone(std::uint32_t core, std::uint32_t serial)
+    {
+        gone_[goneNext_] = (std::uint64_t(core) << 32) | serial;
+        goneNext_ = (goneNext_ + 1) % kGoneKept;
+    }
+
+    bool Gone(std::uint32_t core, std::uint32_t serial) const
+    {
+        std::uint64_t const key = (std::uint64_t(core) << 32) | serial;
+        for (std::uint64_t const g : gone_)
+            if (core && g == key)
+                return true;
+        return false;
     }
 
     // T30-1b (G2, agreed with CLI-Projekt 10.11.): the bot left the GROUP mode itself (ack state 4, seq 0, the serial it held in
@@ -1602,6 +2073,12 @@ private:
                 g.phaseSinceSec = nowSec_;
                 if (g.state == GroupState::Forming)
                     g.createdSec = nowSec_;   // kFormingMaxSec counts from the resume
+                if (g.runEnded)
+                {
+                    // twow-repo#751 part A (T34, review rm 2): the statuses were cleared, so the way out waits afresh.
+                    g.exitSinceSec = nowSec_;
+                    g.exitSinceMs = now_;
+                }
                 g.realPlayerSinceMs = 0;
                 for (Member& m : g.m)
                 {
@@ -1613,6 +2090,8 @@ private:
                         m.sentMs = now_;
                     if (m.leaveMs)
                         m.leaveMs = now_;
+                    if (m.exitLegMs)
+                        m.exitLegMs = now_;   // twow-repo#751 part A (T34): its exit wait from the resume
                     m.addedMs = now_;
                     m.outOfRangeSince = 0;
                     m.levelWindowSince = 0;
@@ -1788,6 +2267,370 @@ private:
         Emit(io, line);
         if (g.meetLever)
             OpenMeeting(g, io);
+    }
+
+    // ---- (5c) twow-repo#751 part A (T34): the DUNGEON run (design note v0.2 sections 1-3, v0.3 sections 1-6) ----
+    // Every pass (a resumed one too), after the confirmations: the Ready post, the group's leg and its Updates, the hold, the
+    // way out. Only DUNGEON groups (none ever while the Dungeon type was off). The manager reads only the posted snapshots.
+    static bool LiveMember(Member const& m)
+    {
+        return m.state == MemberState::Joined || m.state == MemberState::Directed || m.state == MemberState::Acked;
+    }
+
+    void DungeonRun(PassInput const& in, Io& io)
+    {
+        for (auto& entry : groups_)
+        {
+            ManagedGroup& g = entry.second;
+            if (g.type != GroupType::Dungeon || g.state == GroupState::Ending)
+                continue;
+            if (!g.readyPosted && !DungeonReady(g, in, io))
+                continue;
+            DungeonInside(g, in, io);   // twow-repo#751 part A (T34, OB-10 Q-B): before the way out too (first seen after the RunEnd)
+            if (g.runEnded)
+            {
+                DungeonExit(g, in, io);
+                continue;
+            }
+            // twow-repo#751 part A (T34, review rv 4, CLI-GRP 06.12.2026): the gate dropped in this pass (EndRules decides the
+            // switch-off after this): no forward leg, no Update, no hold change - no entry leg a second before leg 4 or 5.
+            if (!dungeonOn_)
+                continue;
+            // The leg only moves forward: Meeting (Ready) -> Wave1 (the leader's status at the meeting point) -> Wave2 (the
+            // leader's status on the dungeon map: the others enter only after the leader, never on a timer) -> Hold (Started).
+            manager_inbox::StatusSnapshot const* const ls = FindStatus(in.status, g.leaderLow);
+            std::uint8_t leg = g.leg;
+            if (g.started)
+                leg = std::uint8_t(DungeonLeg::Hold);
+            else if (ls && ls->mapId == g.dungeonMap)
+                leg = std::max<std::uint8_t>(leg, std::uint8_t(DungeonLeg::Wave2));
+            else if (ls && ls->mapId == g.meetingMap &&
+                Dist2d(ls->x, ls->y, g.meetX, g.meetY) <= kEntryArriveRadius * kEntryArriveRadius)
+                leg = std::max<std::uint8_t>(leg, std::uint8_t(DungeonLeg::Wave1));
+            g.leg = leg;
+            // The leg to every member that does not have it yet; a failed post (a full ring) goes out again next pass. A refused
+            // leg goes out again only when LegResendDue (review rv 2-3); that resend does not decide the hold.
+            bool all = true;
+            for (Member& m : g.m)
+            {
+                if (!LiveMember(m))
+                    continue;
+                if (m.leg != g.leg)
+                    all = SendLeg(g, m, g.leg, io) && all;
+                else if (LegResendDue(m))
+                    SendLeg(g, m, m.leg, io);
+            }
+            // Hold timing (OB-10 (3)): on only when Started was drained AND the leg-4 Update was posted to ALL members.
+            if (g.started && all && !g.holdOn)
+            {
+                g.holdOn = true;
+                ++minute_.dungeonHoldOn;
+                HoldLine(g, "on", io);
+            }
+        }
+    }
+
+    // Ready (plan 2.3 / design note v0.2 section 1): 5 members acked, the core group confirmed, the leader's fresh edge shows 5
+    // members and no raid, the gate live. Part B's box full: again next pass (dungeon_ready_retry). Travel follows Ready.
+    bool DungeonReady(ManagedGroup& g, PassInput const& in, Io& io)
+    {
+        if (!dungeonOn_ || g.m.size() != kDungeonSize || !g.coreGroupId)
+            return false;
+        for (Member const& m : g.m)
+            if (m.state != MemberState::Acked)
+                return false;
+        manager_inbox::EdgeSnapshot const* const e = FindEdge(in.edges, g.leaderLow);
+        if (!e || !Fresh(e->receivedMs) || e->edge.groupId != g.coreGroupId || e->edge.members != kDungeonSize || e->edge.raid)
+            return false;
+        if (!io.PostRunReady(g.coreGroupId, g.serial, g.leaderLow, g.dungeonMap, g.minLevel, g.maxLevel))
+        {
+            ++minute_.dungeonReadyRetry;
+            return false;
+        }
+        g.readyPosted = true;
+        g.readySec = nowSec_;
+        g.leg = std::uint8_t(DungeonLeg::Meeting);
+        ++minute_.dungeonReady;
+        char line[192];
+        std::snprintf(line, sizeof(line), "[GroupMgr] event=dungeon_ready group=%u core=%u leader=%u map=%u min=%u max=%u", g.serial,
+            g.coreGroupId, g.leaderLow, g.dungeonMap, g.minLevel, g.maxLevel);
+        Emit(io, line);
+        return true;
+    }
+
+    // twow-repo#751 part A (T34, OB-10 Q-B + 1a 06.12.2026): the instance a member's own posts show on the dungeon map, 0 =
+    // unknown. The Status carries no instance id (its 32-byte Event has no free field); the bot's GatherPlace does (the raw
+    // instance id, posted right after its status while Gather is on, and at Gather 0 by a held DUNGEON member while the gate
+    // is live), so it counts only on the dungeon map and not older than that status. No place in the pass: unknown, no split.
+    static std::uint32_t DungeonInstanceOf(PassInput const& in, std::uint32_t low, manager_inbox::StatusSnapshot const& s,
+        std::uint32_t dungeonMap)
+    {
+        if (!in.places || s.mapId != dungeonMap)
+            return 0;
+        auto const it = in.places->find(low);
+        if (it == in.places->end() || it->second.place.mapId != dungeonMap || After(s.receivedMs, it->second.receivedMs))
+            return 0;
+        return it->second.place.instanceId;
+    }
+
+    // twow-repo#751 part A (T34, OB-10 Q-B 06.12.2026): once per member, in the first pass after Ready its status shows the dungeon map -
+    // dungeon_entry_inside and one dungeon_inside line with its instance and the leader's from the same pass (leader_instance
+    // unknown without a fresh leader status on the dungeon map). Both known and different: dungeon_entry_split (reported,
+    // never corrected); an unknown instance is never a split.
+    void DungeonInside(ManagedGroup& g, PassInput const& in, Io& io)
+    {
+        bool leaderRead = false;
+        std::uint32_t leaderInstance = 0;
+        for (Member& m : g.m)
+        {
+            manager_inbox::StatusSnapshot const* const s = LiveMember(m) && !m.insideSeen ? FindStatus(in.status, m.low) : nullptr;
+            if (!s || s->mapId != g.dungeonMap)
+                continue;
+            m.insideSeen = true;
+            ++minute_.dungeonEntryInside;
+            if (!leaderRead)
+            {
+                leaderRead = true;
+                manager_inbox::StatusSnapshot const* const ls = FindStatus(in.status, g.leaderLow);
+                if (ls && Fresh(ls->receivedMs))
+                    leaderInstance = DungeonInstanceOf(in, g.leaderLow, *ls, g.dungeonMap);
+            }
+            std::uint32_t const instance = DungeonInstanceOf(in, m.low, *s, g.dungeonMap);
+            if (EntrySplit(s->mapId, instance, g.dungeonMap, leaderInstance))
+                ++minute_.dungeonEntrySplit;
+            char inst[16] = "unknown";
+            char leaderInst[16] = "unknown";
+            if (instance)
+                std::snprintf(inst, sizeof(inst), "%u", instance);
+            if (leaderInstance)
+                std::snprintf(leaderInst, sizeof(leaderInst), "%u", leaderInstance);
+            char line[224];
+            std::snprintf(line, sizeof(line), "[GroupMgr] event=dungeon_inside group=%u serial=%u bot=%u map=%u instance=%s leader_instance=%s",
+                g.coreGroupId, g.serial, m.low, s->mapId, inst, leaderInst);
+            Emit(io, line);
+        }
+    }
+
+    // One leg Update (verb 2, design note v0.3 sections 1-3): the same serial, only the leg, the anchor and c change. Legs 1-3:
+    // the meeting point in front of the portal and c = the entrance trigger; leg 4 (hold): the dungeon map, c = 0; leg 5 (exit):
+    // the exit trigger inside and c = its id. False = not delivered (no state change; the caller posts it again next pass).
+    bool SendLeg(ManagedGroup& g, Member& m, std::uint8_t leg, Io& io)
+    {
+        DirectiveBits d;
+        d.verb = Verb::Update;
+        d.type = g.type;
+        d.objective = g.objective;
+        d.serial = std::uint16_t(g.serial);
+        d.leg = leg;
+        std::uint32_t trigger = g.entranceTrigger;
+        std::uint32_t map = g.meetingMap;
+        float x = g.meetX;
+        float y = g.meetY;
+        if (leg == std::uint8_t(DungeonLeg::Hold) || leg == std::uint8_t(DungeonLeg::Exit))
+        {
+            bool const exit = leg == std::uint8_t(DungeonLeg::Exit);
+            trigger = exit ? g.exitTrigger : 0u;
+            map = g.dungeonMap;
+            x = exit ? g.exitX : 0.0f;
+            y = exit ? g.exitY : 0.0f;
+        }
+        std::uint32_t const seq = NextSeq();
+        bool const ok = io.PostDirective(m.low, MakeDirective(seq, d, trigger, map, x, y, now_));
+        char line[256];
+        std::snprintf(line, sizeof(line), "[GroupMgr] event=directive group=%u bot=%u seq=%u verb=%s type=%s leg=%s trigger=%u map=%u result=%s",
+            g.serial, m.low, seq, VerbName(d.verb), TypeName(g.type), DungeonLegName(DungeonLegOf(g.type, leg)), trigger, map,
+            ok ? "posted" : "dropped");
+        Emit(io, line);
+        if (!ok)
+        {
+            Count(Cnt::DirDropped);
+            return false;
+        }
+        Count(Cnt::DirSent);
+        // twow-repo#751 part A (T34, review rv 2-3): the refused leg again is a resend (counted, at most kLegResendMax per leg); any other leg starts
+        // its own count. A resent leg 5 keeps the exit wait of the first one.
+        bool const resend = m.legRefused != 0 && m.legRefused == leg;
+        m.legRefused = 0;
+        if (resend)
+        {
+            ++m.legResends;
+            ++minute_.dungeonLegResend;
+        }
+        else
+            m.legResends = 0;
+        m.leg = leg;
+        m.updateSeq = seq;
+        m.updateSentMs = now_;
+        if (leg == std::uint8_t(DungeonLeg::Exit) && !resend)
+            m.exitLegMs = manager_inbox::PostStamp(now_);   // review rm 7: its exit wait starts here
+        return true;
+    }
+
+    // The way out (design note v0.3 section 6, OB-10 #1333 point; review rm 2/3/7, rb-1), every pass after the RunEnd:
+    // - a member whose latest status shows the dungeon map gets the leg-5 Update (a dead one counted once, dungeon_exit_dead;
+    //   its own death and release logic first); a member not shown inside (no status included) that still has an entry leg
+    //   (1-3) gets leg 4 (hold: no move, no portal); a leg 5 is never taken back to 4, a refused one included. A refused leg
+    //   goes out again only when LegResendDue (review rv 2-3), and a resent leg 5 keeps its exit wait.
+    // - OB-10 Q-A (a): the same way out after a mid-run switch-off the handler can still take (switchOffExit); its end is
+    //   switch_off.
+    // - Out are only members that left (Left / Leaving) or whose status received after the RunEnd shows another map. A member
+    //   without a status (a resume cleared the tables, a silent bot inside) is pending.
+    // - A pending member is waited for DungeonExitWaitSec from its last leg-5 Update (none: from the RunEnd); the whole way
+    //   out at most DungeonExitCapSec from the RunEnd. All out, or all waits over: the group ends (dungeon_run_end, the
+    //   RunEnd's bucket) -> leaves -> Sweep -> Disbanded. Members still shown inside then: dungeon_exit_stuck (expected 0,
+    //   > 0 = FINDING). Never in a resumed pass (M16: no end rule there).
+    void DungeonExit(ManagedGroup& g, PassInput const& in, Io& io)
+    {
+        std::uint32_t pending = 0;
+        std::uint32_t inside = 0;
+        std::uint32_t unknown = 0;
+        bool waiting = false;
+        std::uint32_t const waitMs = DungeonExitWaitSec(statusSec_) * 1000u;
+        for (Member& m : g.m)
+        {
+            if (!LiveMember(m))
+                continue;
+            manager_inbox::StatusSnapshot const* const s = FindStatus(in.status, m.low);
+            bool const showsInside = s && s->mapId == g.dungeonMap;
+            if (showsInside)
+            {
+                ++inside;
+                if (!manager_inbox::UnpackFlags(s->flags).alive && !m.exitDeadSeen)
+                {
+                    m.exitDeadSeen = true;
+                    ++minute_.dungeonExitDead;
+                }
+            }
+            if (showsInside && m.leg != std::uint8_t(DungeonLeg::Exit))
+                SendLeg(g, m, std::uint8_t(DungeonLeg::Exit), io);
+            else if (!showsInside && m.leg != std::uint8_t(DungeonLeg::Hold) && m.leg != std::uint8_t(DungeonLeg::Exit))
+                SendLeg(g, m, std::uint8_t(DungeonLeg::Hold), io);
+            else if ((showsInside || m.leg != std::uint8_t(DungeonLeg::Exit)) && LegResendDue(m))
+                SendLeg(g, m, m.leg, io);   // review rv 2-3: the refused leg (a leg 5 stays 5, only while shown inside), throttled
+            if (s && !showsInside && After(s->receivedMs, g.exitSinceMs))
+                continue;   // out
+            ++pending;
+            unknown += s ? 0u : 1u;
+            std::uint32_t const since = m.exitLegMs ? m.exitLegMs : g.exitSinceMs;
+            if (std::uint32_t(now_ - since) <= waitMs)
+                waiting = true;
+        }
+        if (pending && waiting && nowSec_ - g.exitSinceSec <= DungeonExitCapSec(statusSec_))
+            return;
+        if (in.resumed)
+            return;   // M16: no end in a resumed pass (the resume restarted the exit clocks, GapRule)
+        if (inside || unknown)
+        {
+            minute_.dungeonExitStuck += inside;
+            char line[192];
+            std::snprintf(line, sizeof(line), "[GroupMgr] event=dungeon_exit_stuck group=%u core=%u inside=%u unknown=%u", g.serial,
+                g.coreGroupId, inside, unknown);
+            Emit(io, line);
+        }
+        EndGroup(g, g.switchOffExit ? EndReason::SwitchOff : EndReason::DungeonRunEnd, io);
+    }
+
+    // The DUNGEON end rules (plan 2.3, design note v0.2 sections 1 and 3; before the generic size / supervisor / QUEST rules:
+    // inside an instance the statuses may go quiet and the leader's map changes). Before Ready: a lost member (no refill, OB-10
+    // Q11) or kDungeonReadyMaxSec -> not_ready (review rm 6: this 300 s deadline wins, a forming DUNGEON group has no
+    // kFormingMaxSec, Deadlines). After Ready, before Started: the entry leg past kDungeonEntryLegSec -> not_ready (timeout).
+    // After Ready only kDungeonRunMaxSec -> no_run_end; everything else is part B's word (RunEnd).
+    void DungeonRules(ManagedGroup& g, Io& io)
+    {
+        if (!g.readyPosted)
+        {
+            bool lost = false;
+            for (Member const& m : g.m)
+                lost = lost || m.state == MemberState::Leaving || m.state == MemberState::Left;
+            if (lost || nowSec_ - g.createdSec > kDungeonReadyMaxSec)
+            {
+                g.dEnd = lost ? DungeonEnd::NotReadyLost : DungeonEnd::NotReadyTimeout;
+                EndGroup(g, EndReason::DungeonNotReady, io);
+            }
+            return;
+        }
+        if (g.runEnded)
+            return;   // the way out ends it (DungeonExit)
+        if (!g.started && nowSec_ - g.readySec > kDungeonEntryLegSec)
+        {
+            g.dEnd = DungeonEnd::NotReadyTimeout;
+            EndGroup(g, EndReason::DungeonNotReady, io);
+            return;
+        }
+        if (nowSec_ - g.readySec > kDungeonRunMaxSec)
+        {
+            g.dEnd = DungeonEnd::NoRunEnd;
+            EndGroup(g, EndReason::DungeonNoRunEnd, io);
+        }
+    }
+
+    // twow-repo#751 part A (T34, OB-10 Q-A (a) 06.12.2026): the DUNGEON gate dropped after Ready (EndRules' switch-off branch, every pass
+    // while it stays off). Members whose last status shows the dungeon map are inside. With members inside:
+    // (a) the handler still takes directives - the way out as after a RunEnd (leg 5, kExitHomebindSec, the exit wait), bucket
+    //     switch_off unless part B's RunEnd came first; true = the group stays (DungeonExit ends it with switch_off);
+    // (b) the handler takes nothing - false (the end as before) and ONE line naming them, counted in dungeon_exit_stuck.
+    // The handler takes directives at arbiter 2 with the supervisor on (SupervisorGroup ChangeCheck: no type or gate fact). The
+    // engine sees that only through the live Types (LiveTypes: 0 below arbiter 2 or without a supervisor), so Types != 0 =
+    // (a), i.e. only the Dungeon bit, part B or the cohort is off; Types 0 at arbiter 2 reads like (b) (fail closed: the end as
+    // before plus the line). A switch from (a) to (b) during the way out ends it at once.
+    bool DungeonSwitchOff(ManagedGroup& g, PassInput const& in, Rules const& r, Io& io)
+    {
+        if (!g.readyPosted)
+            return false;
+        bool const handlerOn = r.types != 0;
+        if (handlerOn && g.switchOffExit)
+            return true;
+        std::uint32_t inside = 0;
+        char bots[96] = "";
+        std::size_t len = 0;
+        for (Member const& m : g.m)
+        {
+            manager_inbox::StatusSnapshot const* const s = LiveMember(m) ? FindStatus(in.status, m.low) : nullptr;
+            if (!s || s->mapId != g.dungeonMap)
+                continue;
+            ++inside;
+            if (len < sizeof(bots))
+            {
+                int const k = std::snprintf(bots + len, sizeof(bots) - len, inside > 1 ? ",%u" : "%u", m.low);
+                len = k > 0 ? std::min(sizeof(bots), len + std::size_t(k)) : sizeof(bots);
+            }
+        }
+        if (!inside)
+            return false;
+        if (handlerOn)
+        {
+            g.switchOffExit = true;
+            if (!g.runEnded)
+            {
+                g.runEnded = true;
+                g.dEnd = DungeonEnd::SwitchOff;
+                g.exitSinceSec = nowSec_;
+                g.exitSinceMs = now_;
+                g.leg = std::uint8_t(DungeonLeg::Exit);
+            }
+            HoldOff(g, io);
+            return true;
+        }
+        minute_.dungeonExitStuck += inside;
+        char line[192];
+        std::snprintf(line, sizeof(line), "[GroupMgr] state=switch_off_inside group=%u serial=%u bots=%s", g.coreGroupId, g.serial,
+            bots);
+        ++linesThisMinute_;
+        io.Line(line);   // the one line of this end: never dropped by the line budget
+        return false;
+    }
+
+    // At EndGroup of a DUNGEON group (counted once per group): an unset bucket is mapped (before Ready: not_ready_timeout for
+    // join_stale, else not_ready_lost; after Ready: other) - never an index at Count; the hold ends with the group.
+    void DungeonEnded(ManagedGroup& g, EndReason why, Io& io)
+    {
+        g.dEnd = DungeonEndOf(g.dEnd, g.readyPosted, why == EndReason::JoinStale);   // pure, unit-tested (review rm 6)
+        ++minute_.dungeonDisband[std::size_t(g.dEnd)];
+        HoldOff(g, io);
+        char line[192];
+        std::snprintf(line, sizeof(line), "[GroupMgr] event=dungeon_end group=%u core=%u reason=%s bucket=%s ready=%u", g.serial,
+            g.coreGroupId, EndReasonName(why), DungeonEndName(g.dEnd), g.readyPosted ? 1u : 0u);
+        Emit(io, line);
     }
 
     // ---- T33-1: the meeting (design T33 2.3-2.5; owner F1, F3, F7, F12-F16 = (a)) ----
@@ -2012,7 +2855,9 @@ private:
         // M2: a silent member (no posts since kStaleMs) or one in a BG queue gets no leave op at the end (2.3); it stays held
         // (staleGroupId) until its edge shows another group, and posting again from the group gets it the orphan leave.
         // A joining member (its join queued or unconfirmed) is not quiet: its leave waits for the join (RunOps).
-        bool const quiet = mayBeGrouped && (m.silent || m.bgWait) &&
+        // twow-repo#751 part A (T34, review rm 4): never for a DUNGEON member - it is silent mostly inside the instance, and part
+        // B resets only once every member really left the core group, so its leave op always goes out (the edge decides).
+        bool const quiet = mayBeGrouped && g.type != GroupType::Dungeon && (m.silent || m.bgWait) &&
             (m.state == MemberState::Joined || m.state == MemberState::Directed || m.state == MemberState::Acked);
         // F13 (a): the QUEST attempt count of S7 for S7 reasons (turned_in, or a member that turned the quest in, forgets the
         // entry like S7 DissolveGroup); the manager's own reasons only set the retry cooldown. T30-1b: bot_left_done (the bot
@@ -2032,6 +2877,10 @@ private:
             else
                 questCooldown_[(std::uint64_t(m.low) << 32) | g.questId] = nowSec_ + retryCooldownSec_;
         }
+        // twow-repo#751 part A (T34, review rm 5): a DUNGEON group that ended before Ready - its members are no DUNGEON candidate
+        // for retryCooldownSec_ (else the same five form again after kDungeonFormEverySec, join and leave churn).
+        if (g.type == GroupType::Dungeon && !g.readyPosted)
+            dungeonCooldown_[m.low] = nowSec_ + retryCooldownSec_;
         if (m.enterDelivered)
         {
             BotEntry& entry = bots_[m.low];
@@ -2075,6 +2924,8 @@ private:
         g.endReason = why;
         if (g.type == GroupType::Quest)
             NoteDeadQuest(g, why, io);   // twow-repo#627 GRP2030 lever 2
+        if (g.type == GroupType::Dungeon)
+            DungeonEnded(g, why, io);    // twow-repo#751 part A (T34): the bucket count, the hold off
         CloseMeeting(g, EndReasonName(why), io);   // T33-1: an open meeting ends with its group
         // Non-leaders first: the last leave dissolves the core group (GroupOps.cpp RunLeave).
         for (Member& m : g.m)
@@ -2156,8 +3007,11 @@ private:
                 ExitFailure(entry.first, entry.second, io);
         }
         // A group still forming after kFormingMaxSec (a join that never got its turn): it ends, nothing stays half built.
+        // twow-repo#751 part A (T34, review rm 6): not a DUNGEON group - its own Ready deadline (kDungeonReadyMaxSec, created ->
+        // Ready, DungeonRules) covers forming too, so kFormingMaxSec does not pre-empt it.
         for (auto& entry : groups_)
-            if (entry.second.state == GroupState::Forming && nowSec_ - entry.second.createdSec > kFormingMaxSec)
+            if (entry.second.state == GroupState::Forming && entry.second.type != GroupType::Dungeon &&
+                nowSec_ - entry.second.createdSec > kFormingMaxSec)
                 EndGroup(entry.second, EndReason::JoinStale, io);
         (void)r;
     }
@@ -2180,9 +3034,24 @@ private:
                 m.bgWait = s && !m.silent && manager_inbox::UnpackFlags(s->flags).inBgQueue;
             }
             // 2.8: Types or Manager back to 0 (or the leader left the cohort): every group ends, one op per pass.
-            if (!TypeOn(r.types, g.type) || !Owns(r.mode, r.types, g.leaderLow))
+            // twow-repo#751 part A (T34, plan 2.3): a DUNGEON group also ends when its gate is no longer live (DungeonRun.Enable,
+            // part B's hook, QuestGroups.MaxSize), bucket switch_off (after the RunEnd: the RunEnd's bucket stays).
+            if (!TypeOn(r.types, g.type) || !Owns(r.mode, r.types, g.leaderLow) || (g.type == GroupType::Dungeon && !r.dungeonOn))
             {
+                // twow-repo#751 part A (T34, OB-10 Q-A (a)): after Ready with members inside, the way out first while the handler still
+                // takes directives (DungeonExit ends it with switch_off); else the end as before (switch_off_inside line).
+                if (g.type == GroupType::Dungeon && DungeonSwitchOff(g, in, r, io))
+                    continue;
+                if (g.type == GroupType::Dungeon && !g.runEnded)
+                    g.dEnd = DungeonEnd::SwitchOff;
                 EndGroup(g, EndReason::SwitchOff, io);
+                continue;
+            }
+            // twow-repo#751 part A (T34, plan 2.3): the DUNGEON rules only - before the supervisor / size checks and the
+            // ADHOC / QUEST rules (inside an instance the statuses may go quiet and the leader changes the map).
+            if (g.type == GroupType::Dungeon)
+            {
+                DungeonRules(g, io);
                 continue;
             }
             bool noSupervisor = false;
@@ -2576,15 +3445,49 @@ private:
                 run.first->second.pass = passNo_;
                 continue;
             }
-            if (QueueStrayLeave(low, e.groupId, e.leaderLow, EndReason::ForeignGroup))
+            // twow-repo#751 part A (T34, plan 3.11, OB-10 Q7 (a)): core groups persist, the registries of A and B do not. In the
+            // cold-start window with the Dungeon type on, such a group is an orphan: reason orphan, one line per core id, no
+            // unbind. Type off or after the window: foreign_group as before.
+            bool const orphan = OrphanWindow();
+            if (QueueStrayLeave(low, e.groupId, e.leaderLow, orphan ? EndReason::Orphan : EndReason::ForeignGroup))
             {
                 Count(Cnt::Foreign);
                 ForeignLine(io, e, low, n, "dissolve", false);
+                if (orphan)
+                    OrphanLine(in, e, io);
             }
         }
         // A bot not skip_unknown in this pass is out of its run (another group, ungrouped, managed, stale, gone).
         for (auto it = skipUnknown_.begin(); it != skipUnknown_.end();)
             it = it->second.pass == passNo_ ? std::next(it) : skipUnknown_.erase(it);
+    }
+
+    // twow-repo#751 part A (T34, plan 3.11): the cold-start window (from the first engine pass of the process, not a resume).
+    bool OrphanWindow() const
+    {
+        return dungeonTypeOn_ && coldStarted_ && nowSec_ - coldStartSec_ < kOrphanWindowSec;
+    }
+
+    // One line per orphaned core group: its members (the edge) and how many of the reporting members' statuses show a dungeon
+    // map; counted as dungeon_disband_orphan.
+    void OrphanLine(PassInput const& in, manager_inbox::EdgeFacts const& e, Io& io)
+    {
+        if (std::find(orphanCores_.begin(), orphanCores_.end(), e.groupId) != orphanCores_.end())
+            return;
+        orphanCores_.push_back(e.groupId);
+        std::uint32_t inDungeon = 0;
+        for (auto const& entry : *in.edges)
+        {
+            if (entry.second.edge.groupId != e.groupId)
+                continue;
+            manager_inbox::StatusSnapshot const* const s = FindStatus(in.status, entry.first);
+            inDungeon += s && manager_inbox::UnpackFlags(s->flags).dungeonMap ? 1u : 0u;
+        }
+        ++minute_.dungeonDisband[std::size_t(DungeonEnd::Orphan)];
+        char line[160];
+        std::snprintf(line, sizeof(line), "[GroupMgr] event=orphan core=%u members=%u in_dungeon=%u action=dissolve", e.groupId,
+            e.members, inDungeon);
+        Emit(io, line);
     }
 
     bool InBgQueue(PassInput const& in, std::uint32_t low) const
@@ -2649,6 +3552,8 @@ private:
             return;
         adhocCands_.clear();
         questCands_.clear();
+        dungeonCands_.clear();      // twow-repo#751 part A (T34)
+        dungeonCandRefs_.clear();
         for (auto const& entry : *in.status)
         {
             std::uint32_t const low = entry.first;
@@ -2697,6 +3602,22 @@ private:
                 ++minute_.candQuest;
                 questCands_.push_back(cand);
             }
+            // twow-repo#751 part A (T34, plan 2.3 / 3.2): a free bot (Candidate's gates) with a known role (its own roster
+            // role, posted only while the gate is live), not held in its start zone, is a DUNGEON candidate - not while its
+            // retry cooldown runs (a DUNGEON group of it ended before Ready, review rm 5).
+            if (dungeonOn_ && c.free && !cand.zoneHold && entry.second.role != 0 && !DungeonCooling(low))
+            {
+                DungeonCand dc;
+                dc.low = low;
+                dc.role = Role(entry.second.role);
+                dc.level = entry.second.level;
+                dc.alliance = cand.alliance;
+                dc.mapId = entry.second.mapId;
+                dc.x = entry.second.x;
+                dc.y = entry.second.y;
+                dungeonCands_.push_back(dc);
+                dungeonCandRefs_.push_back(cand);
+            }
         }
         if (now_ - lastQueueSweepMs_ >= 60000)
         {
@@ -2707,13 +3628,79 @@ private:
                 it = it->second <= nowSec_ ? questCooldown_.erase(it) : std::next(it);
             for (auto it = eliteLock_.begin(); it != eliteLock_.end();)   // WS30-ELITE-QUEST-01 E4 refusal lock
                 it = it->second <= nowSec_ ? eliteLock_.erase(it) : std::next(it);
+            for (auto it = dungeonCooldown_.begin(); it != dungeonCooldown_.end();)   // twow-repo#751 part A (T34, review rm 5)
+                it = it->second <= nowSec_ ? dungeonCooldown_.erase(it) : std::next(it);
         }
         if (Inflight() >= kMaxManagerOpsInFlight)
             return;
         // One new group or one growth per pass: the op budget is one op per pass anyway.
-        if (FormQuest(r, io) || GrowAdhoc(in, r, io))
+        // twow-repo#751 part A (T34, plan 2.3): DUNGEON after QUEST (QUEST keeps its priority), still one group per pass.
+        if (FormQuest(r, io) || FormDungeon(r, io) || GrowAdhoc(in, r, io))
             return;
         FormAdhoc(r, io);
+    }
+
+    bool DungeonCooling(std::uint32_t low) const
+    {
+        auto const it = dungeonCooldown_.find(low);
+        return it != dungeonCooldown_.end() && it->second > nowSec_;
+    }
+
+    // twow-repo#751 part A (T34, plan 2.3, design note v0.2 section 2): at most every kDungeonFormEverySec, PickDungeon over the
+    // free candidates (1 tank of one team within recruitRadius of an allowlisted meeting point, 1 healer + 3 dps of its team
+    // within recruitRadius of that tank - the QUEST join range, review rm 5 - the level band of the run-info hook). A reject is
+    // counted once per scan (far / comp / level); dungeon_near_entrance = the largest scan of the minute. A pick: NewGroup with the tank as leader (questId 0, no objective), the four others join the tank.
+    bool FormDungeon(Rules const& r, Io& io)
+    {
+        if (!dungeonOn_ || !r.dungeonInfos || !r.dungeonInfoCount || dungeonCands_.empty())
+            return false;
+        if (dungeonScanned_ && nowSec_ - lastDungeonScanSec_ < kDungeonFormEverySec)
+            return false;
+        dungeonScanned_ = true;
+        lastDungeonScanSec_ = nowSec_;
+        dungeonInfoScratch_.clear();
+        for (std::size_t i = 0; i < r.dungeonInfoCount; ++i)
+            dungeonInfoScratch_.push_back(r.dungeonInfos[i].info);
+        DungeonPick const p = PickDungeon(dungeonCands_.data(), dungeonCands_.size(), dungeonInfoScratch_.data(),
+            dungeonInfoScratch_.size(), r.recruitRadius);
+        minute_.dungeonNearEntrance = std::max<std::uint64_t>(minute_.dungeonNearEntrance, p.nearEntrance);
+        if (!p.ok)
+        {
+            if (p.reject == DungeonReject::Comp)
+                ++minute_.dungeonRejectComp;
+            else if (p.reject == DungeonReject::Level)
+                ++minute_.dungeonRejectLevel;
+            else
+                ++minute_.dungeonRejectFar;
+            return false;
+        }
+        Cand const* tank = nullptr;
+        for (std::size_t i = 0; i < dungeonCands_.size() && !tank; ++i)
+            if (dungeonCands_[i].low == p.lows[0])
+                tank = &dungeonCandRefs_[i];
+        if (!tank || p.info >= r.dungeonInfoCount)
+            return false;
+        DungeonMapInfo const& d = r.dungeonInfos[p.info];
+        ManagedGroup& g = NewGroup(GroupType::Dungeon, 0, -1, *tank);
+        for (std::size_t k = 1; k < kDungeonSize; ++k)
+            AddMember(g, p.lows[k]);
+        g.dungeonMap = d.info.map;
+        g.minLevel = p.minLevel;
+        g.maxLevel = p.maxLevel;
+        g.meetingMap = d.info.meetingMap;
+        g.meetX = d.info.mx;
+        g.meetY = d.info.my;
+        g.entranceTrigger = d.entranceTrigger;
+        g.exitTrigger = d.exitTrigger;
+        g.exitX = d.exitX;
+        g.exitY = d.exitY;
+        ++minute_.dungeonFormed;
+        char line[256];
+        std::snprintf(line, sizeof(line), "[GroupMgr] event=dungeon_form group=%u leader=%u map=%u min=%u max=%u healer=%u dps=%u,%u,%u"
+            " near=%u", g.serial, g.leaderLow, g.dungeonMap, g.minLevel, g.maxLevel, p.lows[1], p.lows[2], p.lows[3], p.lows[4],
+            p.nearEntrance);
+        Emit(io, line);
+        return true;
     }
 
     std::uint32_t Inflight() const
@@ -3141,6 +4128,23 @@ private:
                 if (b != bots_.end() && b->second.serial == g.serial)
                     b->second.serial = 0;
             }
+            // twow-repo#751 part A (T34, plan 2.3 / 3.9): every member is out of the core group, so part B may reset the
+            // instance now (B resets only ungrouped members). Only a group that reached Ready has a run at B; the pair is kept
+            // for a late RunEnd (dungeon_gone_repost). Groups that ended before Ready post nothing. Review rm 4: a member held
+            // with staleGroupId == the core (leave_unconfirmed) may still be in it - the post waits (goneWait_, below).
+            if (g.readyPosted)
+            {
+                if (StaleIn(g.coreGroupId))
+                {
+                    GoneWait w;
+                    w.core = g.coreGroupId;
+                    w.serial = g.serial;
+                    w.sinceMs = now_;
+                    goneWait_.push_back(w);
+                }
+                else
+                    PostGone(g.coreGroupId, g.serial);
+            }
             Count(Cnt::Dissolved);
             pendingDissolved_.push_back(g);
             swept_.push_back(SweptGroup{g.serial, g.endReason});
@@ -3163,6 +4167,18 @@ private:
             }
             bool const held = b.serial || b.exitOpen || b.exitDue || b.blockedUntilSec > nowSec_ || b.staleGroupId || b.outGroupId;
             it = held ? std::next(it) : bots_.erase(it);
+        }
+        // twow-repo#751 part A (T34, review rm 4): a waiting group-gone goes out once no bot is held in that core any more (its
+        // edge cleared above) or kLeaveConfirmMs after the sweep (bounded; key 0 never has one).
+        for (auto it = goneWait_.begin(); it != goneWait_.end();)
+        {
+            if (StaleIn(it->core) && now_ - it->sinceMs <= kLeaveConfirmMs)
+            {
+                ++it;
+                continue;
+            }
+            PostGone(it->core, it->serial);
+            it = goneWait_.erase(it);
         }
         Publish();
     }
@@ -3204,6 +4220,12 @@ private:
         view_.PublishDead(deadScratch_);
         BlockedList(blockedScratch_);   // twow-repo#627 GRP2030 wish skip (OB-00 28.11. R1): empty while the key is off
         view_.PublishBlocked(blockedScratch_);
+        // twow-repo#751 part A (T34, design note v0.3 section 5): the held DUNGEON pairs (empty while no group is held).
+        holdScratch_.clear();
+        for (auto const& entry : groups_)
+            if (entry.second.holdOn)
+                holdScratch_.push_back((std::uint64_t(entry.second.coreGroupId) << 32) | entry.second.serial);
+        view_.PublishHolds(holdScratch_);
     }
 
     // twow-repo#627 GRP2030 wish skip (OB-00 28.11. R1): every (bot, quest) pair QuestBlocked blocks now, from the stores (the
@@ -3328,8 +4350,14 @@ private:
                 n3 = AppendLeadReach(buf, sizeof(buf), n3, minute_);
             if (keepTogether_)   // twow-repo#627 keep-together: its fields after those (key 0: the line as before)
                 AppendKeep(buf, sizeof(buf), n3, minute_);
+            // twow-repo#751 part A (T34): its fields last, whole fields only (type off: the line as before). Review rm 8: also
+            // while the minute had the type on or DUNGEON groups held (dungeonTail_, latched before Sweep), so a switch-off's
+            // ends are printed; key 0 holds none, so its line stays byte-identical.
+            if (dungeonTypeOn_ || dungeonTail_)
+                AppendDungeon(buf, sizeof(buf), int(std::strlen(buf)), minute_, dungeonOn_);
             io.Line(buf);
         }
+        dungeonTail_ = dungeonTypeOn_ || HoldsDungeon();   // the next minute's tail (review rm 8)
         minute_ = MinuteCounts();
         if (finalFlush)
             minuteStarted_ = false;   // T30-1e: a later start counts its first minute from its own first pass
@@ -3378,6 +4406,29 @@ private:
     std::uint32_t retryCooldownSec_ = 30 * 60;
     std::vector<Cand> adhocCands_;
     std::vector<Cand> questCands_;
+    // twow-repo#751 part A (T34): this pass's gate and type, the Io of the running pass (Sweep's Disbanded post; null between
+    // passes), the DUNGEON candidates (pick facts and their Cand, same index), the scan clock, the swept READY pairs, the
+    // cold-start window and the orphan cores logged in it, the held pairs' publish scratch.
+    bool dungeonOn_ = false;
+    bool dungeonTypeOn_ = false;
+    Io* passIo_ = nullptr;
+    std::vector<DungeonCand> dungeonCands_;
+    std::vector<Cand> dungeonCandRefs_;
+    std::vector<DungeonInfo> dungeonInfoScratch_;
+    bool dungeonScanned_ = false;
+    std::uint32_t lastDungeonScanSec_ = 0;
+    std::uint64_t gone_[kGoneKept] = {};
+    std::size_t goneNext_ = 0;
+    bool coldStarted_ = false;
+    std::uint32_t coldStartSec_ = 0;
+    std::vector<std::uint32_t> orphanCores_;
+    std::vector<std::uint64_t> holdScratch_;
+    // Review rm 4/5/7/8: the group-gone posts waiting for a leave_unconfirmed member, the bots in their DUNGEON retry cooldown
+    // (until, seconds clock), StatusSeconds of this pass (the exit wait), the minute2 dungeon tail latch.
+    std::vector<GoneWait> goneWait_;
+    std::unordered_map<std::uint32_t, std::uint32_t> dungeonCooldown_;
+    std::uint32_t statusSec_ = 0;
+    bool dungeonTail_ = false;
     // WS30-ELITE-QUEST-01 E4: the QUEST buckets refused in the clock minute eliteRefusedMinute_ (empty with the key 0).
     std::unordered_map<std::uint64_t, bool> eliteRefused_;
     std::uint32_t eliteRefusedMinute_ = 0;

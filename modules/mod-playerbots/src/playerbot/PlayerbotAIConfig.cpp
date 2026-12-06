@@ -1144,7 +1144,7 @@ bool PlayerbotAIConfig::Initialize()
     if (typesRaw < 0 || !ai::group_mgr::TypesValid(botGroupsManagerTypes))
     {
         uint32 const masked = typesRaw < 0 ? 0u : ai::group_mgr::SanitizeTypes(botGroupsManagerTypes);
-        sLog.outError("[GroupMgr] config key=Manager.Types value=%d result=%u (bit 1 ADHOC, bit 2 QUEST)", typesRaw, masked);
+        sLog.outError("[GroupMgr] config key=Manager.Types value=%d result=%u (bit 1 ADHOC, bit 2 QUEST, bit 4 DUNGEON)", typesRaw, masked);
         botGroupsManagerTypes = masked;
     }
     if (botGroupsManagerTypes && !botGroupsManagerStatusSeconds)
@@ -2333,6 +2333,15 @@ bool PlayerbotAIConfig::Initialize()
                 strangerReplySeconds);
     }
     dungeonRunEnable = config.GetBoolDefault("AiPlayerbot.DungeonRun.Enable", false);   // twow-repo#751
+    // twow-repo#751 part A (T34 Q1 (a), OB-10 05.12.2026): Manager.Types bit 4 DUNGEON only with the part B driver and the full
+    // QUEST join size (GroupManagerPolicy.h DungeonTypeAllowed); otherwise the bit is cleared (one error line, fail closed).
+    if (botGroupsManagerTypes != ai::group_mgr::DungeonTypeAllowed(botGroupsManagerTypes, dungeonRunEnable, questGroupsMaxSize))
+    {
+        uint32 const allowed = ai::group_mgr::DungeonTypeAllowed(botGroupsManagerTypes, dungeonRunEnable, questGroupsMaxSize);
+        sLog.outError("[GroupMgr] config key=Manager.Types value=%u result=%u (bit 4 DUNGEON needs DungeonRun.Enable 1 and QuestGroups.MaxSize 5)",
+            botGroupsManagerTypes, allowed);
+        botGroupsManagerTypes = allowed;
+    }
     // twow-repo#419: `.bot roster`, the roster bot list for every account rank.
     // Off by default; the funserver profile switches it on.
     rosterListEnabled = config.GetBoolDefault("AiPlayerbot.RosterList.Enabled", false);
