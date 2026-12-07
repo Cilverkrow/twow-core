@@ -27,6 +27,10 @@ namespace ai
         void GetClassQuestItem(Quest const* quest, std::ostringstream* out);
         // #356: shaman totems that LearnQuestSpells misses (water, air).
         void GrantShamanTotems(std::ostringstream* out);
+        // twow-repo#813 V1: ClassGrant.PaladinQuests / ClassGrant.Racials (ClassGrantPolicy.h).
+        void GrantPaladinQuestSpells(std::ostringstream* out);
+        void GrantShamanRacials(std::ostringstream* out);
+
         bool IsClassGrantBot() const;
         // #357 O-12: route B auras of premade paths 7.1 / 7.3 (SpecAuraPolicy.h).
         void GrantSpecAuras();

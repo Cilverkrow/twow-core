@@ -9,15 +9,19 @@ function(require_text text needle label)
   endif()
 endfunction()
 
-# twow-repo#379: only the dwarf shaman may bypass the DBC race mask, and only for the three
-# Horde shaman racial abilities (four spell ids).
+# twow-repo#379 / #813 V1: only the Alliance shamans (dwarf, night elf, high elf) may bypass the DBC
+# race mask, and only for the three Horde shaman racial abilities (four spell ids).
 file(READ "${TW_CORE_ROOT}/src/game/Objects/Player.cpp" player)
 string(FIND "${player}" "static bool IsDwarfShamanHordeRacial(" at)
 if (at EQUAL -1)
   message(FATAL_ERROR "Missing IsDwarfShamanHordeRacial")
 endif()
 string(SUBSTRING "${player}" ${at} 900 helper)
-require_text("${helper}" "if (race != RACE_DWARF || playerClass != CLASS_SHAMAN)" "dwarf shaman only")
+require_text("${helper}" "if ((race != RACE_DWARF && race != RACE_NIGHTELF && race != RACE_HIGH_ELF) || playerClass != CLASS_SHAMAN)"
+  "Alliance shamans only")
+require_text("${player}" "case RACE_TAUREN: return 45502;" "tauren racial is Ethereal Form")
+require_text("${player}" "if (shamanRacial && !allianceShaman && HasSpell(shamanRacial))" "race change fixup keeps Alliance shaman racials")
+
 foreach (spell 45504 45505 45514 45502)
   require_text("${helper}" "case ${spell}:" "allowed spell ${spell}")
 endforeach()
