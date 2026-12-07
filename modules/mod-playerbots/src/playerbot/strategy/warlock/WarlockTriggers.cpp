@@ -3,6 +3,7 @@
 #include "WarlockTriggers.h"
 #include "WarlockActions.h"
 #include "playerbot/MageWarlockTriggerFixPolicy.h"
+#include "playerbot/CastFunnelPolicy.h"   // twow-repo#602 ROT-01 U2 retest: the Soul Link condition counts
 
 using namespace ai;
 
@@ -214,6 +215,12 @@ bool SoulLinkTrigger::IsActive()
 	// "soul link" rule never fired. Registered now; switch off = the old behaviour (never fires).
 	if (!sPlayerbotAIConfig.rotationMageWarlockTriggerFix)
 		return false;
+
+	// twow-repo#602 ROT-01 U2 retest (AiPlayerbot.Rotation.CastFunnel, OB-10 07.12.2026): each of the three conditions counted on its
+	// own, so 0 fires can be told apart from a trigger that is never evaluated. Off: not evaluated twice.
+	if (sPlayerbotAIConfig.rotationCastFunnel)
+		ai::cast_funnel::SoulLinkConditions(ai->HasSpell(ai::mw_fix::SoulLinkSpellId), !ai->HasAura(ai::mw_fix::SoulLinkSpellId, bot),
+			AI_VALUE(Unit*, "pet target") != nullptr);
 
 	if (!(ai->HasSpell(ai::mw_fix::SoulLinkSpellId) && !ai->HasAura(ai::mw_fix::SoulLinkSpellId, bot) && AI_VALUE(Unit*, "pet target")))
 		return false;

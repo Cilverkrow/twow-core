@@ -8,6 +8,7 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/RotCastPolicy.h"
 #include "playerbot/RotCastTrace.h"
+#include "playerbot/CastFunnelPolicy.h"
 #include "playerbot/NeverPossiblePolicy.h"
 #include "playerbot/LosCachePolicy.h"
 
@@ -228,6 +229,8 @@ bool CastSpellAction::RotEval(bool possible, uint16 code)
     if (!sPlayerbotAIConfig.rotationCastTrace)
         return possible;
 
+    CastFunnelStep(possible ? ai::cast_funnel::PossibleYes : ai::cast_funnel::PossibleNo, code);
+
     if (!rotCastSlot)
         rotCastSlot = ai::rot_cast_rt::ActionSlot(getName());
     uint32 const guid = bot->GetGUIDLow();
@@ -249,9 +252,23 @@ void CastSpellAction::RotStart(uint16 code)
     if (!sPlayerbotAIConfig.rotationCastTrace)
         return;
 
+    CastFunnelStep(code == ai::rot_cast::StartOk ? ai::cast_funnel::StartOk : ai::cast_funnel::StartFail, code);
+
     if (!rotCastSlot)
         rotCastSlot = ai::rot_cast_rt::ActionSlot(getName());
     ai::rot_cast_rt::RecordStart(bot->getClass(), ai::cohort::InB(bot->GetGUIDLow()), rotCastSlot, code);
+}
+
+void CastSpellAction::CastFunnelStep(uint8 stage, uint16 code)
+{
+    if (!sPlayerbotAIConfig.rotationCastFunnel)
+        return;
+
+    if (castFunnelIndex == -2)
+        castFunnelIndex = int8(ai::cast_funnel::IndexOfName(spellName));
+    if (castFunnelIndex < 0)
+        return;
+    ai::cast_funnel::Record(castFunnelIndex, ai::cast_funnel::Stage(stage), code);
 }
 
 bool CastSpellAction::isUseful()
@@ -441,7 +458,12 @@ bool CastPetSpellAction::isPossible()
 
 bool CastAuraSpellAction::isUseful()
 {
-    return CastSpellAction::isUseful() && !ai->HasAura(GetSpellName(), GetTarget(), false, isOwner);
+    bool const useful = CastSpellAction::isUseful() && !ai->HasAura(GetSpellName(), GetTarget(), false, isOwner);
+    // twow-repo#602 ROT-01 U2 retest (AiPlayerbot.Rotation.CastFunnel): Cold Snap and Soul Link are aura (buff) actions; their
+    // usefulness is the funnel's first step after the trigger.
+    if (sPlayerbotAIConfig.rotationCastFunnel)
+        CastFunnelStep(useful ? ai::cast_funnel::UsefulYes : ai::cast_funnel::UsefulNo, 0);
+    return useful;
 }
 
 bool CastMeleeAoeSpellAction::isUseful()
