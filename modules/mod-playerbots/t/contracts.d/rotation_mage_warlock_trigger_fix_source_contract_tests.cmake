@@ -119,7 +119,7 @@ probe("switch off runs the fix" mage_cpp "    if (!sPlayerbotAIConfig.rotationMa
 probe("old inline body kept" mage_h "        virtual bool IsActive() override;\n    };" "        virtual bool IsActive() override\n        {\n            return !bot->IsSpellReady(12472)    //icy veins on cooldown\n                && bot->IsSpellReady(11958);    //cold snap not on cooldown\n        }\n    };")
 probe("frost boost node changed" frost "new NextAction(\"cold snap\", ACTION_HIGH + 3)" "new NextAction(\"cold snap\", ACTION_HIGH + 4)")
 probe("soul link trigger not registered" lock_ctx "                creators[\"soul link\"] = [](PlayerbotAI* ai) { return new SoulLinkTrigger(ai); };" "")
-probe("soul link on with the switch off" lock_cpp "\tif (!sPlayerbotAIConfig.rotationMageWarlockTriggerFix)\n\t\treturn false;\n\n\tif (!(ai->HasSpell" "\tif (!(ai->HasSpell")
+probe("soul link on with the switch off" lock_cpp "\tif (!sPlayerbotAIConfig.rotationMageWarlockTriggerFix)\n\t\treturn false;\n\n" "")
 probe("default on" dist "\nAiPlayerbot.Rotation.MageWarlockTriggerFix = 0\n" "\nAiPlayerbot.Rotation.MageWarlockTriggerFix = 1\n")
 probe("member default on" config_h "    uint32 rotationMageWarlockTriggerFix = 0;" "    uint32 rotationMageWarlockTriggerFix = 1;")
 probe("echo missing" config_cpp "            {\"Rotation.MageWarlockTriggerFix\", Value(rotationMageWarlockTriggerFix)},\n" "")

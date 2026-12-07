@@ -93,7 +93,7 @@ function(check script policy guard_cpp ai_cpp ai_h rpm trig_h config_h config_cp
   need("${config_h}" "    uint32 rotationArcanePowerReservePct = 20;" "reserve member, default 20")
   need("${config_cpp}" "        rotationArcanePowerManaGuard = ai::ap_guard::ClampMode(config.GetIntDefault(\"AiPlayerbot.Rotation.ArcanePowerManaGuard\", 0), apGuardBad);\n        if (apGuardBad)\n            sLog.outError(" "0/1 clamp with error line")
   need("${config_cpp}" "    rotationArcanePowerReservePct = ai::ap_guard::ClampReservePct(config.GetIntDefault(\"AiPlayerbot.Rotation.ArcanePowerReservePct\", 20));" "reserve clamp")
-  need("${config_cpp}" "            {\"RosterFarMove.LevelGuard.ZWindow\", Value(rosterFarMoveLevelGuardZWindow)},\n            {\"Rotation.ArcanePowerManaGuard\", Value(rotationArcanePowerManaGuard)},\n            {\"Rotation.ArcanePowerReservePct\", Value(rotationArcanePowerReservePct)},\n            {\"Rotation.CastLosGate\", Value(rotationCastLosGate)}," "[ConfigEcho] entries, sorted")
+  need("${config_cpp}" "            {\"RosterFarMove.LevelGuard.ZWindow\", Value(rosterFarMoveLevelGuardZWindow)},\n            {\"Rotation.ArcanePowerManaGuard\", Value(rotationArcanePowerManaGuard)},\n            {\"Rotation.ArcanePowerReservePct\", Value(rotationArcanePowerReservePct)},\n" "[ConfigEcho] entries, sorted (the key after ReservePct is not pinned: Rotation.ArcanePowerTrace, twow-repo#602 f1, sits there)")
   need("${dist}" "\nAiPlayerbot.Rotation.ArcanePowerManaGuard = 0\n" "dist key, default 0")
   need("${dist}" "\nAiPlayerbot.Rotation.ArcanePowerReservePct = 20\n" "dist reserve, default 20")
 

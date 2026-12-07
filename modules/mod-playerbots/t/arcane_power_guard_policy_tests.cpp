@@ -120,6 +120,28 @@ int main()
     c.blockedCast.fetch_add(3);
     Require(c.blockedCast.exchange(0) == 3 && c.blockedCast.load() == 0, "counters are increments");
 
+    // 9. f1 trace (Rotation.ArcanePowerTrace, OB-10 07.12.2026): the effect-1 ticks between two samples, from the aura ms elapsed
+    // (the core ticks every amplitude from the apply), the samples' distance to them, and "unscharf".
+    Require(TicksDone(0, 1000) == 0 && TicksDone(999, 1000) == 0 && TicksDone(1000, 1000) == 1 && TicksDone(-5, 1000) == 0 &&
+        TicksDone(5000, 0) == 0, "ticks done: edges");
+    TickCross t = Cross(950, 1050, 1000);
+    Require(t.n == 1 && t.ageBeforeMs == 50 && t.ageAfterMs == 50 && !Unscharf(t), "one tick between two close samples: sharp");
+    t = Cross(950, 2100, 1000);
+    Require(t.n == 2 && t.ageBeforeMs == 50 && t.ageAfterMs == 100 && Unscharf(t), "two ticks between the samples: unscharf");
+    t = Cross(1000, 1999, 1000);
+    Require(t.n == 0 && !Unscharf(t), "no tick between the samples");
+    t = Cross(0, 1000, 1000);
+    Require(t.n == 1 && t.ageBeforeMs == SharpAgeMs && t.ageAfterMs == 0 && !Unscharf(t), "a sample exactly SharpAgeMs from the tick is sharp");
+    t = Cross(500, 3500, 3000);
+    Require(t.n == 1 && t.ageBeforeMs == 2500 && t.ageAfterMs == 500 && Unscharf(t), "a sample more than SharpAgeMs from the tick: unscharf");
+    Require(Cross(5000, 1000, 1000).n == 0, "time does not run back");
+    Require(fresh.prevMs == 0 && fresh.belowFloorMs == 0 && fresh.serverOk == 0 && fresh.targetHpPct == -1 && fresh.lastCheckSpell == 0,
+        "a fresh sample has no trace state");
+    TraceCounters& tc = TraceGlobal();
+    Require(tc.tickLines.load() == 0 && tc.deathLines.load() == 0, "trace counters start at 0");
+    tc.unscharf.fetch_add(2);
+    Require(tc.unscharf.exchange(0) == 2 && tc.unscharf.load() == 0, "trace counters are increments");
+
     std::cout << "arcane_power_guard_policy: all checks passed\n";
     return 0;
 }

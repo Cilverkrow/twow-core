@@ -20,6 +20,7 @@
 #include "PlayerbotDatabaseContract.h"
 #include "playerbot/ActionBudgetPolicy.h"
 #include "playerbot/MageWarlockTriggerFixPolicy.h"   // twow-repo#602 ROT-01 B1/B2: ai::mw_fix::Report
+#include "playerbot/CastFunnelPolicy.h"   // twow-repo#602 ROT-01 U2 retest: ai::cast_funnel::Report
 #include "playerbot/PacketTracePolicy.h"
 #include "playerbot/UnreachableTargetPolicy.h"
 #include "playerbot/BuffTargetPolicy.h"
@@ -2511,6 +2512,8 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
     ai::feral_stealth::Report();   // CLI-Deep 05911ee7: [FeralStealthDrop] summary once per minute (AiPlayerbot.Rotation.FeralStealthIdleDrop)
     ai::ap_guard::Report();   // twow-repo#602 ROT-01: [ArcanePowerGuard] summary once per minute when a count moved (Rotation.ArcanePowerManaGuard)
     ai::mw_fix::Report();   // twow-repo#602 ROT-01 B1/B2: [MageWarlockTriggerFix] summary once per minute when a count moved (Rotation.MageWarlockTriggerFix)
+    ai::ap_guard::TraceReport();   // twow-repo#602 ROT-01 f1: [APTrace] summary once per minute when a line was written (Rotation.ArcanePowerTrace)
+    ai::cast_funnel::Report();   // twow-repo#602 ROT-01 U2 retest: [CastFunnel] lines once per minute when a count moved (Rotation.CastFunnel)
     ReportOomBackoff();   // twow-repo#602 ROT-01 3c-B: [OomBackoff] once per minute (AiPlayerbot.Rotation.OomBackoff)
     ReportPriestOomMelee();   // twow-repo#602 ROT-01 I-1: [PriestOomMelee] once per minute (AiPlayerbot.Rotation.PriestOomMelee)
     ReportMeleeFleeBreak(); // twow-repo#602: [MeleeFleeBreak] once per minute (AiPlayerbot.Rotation.MeleeFleeBreak)

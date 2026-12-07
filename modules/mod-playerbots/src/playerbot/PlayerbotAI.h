@@ -1243,6 +1243,14 @@ protected:
     void LogArcanePowerWindow(bool died);
     bool ArcanePowerStartCheck(SpellEntry const* spellInfo, uint32 cost, bool& badData);
     bool ArcanePowerGuardBlocks(SpellEntry const* spellInfo, Spell* spell);
+    // twow-repo#602 ROT-01 f1 (AiPlayerbot.Rotation.ArcanePowerTrace, log only): "[APTrace]" lines of a mage with the aura up - each
+    // gate-2 check, each server-confirmed cast, each tick between two samples, the death (ArcanePowerGuard.cpp).
+    void TraceArcanePowerCheck(uint32 spellId, uint32 cost, uint32 mana, uint32 maxMana, uint64 tick, uint64 ticksLeft, uint64 shieldDrain,
+        bool isManaShield);
+    void TraceArcanePowerSample(uint32 nowMs, uint32 mana, uint32 maxMana, int32 amount, uint64 shieldDrain, int32 elapsedMs,
+        int32 remainingMs);
+    void TraceArcanePowerDeath(uint32 nowMs);
+    void TraceArcanePowerServer(uint32 spellId, bool ok);
     // twow-repo#575 (PATH-01 F2): set by an island hub rescue, cleared by the bot's next progress.
     std::atomic<bool> islandHubRescuePending{ false };
     // twow-repo#575 R2 (b) (QuestRescue.StartValleyFix): the last rescue target (written and read on the world thread only) and two

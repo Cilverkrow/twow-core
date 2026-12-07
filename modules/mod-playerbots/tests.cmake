@@ -3203,6 +3203,18 @@ add_test(NAME mage_warlock_trigger_fix_policy
   COMMAND mage_warlock_trigger_fix_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
+# twow-repo#602 ROT-01 U2 retest (AiPlayerbot.Rotation.CastFunnel, OB-10 07.12.2026): per-spell cast funnel, pure parts
+# (CastFunnelPolicy.h); contract in t/contracts.d.
+add_executable(cast_funnel_policy_tests
+  "${PB_MODULE_DIR}/t/cast_funnel_policy_tests.cpp")
+target_include_directories(cast_funnel_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+set_target_properties(cast_funnel_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+add_test(NAME cast_funnel_policy
+  COMMAND cast_funnel_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
 # twow-repo#601 R01 L1 (AiPlayerbot.ActivityTrace, owner decision D1 19.10.2026): [BotActivity] / [BotActivityMin].
 add_executable(bot_activity_policy_tests
   "${PB_MODULE_DIR}/t/bot_activity_policy_tests.cpp")
