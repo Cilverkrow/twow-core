@@ -1,5 +1,5 @@
 # twow-repo#308 LOOT-ROLE-01 v2 (owner 17.10.2026): AiPlayerbot.Loot.RoleWeights = 2 applies the owner stat table v2 in
-# memory. Every TSV row (except the two tank rows without an own weight scale) must be in LootRoleV2Weights.h unchanged.
+# memory. Every TSV row must be in LootRoleV2Weights.h unchanged; the two tank rows use own scales (LootTankScales.h).
 
 # cmake 3.x script mode (Debian trixie builder / CI): policies as in the host cmake 4.x.
 cmake_policy(VERSION 3.16)
@@ -30,6 +30,9 @@ read_source("PlayerbotAIConfig.cpp" config_cpp)
 read_source("aiplayerbot.conf.dist.in" conf_dist)
 read_source("RandomItemMgr.cpp" items)
 read_source("LootRoleV2Weights.h" table)
+read_source("LootTankScales.h" tank_scales)
+read_source("LootRolePolicy.h" policy)
+read_source("PlayerbotFactory.cpp" factory)
 file(READ "${PB_SOURCE_DIR}/../../data/stat-weights/stat-priorities-v2.tsv" tsv)
 string(REPLACE "\r" "" tsv "${tsv}")
 string(REPLACE ";" "," tsv "${tsv}")   # notes contain semicolons, the CMake list separator
@@ -44,7 +47,31 @@ require_order("${items}" "ApplyOwnerWeightsV2();" "sLog.outString(\"Loading vend
 require_text("${items}" "if (ai::loot_v2::KeepFromOldScale(old.stat))" "only weapon DPS kept from the old scale")
 require_text("${items}" "std::string const field = ai::loot_v2::KeptDpsField(row, old.stat);" "the kept DPS field per row")
 require_text("${items}" "kept.stat = field;\n                stats.push_back(kept);" "the kept entry under that field")
+# Own tank scales (twow-repo#308): in-memory slots 16/17, only at 2, created before the rows, equip rules by name.
+require_text("${tank_scales}" "{ 16, 7, \"tank_sham\", \"enhance\", 21 }," "shaman tank scale on slot 16, copy of enhance")
+require_text("${tank_scales}" "{ 17, 4, \"tank_rogue\", \"combat\", 11 }," "rogue tank scale on slot 17, copy of combat")
+require_text("${policy}" "std::uint32_t level, bool tankScales = false)" "own scales off by default")
+require_text("${items}" "player->GetLevel(), sPlayerbotAIConfig.lootRoleWeights >= 2);" "own scales only at 2")
+require_order("${items}" "for (ai::loot_tank::Scale const& tank : ai::loot_tank::Scales)" "for (ai::loot_v2::Row const& row : ai::loot_v2::Rows)" "copies before the rows")
+require_text("${items}" "if (!base || (holder && holder != 6))" "only free or death knight slots")
+require_text("${items}" "if (m_weightScales[spec].info.name == \"tank_sham\")" "shaman tank wears the shield")
+require_text("${items}" "oh_weapons = { ITEM_SUBCLASS_ARMOR_SHIELD };\n            r_weapons = { ITEM_SUBCLASS_ARMOR_TOTEM };" "shaman tank shield, no two-handers")
+require_text("${items}" "info.name == \"combat\" || m_weightScales[spec].info.name == \"tank_rogue\"" "rogue tank weapons = combat")
+require_text("${items}" "uint8 const rule = ai::loot_tank::RuleSpec(m_weightScales[spec].info.name, spec);" "numeric rules follow the base spec")
+require_text("${factory}" "uint32 specId = ai::loot_tank::BaseSpecId(sRandomItemMgr.GetPlayerSpecId(bot));" "factory gears by the base spec")
+
+require_text("${items}" "if (ai::loot_tank::RuleSpec(m_weightScales[spec].info.name, spec) != spec)" "no equip cache rows for the tank scales")
+require_text("${items}" "\"[LootRoleV2] tank_sham=%u tank_rogue=%u\"" "slot ids logged at load")
+# The item info cache is written, never read: switching back from 2 cannot pick up values of slots 16/17.
+foreach(readback "from ai_playerbot_item_info_cache where" "SELECT * FROM ai_playerbot_item_info_cache" "from ai_playerbot_item_info_cache\"")
+  string(FIND "${items}" "${readback}" found)
+  if(NOT found EQUAL -1)
+    message(FATAL_ERROR "#308 v2: the item info cache is read back (${readback}); check slots 16/17")
+  endif()
+endforeach()
+
 # Owner decision 05.12.2026 (twow-repo#308).
+
 require_text("${tsv}" "1\twarrior\t1\tprotection\ttank\tdefense\tblock_pct\tdodge_pct+parry_pct\t" "warrior protection dodge+parry")
 require_text("${tsv}" "2\tpaladin\t1\tprotection\ttank\tblock_pct\tsta\tstr\tdodge_pct+parry_pct\tdefense\t" "paladin protection: block first, defense last")
 require_text("${tsv}" "7\tshaman\t3\tshaman tank\ttank\tblock_pct\tsta\tstr+agi\tdodge_pct\tdefense\t" "shaman tank as signed off")
@@ -70,14 +97,7 @@ foreach(line IN LISTS lines)
   list(GET f 9 p5)
   list(GET f 10 weapon)
   list(GET f 11 school)
-  if(spec STREQUAL "shaman tank" OR spec STREQUAL "rogue tank")
-    # Signed off 05.12.2026, but the paths use the enhance / combat scales: a table row would replace those.
-    string(FIND "${table}" "\"${spec}\"" present)
-    if(NOT present EQUAL -1)
-      message(FATAL_ERROR "#308 v2: '${spec}' must stay out until it has an own weight scale")
-    endif()
-    continue()
-  endif()
+  # Every TSV row, the tank rows included, must be in the table.
   require_text("${table}" "{ ${cls}, \"${spec}\", { \"${p1}\", \"${p2}\", \"${p3}\", \"${p4}\", \"${p5}\" }, \"${school}\", \"" "TSV row ${cls}/${spec}")
   # Weapon column: a melee hunter row scores its old ranged DPS weight as melee DPS (owner 05.12.2026: survival is melee).
   string(FIND "${table}" "{ ${cls}, \"${spec}\", {" at)
@@ -94,8 +114,9 @@ foreach(line IN LISTS lines)
   endif()
   math(EXPR rows "${rows}+1")
 endforeach()
-if(NOT rows EQUAL 28)
-  message(FATAL_ERROR "#308 v2: expected 28 TSV rows in the table, checked ${rows}")
+if(NOT rows EQUAL 30)
+  message(FATAL_ERROR "#308 v2: expected 30 TSV rows in the table, checked ${rows}")
 endif()
 
-message(STATUS "loot_role_v2 source contract passed (28 rows against the TSV)")
+message(STATUS "loot_role_v2 source contract passed (30 rows against the TSV)")
+

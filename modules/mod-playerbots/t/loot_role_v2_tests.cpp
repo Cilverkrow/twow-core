@@ -6,6 +6,8 @@
 #include <string>
 
 #include "LootRoleV2Weights.h"
+#include "LootTankScales.h"
+
 
 namespace
 {
@@ -44,7 +46,7 @@ int main()
 {
     using namespace ai::loot_v2;
 
-    Require(sizeof(Rows) / sizeof(Rows[0]) == 28, "28 specs (tank shaman / tank rogue stay out until they have an own scale)");
+    Require(sizeof(Rows) / sizeof(Rows[0]) == 30, "30 specs, tank shaman / tank rogue on their own scales");
 
     // README owner example (paladin): 10 str / 3 sta against 3 str / 15 sta.
     Row const* ret = Find(2, "retribution");
@@ -95,6 +97,34 @@ int main()
         "discipline: healing and spell power equal at prio3");
     Require(RowWeights(*disc).size() == 7 && Score(*disc, { { "spellhitrtng", 1 } }) == 20 * 10 &&
         Score(*disc, { { "spellcritstrkrtng", 1 } }) == 20 * 10, "discipline: spell hit and spell crit equal at prio5");
+
+    // Own tank scales: both weighted, on their own names; enhancement and combat rows unchanged.
+    Row const* shamTank = Find(7, "shaman tank");
+    Row const* rogueTank = Find(4, "rogue tank");
+    Require(shamTank && rogueTank && std::string(shamTank->scale) == "tank_sham" &&
+        std::string(rogueTank->scale) == "tank_rogue", "tank rows have own scales");
+    Require(Score(*shamTank, { { "blockrtng", 1 } }) == 100 * 10 && Score(*shamTank, { { "str", 1 } }) == 60 &&
+        Score(*shamTank, { { "agi", 1 } }) == 60 && Score(*shamTank, { { "sta", 1 } }) == 80, "shaman tank weights");
+    Require(Score(*rogueTank, { { "sta", 1 } }) == 100 && Score(*rogueTank, { { "agi", 1 } }) == 80 &&
+        Score(*rogueTank, { { "defrtng", 1 } }) == 20, "rogue tank weights");
+    Require(Score(*Find(7, "enhancement"), { { "block", 10 } }) == 0 && Score(*combat, { { "agi", 1 } }) == 100,
+        "enhancement and combat unchanged");
+    // block_pct feeds block chance and shield block value (2 points = 1 unit).
+    Require(Score(*warProt, { { "block", 10 } }) == 10 * (80 / 2) && Score(*prot, { { "block", 10 } }) == 10 * (100 / 2) &&
+        Score(*shamTank, { { "block", 10 } }) == 10 * (100 / 2), "block value on every tank row with block_pct");
+
+    // The scales take effect: a shield with block value counts for the shaman tank and not for enhancement; dodge and
+    // parry count for the rogue tank and not for combat.
+    std::map<std::string, std::uint32_t> const shield = { { "str", 3 }, { "sta", 5 }, { "block", 30 } };
+    Require(Score(*shamTank, shield) > Score(*Find(7, "enhancement"), shield), "shield: shaman tank above enhancement");
+    std::map<std::string, std::uint32_t> const avoid = { { "dodgertng", 1 }, { "parryrtng", 1 } };
+    Require(Score(*rogueTank, avoid) > Score(*combat, avoid), "dodge/parry: rogue tank above combat");
+
+    // Rule spec: the tank scales follow their base spec, every other scale keeps its id (16 as death knight too).
+    Require(ai::loot_tank::RuleSpec("tank_sham", 16) == 21 && ai::loot_tank::RuleSpec("tank_rogue", 17) == 11 &&
+        ai::loot_tank::RuleSpec("blooddps", 16) == 16 && ai::loot_tank::RuleSpec("enhance", 21) == 21, "rule spec");
+    Require(ai::loot_tank::BaseSpecId(16) == 21 && ai::loot_tank::BaseSpecId(17) == 11 && ai::loot_tank::BaseSpecId(3) == 3 &&
+        ai::loot_tank::BaseName("tank_sham") == "enhance" && ai::loot_tank::BaseName("prot") == "prot", "base spec");
 
     // Survival hunter is melee: attack power, and the old ranged DPS weight counts as melee DPS.
     Row const* surv = Find(3, "survival");

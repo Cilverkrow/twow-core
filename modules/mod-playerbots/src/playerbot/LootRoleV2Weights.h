@@ -26,8 +26,7 @@ namespace ai::loot_v2
         bool rangedDpsIsMelee = false;
     };
 
-    // stat-priorities-v2.tsv, 28 specs. Shaman tank 7.3 / rogue tank 4.3 are signed off (05.12.2026) but stay out: their
-    // paths use the enhance / combat scales, and a row here would replace those.
+    // stat-priorities-v2.tsv, 30 specs. Shaman tank / rogue tank (signed off 05.12.2026) have own scales (LootTankScales.h).
     // A slot "a+b" scores both stats with the slot's weight, "-" is an empty slot.
     inline constexpr Row Rows[] = {
         { 1, "fury", { "str", "crit_pct", "hit_pct", "agi", "sta" }, "-", "fury" },
@@ -58,6 +57,8 @@ namespace ai::loot_v2
         { 11, "feral", { "agi", "crit_pct", "ap", "str", "hit_pct" }, "-", "feraldps" },
         { 11, "restoration", { "int", "spi", "healing", "mp5", "spell_crit_pct" }, "nature", "resto" },
         { 11, "bear", { "defense", "dodge_pct", "armor", "sta", "agi" }, "-", "feraltank" },
+        { 7, "shaman tank", { "block_pct", "sta", "str+agi", "dodge_pct", "defense" }, "-", "tank_sham" },
+        { 4, "rogue tank", { "sta", "agi", "dodge_pct", "parry_pct", "defense" }, "-", "tank_rogue" },
     };
 
     inline constexpr std::uint32_t PrioWeight[5] = { 100, 80, 60, 40, 20 };
@@ -95,7 +96,8 @@ namespace ai::loot_v2
         if (stat == "parry_pct")
             return { { "parryrtng", w * 10 } };
         if (stat == "block_pct")
-            return { { "blockrtng", w * 10 } };
+            return { { "blockrtng", w * 10 }, { "block", w / 2 } };   // block value: 2 points = 1 unit
+
         if (stat == "spell_power")
         {
             std::vector<std::pair<std::string, std::uint32_t>> out = { { "splpwr", w } };
