@@ -458,6 +458,18 @@ namespace DcEventDoorRegistry
             case 170567:
             case 170568:
             case 170569:  // Cell Door ×8 (lock 699, Prison Cell Key)
+
+            // --- Dragonmaw Retreat (map 816) -----------------------------
+            // twow-repo#752 step 5 (OB-15 07.12.2026, OB-50 gates-752-s5.tsv sha 75027ea7, DB pin 3b): the
+            // Lower Reserve Gate is the only way to Searistrasz 62072 and the end boss Zuluhed 62037 (route
+            // waypoint 28 sits 6 yd from it; the other nine roster bosses are >= 84 yd in front). Lock 1655:
+            // Lower Reserve Key 41876 (quest 41774: fragment from Torkon + Chest of Dathronag, turned in at
+            // the Pedestal), lockpicking 160, blasting 160; the Quick Open/Close slots are suppressed by
+            // GO_FLAG_LOCKED (template flags 34, world 20260606142438). Same screen as above: GAMEOBJECT_TYPE_DOOR,
+            // no ScriptName, and instance_dragonmaw_retreat / dragonmaw_retreat.h never name it. One spawn in
+            // the pin (guid 5025418). The Reserve Gate 2020251 is NOT listed: no opener exists anywhere and no
+            // route boss lies behind it (OB-50: nearest waypoint 36 yd).
+            case 2020232: // Lower Reserve Gate (lock 1655, Lower Reserve Key)
                 return true;
             default:
                 return false;
