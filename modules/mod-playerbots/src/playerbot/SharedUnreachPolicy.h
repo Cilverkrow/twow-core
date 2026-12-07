@@ -66,7 +66,8 @@ struct Store
     std::map<Key, Entry> entries;
 };
 
-// The world timer wraps after ~49 days: only differences are compared.
+// The world timer wraps after ~49 days: only differences are compared. A mark end is compared signed, so it holds for spans below
+// ~24.8 days; mangosd restarts long before (AutoRestart.MaxServerUptime, dist default 3 days) and Minutes is at most 240.
 inline bool Within(std::uint32_t nowMs, std::uint32_t atMs, std::uint32_t spanMs)
 {
     return std::uint32_t(nowMs - atMs) <= spanMs;
@@ -169,5 +170,15 @@ inline bool SnapshotMarked(Snapshot const& snapshot, Key const& key, std::uint32
     auto const it = std::lower_bound(snapshot.begin(), snapshot.end(), key,
         [](MarkedKey const& item, Key const& k) { return item.key < k; });
     return it != snapshot.end() && !(key < it->key) && std::int32_t(it->untilMs - nowMs) > 0;
+}
+
+// The marks of a snapshot that still run at nowMs (the [SharedUnreachMin] marked= field; expired entries wait for the next publish).
+inline std::uint32_t LiveMarks(Snapshot const& snapshot, std::uint32_t nowMs)
+{
+    std::uint32_t live = 0;
+    for (MarkedKey const& item : snapshot)
+        if (std::int32_t(item.untilMs - nowMs) > 0)
+            ++live;
+    return live;
 }
 }

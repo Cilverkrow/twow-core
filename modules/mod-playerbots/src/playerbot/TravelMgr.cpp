@@ -2491,7 +2491,7 @@ bool ai::shared_unreach::IsMarked(int32 entry, uint32 mapId, float x, float y)
     if (!sharedUnreachAnyMark.load(std::memory_order_acquire) ||
         int32(sharedUnreachLatestMarkUntilMs.load(std::memory_order_acquire) - nowMs) <= 0)
         return false;
-    // The published snapshot, its pointer copied once per publish, searched without sharedUnreachMutex.
+    // The published snapshot, its pointer copied once per publish, searched without the store lock.
     thread_local std::shared_ptr<ai::shared_unreach::Snapshot const> published;
     thread_local uint32 publishedVersion = 0;
     uint32 const current = sharedUnreachPublishVersion.load(std::memory_order_acquire);
@@ -2521,8 +2521,8 @@ void ai::shared_unreach::ReportMinute()
         "stage1_seen=%llu would_mark_stage1=%llu writer_lock_waits=%llu writer_wait_us=%llu hold_us=%llu hold_us_max=%llu publishes=%llu "
         "publish_us=%llu",
         sPlayerbotAIConfig.pathSharedUnreach, sPlayerbotAIConfig.pathSharedUnreachBots, sPlayerbotAIConfig.pathSharedUnreachMinutes,
-        sharedUnreachKeys.load(std::memory_order_relaxed), published ? uint32(published->size()) : 0u, take(sharedUnreachGiveUps),
-        take(sharedUnreachMarks), take(sharedUnreachSkips), sharedUnreachStage1Keys.load(std::memory_order_relaxed),
+        sharedUnreachKeys.load(std::memory_order_relaxed), published ? ai::shared_unreach::LiveMarks(*published, WorldTimer::getMSTime()) : 0u,
+        take(sharedUnreachGiveUps), take(sharedUnreachMarks), take(sharedUnreachSkips), sharedUnreachStage1Keys.load(std::memory_order_relaxed),
         take(sharedUnreachStage1Seen), take(sharedUnreachWouldMarkStage1), take(sharedUnreachWriterLockWaits),
         take(sharedUnreachWriterWaitUs), take(sharedUnreachHoldUs), take(sharedUnreachHoldUsMax), take(sharedUnreachPublishes),
         take(sharedUnreachPublishUs));

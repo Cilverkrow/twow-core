@@ -481,6 +481,17 @@ bool SkillLockedObjective(Player* bot, TravelDestination const* destination)
     return !ai::quest_skill_lock::Openable(slots, count);
 }
 
+// twow-repo#703 CoA pick 1 (Path.SharedUnreach, OB-10 07.12.2026): this bot skips a quest taker point that several roster bots gave up on
+// (near_stall) within Minutes, for Minutes (shared memory, TravelMgr.cpp; lock-free read). Takers only; a roster bot on its own; switch 0
+// (default) or another cohort: one config compare, false. One predicate for the main loop (CandidateSkipOf) and the taker pre-check.
+bool SharedUnreachSkips(PlayerbotAI* ai, Player* bot, TravelDestination* destination, WorldPosition* position)
+{
+    return sPlayerbotAIConfig.pathSharedUnreach && position && destination->GetPurpose() == TravelDestinationPurpose::QuestTaker &&
+        ai::cohort::Applies(sPlayerbotAIConfig.pathSharedUnreach, bot->GetGUIDLow()) &&
+        ai::shared_unreach::IsMarked(destination->GetEntry(), position->getMapId(), position->getX(), position->getY()) &&
+        sRandomPlayerbotMgr.IsPersistentRosterMember(bot->GetGUIDLow()) && !ai->HasRealPlayerMaster();
+}
+
 CandidateSkip CandidateSkipOf(PlayerbotAI* ai, Player* bot, TravelTarget const* target, TravelTarget const* persistentTarget,
     TravelTarget const* excludedTurnInTarget, TravelDestination* destination, WorldPosition* position)
 {
@@ -532,13 +543,8 @@ CandidateSkip CandidateSkipOf(PlayerbotAI* ai, Player* bot, TravelTarget const* 
             if (ai::stale_objective::IsObjectiveStale(objective))
                 return CandidateSkip::StaleObjective;
 
-    // twow-repo#703 CoA pick 1 (Path.SharedUnreach, OB-10 07.12.2026): a quest taker point that several roster bots gave up on
-    // (near_stall) within Minutes is skipped for Minutes (shared memory, TravelMgr.cpp; lock-free read). Takers only; a roster bot on
-    // its own; switch 0 (default) or another cohort: one config compare, as before.
-    if (sPlayerbotAIConfig.pathSharedUnreach && position && destination->GetPurpose() == TravelDestinationPurpose::QuestTaker &&
-        ai::cohort::Applies(sPlayerbotAIConfig.pathSharedUnreach, bot->GetGUIDLow()) &&
-        ai::shared_unreach::IsMarked(destination->GetEntry(), position->getMapId(), position->getX(), position->getY()) &&
-        sRandomPlayerbotMgr.IsPersistentRosterMember(bot->GetGUIDLow()) && !ai->HasRealPlayerMaster())
+    // twow-repo#703 CoA pick 1 (Path.SharedUnreach): a quest taker point several roster bots gave up on (SharedUnreachSkips).
+    if (SharedUnreachSkips(ai, bot, destination, position))
         return CandidateSkip::SharedUnreach;
 
     // twow-repo#750 F2 (a) (QuestFeasibility.CraftOnlySkip): a held quest whose craft-only item is unmet is only counted
@@ -819,6 +825,14 @@ std::set<uint32> PreValidateTurnIns(PlayerbotAI* ai, Player* bot, TravelTarget* 
                 if (!point)
                     continue;
                 if (travelTarget->IsDestinationDeathSuppressed(destination) || travelTarget->IsTurnInRouteSuppressed(destination, point))
+                {
+                    notNowPoint = true;
+                    continue;
+                }
+                // twow-repo#703 CoA pick 1 (Path.SharedUnreach, review 07.12.2026): the main loop skips a marked taker point right after the
+                // suppressions (CandidateSkipOf) - not now, never parked here; the request keeps its giver and objective fetches (as Q233)
+                // instead of a turn-in-only request that finds no target for the whole mark.
+                if (SharedUnreachSkips(ai, bot, destination, point))
                 {
                     notNowPoint = true;
                     continue;

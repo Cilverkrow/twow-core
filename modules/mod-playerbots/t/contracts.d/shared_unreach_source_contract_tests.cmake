@@ -159,7 +159,7 @@ function(check_feeds travel out)
   region("${travel}" "case turnin_recovery::RecoveryAction::RecomputeRoute:" "case turnin_recovery::RecoveryAction::SuppressRouteAndCooldown:" stage1)
   before("${stage1}" "unreachable_target::LongWindow().Add(key, questId, bot->GetGUIDLow());" "ai::shared_unreach::NoteTurnInStall(bot, tDestination->GetEntry(), dmap, dx, dy, questId, false);" "stage 1 feeds as a count" r)
   ban("${stage1}" "questId, true);" "stage 1 never marks" r)
-  count_is("${travel}" "ai::shared_unreach::NoteTurnInStall(" 2 "exactly the two turn-in stall sites" r)
+  count_is("${travel}" "ai::shared_unreach::NoteTurnInStall(bot, " 2 "exactly the two turn-in stall sites" r)
   set(${out} "${r}" PARENT_SCOPE)
 endfunction()
 
@@ -196,8 +196,17 @@ endfunction()
 # 7. The skip: takers only, switch first, after StaleObjective, a suppressed turn-in route; counted once.
 function(check_skip choose out)
   set(r "")
+  region("${choose}" "bool SharedUnreachSkips(" "\n}\n" gate)
+  need("${gate}" "{\n    return sPlayerbotAIConfig.pathSharedUnreach && position && destination->GetPurpose() == TravelDestinationPurpose::QuestTaker &&\n        ai::cohort::Applies(sPlayerbotAIConfig.pathSharedUnreach, bot->GetGUIDLow()) &&\n        ai::shared_unreach::IsMarked(destination->GetEntry(), position->getMapId(), position->getX(), position->getY()) &&\n        sRandomPlayerbotMgr.IsPersistentRosterMember(bot->GetGUIDLow()) && !ai->HasRealPlayerMaster();" "gate: switch first, takers, cohort, roster bot on its own" r)
   region("${choose}" "CandidateSkip CandidateSkipOf(" "\n}\n" skip_of)
-  need("${skip_of}" "    if (sPlayerbotAIConfig.pathSharedUnreach && position && destination->GetPurpose() == TravelDestinationPurpose::QuestTaker &&\n        ai::cohort::Applies(sPlayerbotAIConfig.pathSharedUnreach, bot->GetGUIDLow()) &&\n        ai::shared_unreach::IsMarked(destination->GetEntry(), position->getMapId(), position->getX(), position->getY()) &&\n        sRandomPlayerbotMgr.IsPersistentRosterMember(bot->GetGUIDLow()) && !ai->HasRealPlayerMaster())\n        return CandidateSkip::SharedUnreach;" "gate: switch first, takers, cohort, roster bot on its own" r)
+  need("${skip_of}" "    if (SharedUnreachSkips(ai, bot, destination, position))\n        return CandidateSkip::SharedUnreach;" "the main loop asks the gate" r)
+  # Review 07.12. (behaviour finding): the taker pre-check knows the mark - not now, never parked - or a marked taker makes every
+  # request turn-in-only with no target for the whole mark. Right after the suppressions, before IsActive (the main loop's order).
+  region("${choose}" "std::set<uint32> PreValidateTurnIns(" "\n}\n" prevalidate)
+  need("${prevalidate}" "                if (SharedUnreachSkips(ai, bot, destination, point))\n                {\n                    notNowPoint = true;\n                    continue;\n                }" "the taker pre-check: a marked point is not now" r)
+  before("${prevalidate}" "travelTarget->IsTurnInRouteSuppressed(destination, point))" "SharedUnreachSkips(ai, bot, destination, point)" "pre-check: after the suppressions" r)
+  before("${prevalidate}" "SharedUnreachSkips(ai, bot, destination, point)" "if (!destination->IsActive(bot, info)" "pre-check: before IsActive" r)
+  count_is("${choose}" "SharedUnreachSkips(" 3 "one gate, two askers" r)
   before("${skip_of}" "return CandidateSkip::StaleObjective;" "return CandidateSkip::SharedUnreach;" "after StaleObjective" r)
   need("${choose}" "                case CandidateSkip::SharedUnreach:\n                    // twow-repo#703 CoA pick 1: as a suppressed turn-in route (OB-10): a suppressed route, never a no_route park.\n                    ai->TellDebug(requester, \"Skipping quest taker that several bots could not reach.\", \"debug travel\");\n                    ++lastRejects.turnInSuppressed;\n                    ai::shared_unreach::NoteSkip();\n                    continue;" "counted as a suppressed turn-in route" r)
   count_is("${choose}" "ai::shared_unreach::NoteSkip();" 1 "skips counted in the main loop only (not the hub pre-loop)" r)
@@ -277,7 +286,7 @@ string(REPLACE "{\n    if (!sPlayerbotAIConfig.pathSharedUnreach)\n        retur
 check_reader("${m}" r)
 expect_caught("${r}" "key 0: reader runs")
 
-string(REPLACE "    if (sPlayerbotAIConfig.pathSharedUnreach && position && destination->GetPurpose()" "    if (position && destination->GetPurpose()" m "${choose}")
+string(REPLACE "    return sPlayerbotAIConfig.pathSharedUnreach && position && destination->GetPurpose()" "    return position && destination->GetPurpose()" m "${choose}")
 check_skip("${m}" r)
 expect_caught("${r}" "key 0: skip asked")
 
@@ -321,11 +330,15 @@ string(REPLACE "                    ++lastRejects.turnInSuppressed;\n           
 check_skip("${m}" r)
 expect_caught("${r}" "skip not counted as a suppressed route (no_route park)")
 
+string(REPLACE "                if (SharedUnreachSkips(ai, bot, destination, point))\n                {\n                    notNowPoint = true;\n                    continue;\n                }\n" "" m "${choose}")
+check_skip("${m}" r)
+expect_caught("${r}" "the taker pre-check does not know the mark (turn-in-only request without a target)")
+
 string(REPLACE "    if (IsMarked(entry, nowMs) || botsOut < params.bots)\n" "    if (botsOut < params.bots)\n" m "${policy}")
 check_policy("${m}" r)
 expect_caught("${r}" "a running mark is extended")
 
-if(NOT probes EQUAL 18)
-  message(FATAL_ERROR "${TAG}: expected 18 negative probes, ran ${probes}")
+if(NOT probes EQUAL 19)
+  message(FATAL_ERROR "${TAG}: expected 19 negative probes, ran ${probes}")
 endif()
 message(STATUS "${TAG}: contract OK, ${probes} negative probes caught")
