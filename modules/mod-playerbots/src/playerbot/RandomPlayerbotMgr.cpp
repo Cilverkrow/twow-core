@@ -31,6 +31,7 @@
 #include "playerbot/AdhocGroupWorld.h"   // twow-repo#628 ad-hoc groups on the world thread
 #include "playerbot/QuestGroupWorld.h"   // twow-repo#627 S7 help groups on the world thread
 #include "playerbot/GroupManager.h"   // A3 step 6: the group manager (scaffold)
+#include "playerbot/GroupManagerView.h"   // V4 D1/D2 (#517): group_mgr::Blocks / IsManaged in the battleground fill
 #include "playerbot/PerformanceMonitor.h"
 #include "strategy/values/LastMovementValue.h"
 #include "AccountMgr.h"
