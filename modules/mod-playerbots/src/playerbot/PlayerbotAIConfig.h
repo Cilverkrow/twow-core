@@ -1054,6 +1054,10 @@ public:
     // handler's UndoFollow keeps a real player's master and the strategies of that join (SupervisorGroupPolicy.h PlanUndoFollow).
     // 0 off (as before: master cleared, leave reset), 1 on; other = 0 + error line.
     uint32 supervisorKeepPlayerMaster = 0;
+    // twow-repo#561 yield (AiPlayerbot.Supervisor.YieldPlayerMaster, default 0; hot fix 0.1.x, OB-10 07.12., RESULT d5a498b7): a
+    // bot that follows a real player (a real player master, or a real player leads its group) gets no plan, no lane owner and
+    // no gate (Supervisor::YieldTick). 0 off (as before), 1 on; other = 0 + error line.
+    uint32 supervisorYieldPlayerMaster = 0;
     // A3 step 3 planner P-1 (AiPlayerbot.Planner.BandTable, default ""): path of the planner's band table (BandTable.cpp). Read
     // once at boot, fail closed; "" = no file I/O, no line, no table (the planner then has no zone term).
     std::string plannerBandTable;

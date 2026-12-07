@@ -2107,6 +2107,27 @@ void TestKeepPlayerMaster()
     // negative probe: the plan never keeps the master without the key
     Require(PlanUndoFollow(false, true).clearMaster, "a real player master alone does not keep it (key required)");
 }
+
+// twow-repo#561 yield (AiPlayerbot.Supervisor.YieldPlayerMaster): the yield edge (SupervisorPolicy.h YieldEdgeOf).
+void TestYieldEdge()
+{
+    // key 0: never a start, whatever the master and the leader are (the caller reads neither at key 0)
+    for (bool master : {false, true})
+        for (bool leader : {false, true})
+            Require(YieldEdgeOf(false, false, master, leader) == YieldEdge::None, "key 0: no yield starts");
+    // key 0 with a held yield (the key went off): the yield ends once
+    Require(YieldEdgeOf(false, true, false, false) == YieldEdge::End, "key 0: a held yield ends");
+    // key 1: a real player master or a real player leader starts it, each alone
+    Require(YieldEdgeOf(true, false, true, false) == YieldEdge::Begin, "key 1, real player master: yield starts");
+    Require(YieldEdgeOf(true, false, false, true) == YieldEdge::Begin, "key 1, real player leader: yield starts");
+    Require(YieldEdgeOf(true, false, true, true) == YieldEdge::Begin, "key 1, both: yield starts");
+    // key 1, neither (a bot master, a bot leader or none): no yield
+    Require(YieldEdgeOf(true, false, false, false) == YieldEdge::None, "key 1, bot master and leader: no yield");
+    // one edge per transition: a held yield with its reason still there writes nothing; it ends when both go
+    Require(YieldEdgeOf(true, true, true, false) == YieldEdge::None, "key 1, held with a real master: no second start");
+    Require(YieldEdgeOf(true, true, false, true) == YieldEdge::None, "key 1, held with a real leader: no second start");
+    Require(YieldEdgeOf(true, true, false, false) == YieldEdge::End, "key 1, master and leader gone: the yield ends");
+}
 }
 
 int main()
@@ -2146,6 +2167,7 @@ int main()
     TestAckDrop();
     TestReleaseAndHandler();
     TestEarlyReturn();
+    TestYieldEdge();
     TestKeepPlayerMaster();
     std::cout << "supervisor_group_policy_tests: OK\n";
     return 0;
