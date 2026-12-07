@@ -163,7 +163,76 @@ struct Sample
     std::int32_t durStart = 0;     // the aura's remaining ms at the first sample (exact ticks: Ticks(durStart) - Ticks(durEnd))
     std::int32_t durEnd = 0;       // ... at the last sample
     std::uint64_t shieldMax = 0;   // largest mana shield drain left seen in the window (> 0: the drop is not pure drain)
+    // AiPlayerbot.Rotation.ArcanePowerTrace (f1, OB-10 07.12.2026; kept only with the trace on):
+    std::uint32_t prevMs = 0;          // time of the previous sample in this window (0 = none yet)
+    std::uint32_t prevMana = 0;        // mana at it
+    std::int32_t prevElapsed = 0;      // aura ms elapsed (max duration - remaining) at it
+    std::uint32_t castsAtPrev = 0;     // `casts` at it
+    std::uint32_t serverOk = 0;        // SMSG_CAST_RESULT ok of the bot while the aura was up (any spell)
+    std::uint32_t serverOkAtPrev = 0;  // ... at the previous sample
+    std::uint32_t belowFloorMs = 0;    // first sample in the window with the mana below the kill floor (0 = none)
+    std::uint32_t lastCheckSpell = 0;  // last gate-2 check the guard let through with a mana cost: spell, cost, mana, time
+    std::uint32_t lastCheckCost = 0;
+    std::uint32_t lastCheckMana = 0;
+    std::uint32_t lastCheckMs = 0;
+    std::int32_t targetHpPct = -1;     // the bot's victim's health in % at the last sample (-1 = no victim)
 };
+
+// f1 trace (AiPlayerbot.Rotation.ArcanePowerTrace): the aura's effect-1 ticks the core made between two samples. The core ticks
+// every amplitude from the apply, so after `elapsedMs` of the aura TicksDone ticks have happened. A tick line is "unscharf" when
+// more than one tick lies between the two samples or a sample is more than SharpAgeMs away from the tick (OB-10 07.12. (1)).
+constexpr std::uint32_t SharpAgeMs = 1000;
+
+struct TickCross
+{
+    std::uint32_t n = 0;            // ticks between the previous and this sample
+    std::uint32_t ageBeforeMs = 0;  // previous sample -> first of those ticks (aura ms)
+    std::uint32_t ageAfterMs = 0;   // last of those ticks -> this sample
+};
+
+inline std::uint64_t TicksDone(std::int32_t elapsedMs, std::uint32_t amplitudeMs)
+{
+    if (elapsedMs <= 0 || amplitudeMs == 0)
+        return 0;
+    return std::uint64_t(elapsedMs) / amplitudeMs;
+}
+
+inline TickCross Cross(std::int32_t prevElapsedMs, std::int32_t elapsedMs, std::uint32_t amplitudeMs)
+{
+    TickCross t;
+    std::uint64_t const before = TicksDone(prevElapsedMs, amplitudeMs);
+    std::uint64_t const after = TicksDone(elapsedMs, amplitudeMs);
+    if (after <= before)
+        return t;
+    t.n = std::uint32_t(after - before);
+    t.ageBeforeMs = std::uint32_t((before + 1) * amplitudeMs - std::uint64_t(prevElapsedMs > 0 ? prevElapsedMs : 0));
+    t.ageAfterMs = std::uint32_t(std::uint64_t(elapsedMs) - after * amplitudeMs);
+    return t;
+}
+
+inline bool Unscharf(TickCross const& t)
+{
+    return t.n > 1 || t.ageBeforeMs > SharpAgeMs || t.ageAfterMs > SharpAgeMs;
+}
+
+// Per-minute counts of the trace lines ("[APTrace] summary"; increments over all bots, only with the trace on).
+struct TraceCounters
+{
+    std::atomic<std::uint64_t> checkLines {};
+    std::atomic<std::uint64_t> castLines {};
+    std::atomic<std::uint64_t> tickLines {};
+    std::atomic<std::uint64_t> unscharf {};
+    std::atomic<std::uint64_t> deathLines {};
+};
+
+inline TraceCounters& TraceGlobal()
+{
+    static TraceCounters counters;
+    return counters;
+}
+
+// "[APTrace] summary" once per minute when a line was written (ArcanePowerGuard.cpp; called from RandomPlayerbotMgr).
+void TraceReport();
 
 // Ticks that ended between the first and the last sample of a window line, from the aura's remaining duration at both (exact,
 // unlike elapsed ms / interval); the smoke divides the measured drop by them and compares with tick_formula (OB-10 05.12. (3)).

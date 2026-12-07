@@ -43,6 +43,9 @@ namespace ai
         bool RotEval(bool possible, uint16 code);
         // twow-repo#602 ROT-01 D0: counts one Execute outcome (start ok / cast false / no target); no-op when off.
         void RotStart(uint16 code);
+        // twow-repo#602 ROT-01 U2 retest (AiPlayerbot.Rotation.CastFunnel, CastFunnelPolicy.h): counts one funnel step of the
+        // spells on the funnel list (Cold Snap, Soul Link); no-op when off or for any other spell.
+        void CastFunnelStep(uint8 stage, uint16 code);
 
         Unit* GetTarget() override;
         virtual std::string GetTargetName() override { return "current target"; }
@@ -61,6 +64,7 @@ namespace ai
         uint64 knownSpellStamp = 0;   // twow-repo#541 (audit A27): stamp the spell id was read against (0 = not stamped)
         uint16 rotCastSlot = 0;       // twow-repo#602 (D0): interned action name of the [RotCast] key (0 = not yet)
         bool rotCastUnknownLogged = false;  // twow-repo#602 (D0): [RotCastUnknown] already written for this bot + action
+        int8 castFunnelIndex = -2;          // twow-repo#602 U2 retest: funnel index of the spell name (-2 = not yet, -1 = not on the list)
     };
 
     class CastPetSpellAction : public CastSpellAction
