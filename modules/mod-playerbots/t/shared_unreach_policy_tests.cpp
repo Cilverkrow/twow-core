@@ -72,8 +72,9 @@ int main()
         Require(!IsMarkedKey(store, other, t0 + 130000), "another key is not marked");
         Require(!RecordGiveUp(store, taker, 5, 4, t0 + 180000, params, giveUps, bots) && bots == 4, "a fourth bot sets no new mark");
         Require(store.entries.at(taker).markUntilMs == t0 + 120000 + params.markMs, "a running mark is not extended");
-        // After the mark ran out, a new give-up inside a full window marks again.
-        std::uint32_t const later = t0 + 120000 + params.markMs + 1000;
+        // After the mark ran out and every old give-up (the last one: bot 4) left the window, three fresh bots mark again.
+        std::uint32_t const later = t0 + 180000 + params.windowMs + 1000;
+        Require(!IsMarkedKey(store, taker, later), "the mark ran out");
         Require(!RecordGiveUp(store, taker, 5, 9, later, params, giveUps, bots), "the old give-ups are out of the window");
         Require(!RecordGiveUp(store, taker, 5, 10, later + 1000, params, giveUps, bots), "second fresh bot");
         Require(RecordGiveUp(store, taker, 5, 11, later + 2000, params, giveUps, bots), "third fresh bot marks again");
@@ -150,6 +151,8 @@ int main()
             for (Key const& k : keys)
                 Require(SnapshotMarked(snapshot, k, at) == IsMarkedKey(store, k, at), "snapshot == store");
         Require(!SnapshotMarked(Snapshot(), taker, t0), "empty snapshot marks nothing");
+        Require(LiveMarks(snapshot, t0 + 5000) == 3 && LiveMarks(snapshot, t0 + 1000 + two.markMs) == 1 && LiveMarks(snapshot, t0 + 4000 + two.markMs) == 0,
+            "marked= counts only the marks that still run");
     }
 
     std::cout << "shared_unreach_policy_tests: OK" << std::endl;

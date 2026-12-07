@@ -2851,7 +2851,9 @@ AiPlayerbot.Path.MoveFailSuppress.Seconds = 1800
 # bot pays its own stall at a quest taker it cannot reach, and the next bot walks into the same wall. With SharedUnreach a quest taker
 # point (entry, map, 10 yd cell - the [UnreachableTop] key) that Bots distinct roster bots gave up on (the near-zone stall,
 # [UnreachableTarget] reason=near_stall) within Minutes is marked for Minutes ([SharedUnreach] state=mark, a running mark is not
-# extended); the travel choice of a roster bot on its own skips the marked point like a suppressed turn-in route (no no_route park).
+# extended); the travel choice of a roster bot on its own skips the marked point like a suppressed turn-in route (no no_route park),
+# and the taker pre-check treats it as not now (the request keeps its giver and objective fetches). Give-ups come only from the
+# near-zone stall: without ZoneExit.TurnInTravelStall = 1 (and the bot in QuestFirstProgression.S3Cohort) nothing is ever marked.
 # Stage-1 recomputes (reason=stage1_recompute, a retry) are only counted. All roster bots feed the memory; the cohort decides who
 # skips: 0 = off (default), 1 = all bots, 2 = only cohort B (odd low guid) skips, 3 = only cohort A (even low guid) skips; other
 # values act like 0. Readers take no lock. [SharedUnreachMin] once a minute while on: keys= marked= giveups= marks= skips=
