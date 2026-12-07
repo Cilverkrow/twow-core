@@ -6,6 +6,51 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonRosterBuilders.h"
 
+#include <cmath>
+
+#include "Creature.h"
+#include "Player.h"
+
+#include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
+
+namespace
+{
+    bool DmSearistraszEnchanters(Player* bot, AiObjectContext* context);
+
+    constexpr uint32 DM_MAP = 816;
+    constexpr uint32 DM_SEARISTRASZ = 62072;
+    constexpr uint32 DM_ENCHANTER = 62453;
+
+    // twow-repo#752 step 4 (OB-50 spawns-752-s4.tsv sha 8a92316e, DB pin 3b): Searistrasz carries Enchanting Flames
+    // (52249, ~-95 % damage taken) until all six Dragonmaw Enchanters are dead (instance_dragonmaw_retreat
+    // OnCreatureDeath, MAX_DRAGONMAW_ENCHANTERS 6). They stand still (movement 0, no pool/group/linking) on a ring
+    // around (-5981, -4289), 42-159 yd from Searistrasz, who patrols x ~ -5981, y -4191..-4235.
+    struct DmSpot
+    {
+        float x, y, z;
+    };
+    // Visit order keeps the walk off Searistrasz's patrol line: the west side first (796, 797), back south past the
+    // ring centre (>= 54 yd from the patrol's south end) to 795, then the east side (800, 799, 798). 799 is ~100 yd off
+    // every route (OB-50) and sits late, so an unreachable 799 costs only the tail of the event.
+    constexpr DmSpot DM_ENCHANTER_SPOTS[] = {
+        { -6087.11f, -4289.63f, 324.43f },  // guid 2588796
+        { -6021.87f, -4217.88f, 323.96f },  // guid 2588797
+        { -6021.28f, -4361.11f, 323.96f },  // guid 2588795 (108 yd from the Lower Reserve Gate)
+        { -5939.85f, -4360.82f, 323.96f },  // guid 2588800
+        { -5874.59f, -4288.79f, 324.43f },  // guid 2588799
+        { -5940.86f, -4217.44f, 323.96f },  // guid 2588798
+    };
+
+    // The farthest enchanter is 159 yd from Searistrasz; the event is due once the party is that close.
+    constexpr float DM_SEARISTRASZ_DUE = 170.0f;
+    // Same floor only (OB-10 n2): the lower cave (z 72-221) lies under parts of the ring in 2D.
+    constexpr float DM_SEARISTRASZ_ZBAND = 30.0f;
+    constexpr float DM_ENCHANTER_ARRIVE = 10.0f;
+    constexpr float DM_ENCHANTER_SCAN = 30.0f;
+    constexpr uint32 DM_ENCHANTER_WALK_TIMEOUT = 60000;
+    constexpr uint32 DM_ENCHANTER_FIGHT_TIMEOUT = 120000;
+}
+
 // --- Dragonmaw Retreat (map 816) — the LEDGE down to the lower cave ---
 //
 // Turtle custom dungeon. Every boss past Gowlfang lives in a cave system that
@@ -76,6 +121,31 @@ void RegisterDragonmawEvents(std::vector<DungeonEvent>& out)
             //    walks the stairs down to Torkon.
             .Jump(DM_LAND_X, DM_LAND_Y, DM_LAND_Z, /*radius*/ 5.0f)
             .Build());
+
+    // twow-repo#752 step 4: the six Dragonmaw Enchanters before Searistrasz. Each spot: walk there, then fight until
+    // no enchanter is left within 30 yd (an already dead one makes the step Done at once). Optional: a timeout skips
+    // the rest instead of stalling a bot-only run for a human; the boss then still carries the flames.
+    EventBuilder searistrasz(DM_MAP, 2, "Dragonmaw Enchanters (Searistrasz' Enchanting Flames)");
+    searistrasz.Conditional(&DmSearistraszEnchanters).Persistent().Optional().PanelBeforeBoss(DM_SEARISTRASZ);
+    for (DmSpot const& s : DM_ENCHANTER_SPOTS)
+    {
+        searistrasz.MoveTo(s.x, s.y, s.z, DM_ENCHANTER_ARRIVE).Timeout(DM_ENCHANTER_WALK_TIMEOUT);
+        searistrasz.KillCreatureEngage(DM_ENCHANTER, /*count*/ 1, DM_ENCHANTER_SCAN).Timeout(DM_ENCHANTER_FIGHT_TIMEOUT);
+    }
+    out.push_back(searistrasz.Build());
+}
+
+namespace
+{
+    // DUE while Searistrasz is alive, within DM_SEARISTRASZ_DUE (2D) on his floor (z band), and at least one enchanter still lives.
+    bool DmSearistraszEnchanters(Player* bot, AiObjectContext* /*context*/)
+    {
+        Creature* boss = DcTargeting::FindLiveCreatureOnMap(bot, DM_SEARISTRASZ);
+        if (!boss || bot->GetDistance2d(boss) > DM_SEARISTRASZ_DUE ||
+            std::fabs(bot->GetPositionZ() - boss->GetPositionZ()) > DM_SEARISTRASZ_ZBAND)
+            return false;
+        return DcTargeting::FindLiveCreatureOnMap(bot, DM_ENCHANTER) != nullptr;
+    }
 }
 
 void RegisterDragonmawRoster(std::vector<BossRosterPatch>& t)
