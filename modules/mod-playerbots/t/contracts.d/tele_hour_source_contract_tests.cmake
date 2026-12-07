@@ -114,7 +114,7 @@ function(run_checks out_var)
   need(cfg_h "    bool telemetryEnable = false;" "config member, default off")
   need(cfg_cpp "    telemetryEnable = ai::tele_hour::Enabled(config.GetIntDefault(\"AiPlayerbot.Telemetry.Enable\", 0));" "config read through the clamp, default 0")
   need(policy "inline bool Enabled(std::int32_t value)\n{\n    return value == 1;\n}" "only 1 = on")
-  need(cfg_cpp "            {\"Supervisor.ArmLate\", Value(supervisorArmLate)},\n            {\"Supervisor.KeepPlayerMaster\", Value(supervisorKeepPlayerMaster)},\n            {\"Telemetry.Enable\", Value(telemetryEnable)},\n            {\"ThreadSafeTeleportAck\"" "[ConfigEcho] entry in its sorted place")
+  need(cfg_cpp "            {\"Supervisor.ArmLate\", Value(supervisorArmLate)},\n            {\"Supervisor.KeepPlayerMaster\", Value(supervisorKeepPlayerMaster)},\n            {\"Supervisor.YieldPlayerMaster\", Value(supervisorYieldPlayerMaster)},\n            {\"Telemetry.Enable\", Value(telemetryEnable)},\n            {\"ThreadSafeTeleportAck\"" "[ConfigEcho] entry in its sorted place")
   count(dist "\nAiPlayerbot.Telemetry.Enable = " 1 "dist key")
   need(dist "\nAiPlayerbot.Telemetry.Enable = 0\n" "dist default 0")
 

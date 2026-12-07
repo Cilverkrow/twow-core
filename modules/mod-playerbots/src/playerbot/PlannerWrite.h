@@ -38,6 +38,12 @@ bool Writes(PlayerbotAI* ai, ai::supervisor::Supervisor const& sup, std::uint32_
 ai::planner::ExpireStep Expire(PlayerbotAI* ai, ai::planner::Pick const& pick, ai::planner::PlanState const& st, std::uint32_t nowMs,
     std::uint32_t minBindMs, ai::planner::ExpireGate& gate, bool& sawTravel);
 
+// twow-repo#561 yield (AiPlayerbot.Supervisor.YieldPlayerMaster): at the start of a yield, the planner's own applied target -
+// still the one its feed applied (the same write generation) - is expired through Expire above (NotOpen = nothing of the planner
+// is live). YieldReset drops the plan memory at both edges, so the return is a start (Diff: EvStart) and no old event fires.
+ai::planner::ExpireStep YieldClose(PlayerbotAI* ai, ai::planner::PlanState const& st);
+void YieldReset(ai::planner::PlanState& st);
+
 // The F1 feed of one choice (section 2.4, Nachtrag 3). Lives on Execute's stack; ChooseTravelTargetAction holds a pointer while
 // the choice runs.
 struct Feed

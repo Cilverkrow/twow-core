@@ -119,6 +119,36 @@ ExpireStep Expire(PlayerbotAI* ai, Pick const& pick, PlanState const& st, std::u
     return ExpireStep::Expired;
 }
 
+// twow-repo#561 yield: only while the live target is the one the plan feed applied (no destination write since: the same write
+// generation, ApplyWatch). The one door above does the expire, with a forced pick that no live target equals (WORK closes too;
+// COOLDOWN, the thread, the lane check and a group copy still refuse) and a clean plan memory (repeat and fallback are the
+// plan's rules, not the yield's).
+ExpireStep YieldClose(PlayerbotAI* ai, PlanState const& st)
+{
+    ai::TravelTarget* const target = LiveTarget(ai);
+    if (!target || !st.appliedGen || target->WriteGen() != st.appliedGen)
+        return ExpireStep::NotOpen;
+    static PlanState const clean{};
+    Pick yieldPick;
+    yieldPick.has = true;
+    yieldPick.forced = true;
+    yieldPick.key = 0xffffffffu;
+    ExpireGate gate = ExpireGate::Allowed;
+    bool sawTravel = false;
+    return Expire(ai, yieldPick, clean, NowMs(), 0, gate, sawTravel);
+}
+
+void YieldReset(PlanState& st)
+{
+    st.prev.valid = false;
+    st.expirePending = 0;
+    st.appliedGen = 0;
+    st.appliedAtMs = 0;
+    st.turninQuest = 0;
+    st.evNext = 0;
+    st.modeHeld = false;
+}
+
 bool FeedBegin(PlayerbotAI* ai, char const* purpose, bool forcedTarget, bool resumePending, Feed& feed)
 {
     feed = Feed();

@@ -375,6 +375,24 @@ inline bool ArmEligible(bool inQuestBookScope, bool inBattleGround, bool parked)
     return inQuestBookScope && !inBattleGround && !parked;
 }
 
+// twow-repo#561 yield (AiPlayerbot.Supervisor.YieldPlayerMaster, default 0; OB-10 07.12., RESULT d5a498b7): the edge of the
+// yield. With the key the bot yields while it has a real player master or a real player leads its group; without it never
+// (a held yield ends; the caller reads no master and no group at key 0). Begin / End are the only edges, each once.
+enum class YieldEdge : std::uint8_t
+{
+    None = 0,
+    Begin,
+    End,
+};
+
+inline YieldEdge YieldEdgeOf(bool keyOn, bool yielding, bool masterReal, bool leaderReal)
+{
+    bool const want = keyOn && (masterReal || leaderReal);
+    if (want == yielding)
+        return YieldEdge::None;
+    return want ? YieldEdge::Begin : YieldEdge::End;
+}
+
 // true = check the arm rule now. armLate is the key (only 1 is on); enforce and mode are the supervisor's; nextMs is the bot's
 // retry deadline (0 = not scheduled). Off, not enforcing or not Passive: the deadline is dropped, nothing is due. The first
 // sight only schedules (the edge has just checked); a deadline more than one interval ahead is stale and scheduled anew.

@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 
+class Player;
 class PlayerbotAI;
 
 namespace ai
@@ -69,7 +70,9 @@ public:
     // ---- A3 step 3 T02-a (AiPlayerbot.Supervisor.Arbiter = 2, default 0): the lane owner, bot thread only --------------------
     // Enforcement acts on a bot only while arbiter 2 is armed and the bot left Passive (ArmEnforce moves only the questbook-scope
     // bots to Quest; a Passive bot - real-player master, battleground, parked - writes as before, no owner, no deny, no probe).
-    bool EnforceOn() const { return enforce_ && mode_ != Mode::Passive; }
+    // twow-repo#561 yield (AiPlayerbot.Supervisor.YieldPlayerMaster, default 0): a yielding bot (it follows a real player) is not
+    // enforced either - no gate, no probe, no planner write (Writes reads this); at key 0 yield_ stays false.
+    bool EnforceOn() const { return enforce_ && mode_ != Mode::Passive && !yield_; }
     bool InProbe() const { return inProbe_; }
     // The lane that holds the live target now (ArbiterLanePolicy.h OwnerHolds with the target's write generation, status and
     // destination; a group owner holds in group mode, and during the probe). An owner that no longer holds is cleared here.
@@ -137,6 +140,12 @@ private:
     // after MaxIdleSec. It writes nothing of the bot: [Plan] and [PlanMin] lines and its own state only. P-3a (Planner = 2 with
     // Planner.WriteCohort, default 0): a writing bot acts through PlannerWrite.cpp only (expire, PlannerMode).
     void PlanTick(std::uint32_t nowMs, std::uint32_t arbiter);
+    // twow-repo#561 yield (AiPlayerbot.Supervisor.YieldPlayerMaster, default 0; OB-10 07.12., RESULT d5a498b7): once per tick
+    // after GroupTick. Off: one config read (no master or group read). On: the yield edge (SupervisorPolicy.h YieldEdgeOf) from
+    // the bot's real player master and the group leader (by guid, YieldLeaderReal); while yielding Tick skips PlanTick and
+    // EnforceOn is false. The start expires the planner's own applied target (PlannerWrite.cpp YieldClose); one line per edge.
+    void YieldTick(std::uint32_t arbiter);
+    bool YieldLeaderReal(Player* bot);
 
     // ---- A3 step 3 T02-GROUP (AiPlayerbot.Supervisor.Arbiter = 2, BotGroups.Manager.Types > 0; default 0) ----------------
     // The bot side of the group manager, defined in SupervisorGroup.cpp (design A3-S3-T02-ENTWURF.md v0.4.3 section 7), bot
@@ -193,6 +202,9 @@ private:
     bool inProbe_ = false;
     std::uint32_t nextProbeMs_ = 0;   // 0 = not scheduled yet
     std::uint32_t armLateNextMs_ = 0;   // twow-repo#726: the late arm's retry deadline, 0 = not scheduled
+    bool yield_ = false;                 // twow-repo#561 yield: the bot follows a real player (no plan, no lane, no gate)
+    std::uint32_t yieldLeadGuid_ = 0;    // the group leader the cached answer belongs to (0 = none)
+    bool yieldLeadReal_ = false;         // that leader's account is not a random bot account
     // A3 step 3 T02-GROUP (AiPlayerbot.Supervisor.Arbiter = 2, BotGroups.Manager.Types > 0; default 0): plain fields, bot thread.
     // The mailbox registration (R10): the guid and the token of this instance (0 = not registered).
     std::uint32_t mailGuid_ = 0;
