@@ -379,12 +379,28 @@ set(G12 "    if (ai::group_mgr::IsManaged(bot->GetGUIDLow()))\n        return fa
 set(G12M_VAR bgjoin)
 set(G12M_AT "bool BGJoinAction::gatherArenaTeam(ArenaType type)\n{")
 set(G12M "            if (ai::group_mgr::IsManaged(member->GetGUIDLow()))\n                continue;")
-set(GATES G1 G2 G3 G4 G4P G5 G6 G7 G8 G8Q G10 G10L G11 G12 G12M)
+# V4 D1/D2 (twow-repo#517, drift note DRIFT-517-20261205: OB-10 + CLI-GRP 05.12.2026): the battleground fill on the world
+# thread. G13: a bot the manager owns or holds is no fill candidate; G13Q: a queued fill bot it takes meanwhile leaves the
+# queue; G13A: nor is it an announcer; G14: an invited fill bot the manager holds declines ("managed", bg_decline_managed=).
+set(G13_VAR rpm)
+set(G13_AT "bool RandomPlayerbotMgr::IsBgFillCandidate(Player* bot) const\n{")
+set(G13 "    if (ai::group_mgr::Blocks(guid))\n        return false;\n    // Not in a dungeon, raid, battleground or arena map.")
+set(G13Q_VAR rpm)
+set(G13Q_AT "bool RandomPlayerbotMgr::IsBgFillStillFree(Player* bot, PlayerbotAI* ai) const\n{")
+set(G13Q "    if (ai::group_mgr::Blocks(guid))\n        return false;\n    if (OnForcedTravel(ai))\n        return false;\n    return !bot->InBattleGround() && !bot->GetMap()->Instanceable();\n}")
+set(G13A_VAR rpm)
+set(G13A_AT "bool RandomPlayerbotMgr::IsBgAnnouncerFit(Player* bot) const\n{")
+set(G13A "    if (ai::group_mgr::Blocks(bot->GetGUIDLow()))\n        return false;\n    PlayerbotAI* ai = GetBotAI(bot);\n    if (!ai || ai->HasRealPlayerMaster())")
+set(G14_VAR rpm)
+set(G14_AT "void RandomPlayerbotMgr::UpdateBgFillMembers()")
+set(G14 "        else if (invited && ai::group_mgr::IsManaged(guid))\n        {\n            leaveReason = \"managed\";\n            managedDecline = true;\n        }\n        else if (invited && !IsBgFillInviteStillFit(bot, ai))")
+set(GATES G1 G2 G3 G4 G4P G5 G6 G7 G8 G8Q G10 G10L G11 G12 G12M G13 G13Q G13A G14)
 # The census: every Blocks / IsManaged call in the module (code only). A new or a dropped caller changes the count: add it to
-# the gate list above (design 4) or explain it here. Blocks: G1, G2, G3, G4, G5, G6, G7, G8, G10 x2 = 10. IsManaged: the
-# status hook, G11, G12 x2, and T02-GROUP's ManagedNow (SupervisorGroup.cpp, the two-argument read: serial) = 5.
-set(N_BLOCKS 10)
-set(N_MANAGED 5)
+# the gate list above (design 4) or explain it here. Blocks: G1, G2, G3, G4, G5, G6, G7, G8, G10 x2, G13, G13Q, G13A = 13.
+# IsManaged: the status hook, G11, G12 x2, T02-GROUP's ManagedNow (SupervisorGroup.cpp, the two-argument read: serial) and
+# G14 = 6.
+set(N_BLOCKS 13)
+set(N_MANAGED 6)
 
 function(check_gates out)
   foreach(g IN LISTS GATES)

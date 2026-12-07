@@ -491,6 +491,7 @@ public:
             uint32 accepts = 0;
             uint32 returns = 0;
             uint32 leaves = 0;
+            uint32 declineManaged = 0;   // V4 D2: invited fill bots that declined because the group manager holds them
             uint64 scanUsMax = 0;
             uint32 last = 0;
         };
