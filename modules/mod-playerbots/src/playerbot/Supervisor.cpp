@@ -35,13 +35,16 @@ Supervisor::~Supervisor()
 // shadow hand-over (its writes fall into this pass's bundle) and before the enforcement edges (a switch away from 2 leaves a
 // held group before the disarming edge); without a group it is the registration once, then a few compares. twow-repo#726
 // (AiPlayerbot.Supervisor.ArmLate, default 0): the late arm runs after the edges (SupervisorEnforce.cpp); off it is one config
-// read, on it retries the arm rule of a still Passive bot while enforcing, at most every 5 s.
+// read, on it retries the arm rule of a still Passive bot while enforcing, at most every 5 s. twow-repo#561 yield
+// (AiPlayerbot.Supervisor.YieldPlayerMaster, default 0): YieldTick right after GroupTick (off: one config read); a yielding bot
+// skips the planner, and EnforceOn is false for it (no gate, no probe write, no planner write).
 void Supervisor::Tick(std::uint32_t nowMs, std::uint32_t arbiter)
 {
     ++ticks_;
     TakeMail();
     ShadowTick(ai_, shadow_, arbiter >= 1);
     GroupTick(nowMs, arbiter);
+    YieldTick(arbiter);
     bool const enforce = arbiter == 2;
     if (enforce != enforce_)
     {
@@ -54,7 +57,8 @@ void Supervisor::Tick(std::uint32_t nowMs, std::uint32_t arbiter)
     ArmLateTick(nowMs);
     if (arbiter >= 1)
         ProbeTick(nowMs, arbiter);
-    PlanTick(nowMs, arbiter);
+    if (!yield_)
+        PlanTick(nowMs, arbiter);
 }
 
 // Mailbox pair (SupervisorMail.cpp): no mail anywhere = one atomic load. The drained events are counted by the mailbox. A3 step 3

@@ -1240,6 +1240,13 @@ bool PlayerbotAIConfig::Initialize()
         sLog.outError("[Supervisor] config key=Supervisor.KeepPlayerMaster value=%u result=off (0 off, 1 keep)", supervisorKeepPlayerMaster);
         supervisorKeepPlayerMaster = 0;
     }
+    // twow-repo#561 yield: a bot that follows a real player yields plan, lane and gate (Supervisor.cpp YieldTick); above 1 is off.
+    supervisorYieldPlayerMaster = uint32(config.GetIntDefault("AiPlayerbot.Supervisor.YieldPlayerMaster", 0));
+    if (supervisorYieldPlayerMaster > 1)
+    {
+        sLog.outError("[Supervisor] config key=Supervisor.YieldPlayerMaster value=%u result=off (0 off, 1 yield)", supervisorYieldPlayerMaster);
+        supervisorYieldPlayerMaster = 0;
+    }
     // T33-1 silent trap (OB-00 20.11.2026, R3 logging only): the lever is on but can never act (GroupGatherPolicy.h
     // LeverInertReasons). One note line, no clamp, no ERROR prefix (kits read "ERROR:[GroupMgr] config key=" as a clamp line);
     // the arbiter alone can be lifted later by the console: then the soft tag (LeverInertHard false; OB-60 R3 20.11.).
@@ -3106,6 +3113,7 @@ bool PlayerbotAIConfig::Initialize()
             {"Supervisor.ArbiterProbe", Value(supervisorArbiterProbe)},
             {"Supervisor.ArmLate", Value(supervisorArmLate)},
             {"Supervisor.KeepPlayerMaster", Value(supervisorKeepPlayerMaster)},
+            {"Supervisor.YieldPlayerMaster", Value(supervisorYieldPlayerMaster)},
             {"Telemetry.Enable", Value(telemetryEnable)},
             {"ThreadSafeTeleportAck", Value(threadSafeTeleportAck)},
             {"ThrownUsageFix", Value(thrownUsageFix)},

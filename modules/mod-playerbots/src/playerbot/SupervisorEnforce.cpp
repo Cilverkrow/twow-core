@@ -11,6 +11,7 @@
 #include "playerbot/GroupManagerView.h"     // twow-repo#627 keep-together: group_mgr::OwnsBot
 #include "playerbot/QuestGroupWorld.h"      // twow-repo#627 keep-together: quest_groups::Complete / TurnedIn
 #include "playerbot/BotSlots.h"             // twow-repo#627 keep-together: SameMapObject
+#include "playerbot/PlannerWrite.h"         // twow-repo#561 yield: Writes, YieldClose, YieldReset
 #include "Group/Group.h"
 
 #include <cstdint>
@@ -300,6 +301,67 @@ void Supervisor::ArmLateTick(std::uint32_t nowMs)
         CountEnforce(bot->GetGUIDLow(), EnforceCount::ArmLate);
     }
     WriteModeLine(Mode::Passive, Mode::Quest, result, "arbiter_arm_late", 2);
+}
+
+// ---- twow-repo#561 yield (AiPlayerbot.Supervisor.YieldPlayerMaster, default 0; OB-10 07.12., RESULT d5a498b7) -------------
+// A bot armed for the arbiter that then joins a real player kept planning (the plan feed sent it to far picks). Key 0: one config
+// read, no master or group read, yield_ stays false (a held yield ends). Key 1: the edge from the bot's own master
+// (HasRealPlayerMaster, the bot's thread) and the group leader by guid (YieldLeaderReal). The start expires the planner's own
+// applied target while the bot still writes (before the flag: the lane check of the expire sees the owner as it is); both edges
+// drop the plan memory; one ev=yield_player_master line per edge. The group handler, KeepPlayerMaster and UndoFollow are not
+// touched.
+void Supervisor::YieldTick(std::uint32_t arbiter)
+{
+    bool const keyOn = sPlayerbotAIConfig.supervisorYieldPlayerMaster != 0;
+    if (!keyOn && !yield_)
+        return;
+    Player* const bot = ai_ ? ai_->GetBot() : nullptr;
+    if (!bot)
+        return;
+    bool const masterReal = keyOn && ai_->HasRealPlayerMaster();
+    bool const leaderReal = keyOn && !masterReal && YieldLeaderReal(bot);
+    YieldEdge const edge = YieldEdgeOf(keyOn, yield_, masterReal, leaderReal);
+    if (edge == YieldEdge::None)
+        return;
+    bool const begin = edge == YieldEdge::Begin;
+    ai::planner::ExpireStep closed = ai::planner::ExpireStep::NotOpen;
+    if (begin && ai::planner_write::Writes(ai_, *this, arbiter))
+        closed = ai::planner_write::YieldClose(ai_, plan_);
+    yield_ = begin;
+    ai::planner_write::YieldReset(plan_);
+    char buf[512];
+    std::uint32_t const guid = bot->GetGUIDLow();
+    std::snprintf(buf, sizeof(buf), "[Supervisor] bot=%u name=%.40s cohort=%c arbiter=%u ev=yield_player_master state=%s "
+        "master_real=%u leader_real=%u closed=%u step=%u", guid, bot->GetName(), cohort::Letter(guid), arbiter,
+        begin ? "begin" : "end", masterReal ? 1u : 0u, leaderReal ? 1u : 0u,
+        closed == ai::planner::ExpireStep::Expired ? 1u : 0u, unsigned(closed));
+    EmitEnforceLine(guid, buf);
+}
+
+// The group leader is a real player: by guid only (no Player of another map) - not a roster member, and the player cache's
+// account is not in the random bot account list (cached there); asked again only when the leader changes. No group, or the
+// bot leads: no.
+bool Supervisor::YieldLeaderReal(Player* bot)
+{
+    ::Group const* const group = bot->GetGroup();
+    std::uint32_t const lead = group ? group->GetLeaderGuid().GetCounter() : 0;
+    if (!lead || lead == bot->GetGUIDLow())
+    {
+        yieldLeadGuid_ = 0;
+        yieldLeadReal_ = false;
+        return false;
+    }
+    if (lead != yieldLeadGuid_)
+    {
+        yieldLeadGuid_ = lead;
+        yieldLeadReal_ = false;
+        if (!sRandomPlayerbotMgr.IsPersistentRosterMember(lead))
+        {
+            PlayerCacheData const* const data = sObjectMgr.GetPlayerDataByGUID(lead);
+            yieldLeadReal_ = data && !sPlayerbotAIConfig.IsInRandomAccountList(data->uiAccount);
+        }
+    }
+    return yieldLeadReal_;
 }
 
 // The probe (AiPlayerbot.Supervisor.ArbiterProbe = 1, default 0; design 10.1): on probe bots only (ArbiterLanePolicy.h

@@ -119,6 +119,46 @@ ExpireStep Expire(PlayerbotAI* ai, Pick const& pick, PlanState const& st, std::u
     return ExpireStep::Expired;
 }
 
+// twow-repo#561 yield: only while the live target is the one the plan feed applied - the same write generation (ApplyWatch), or
+// after a later write of it (the overwritten rule follows the generation only inside the bind time) the same destination, for
+// a grind pick the same zone (the rule of the overwritten count, PlannerShadow.cpp). The one door above does the expire, with a
+// forced pick that no live target equals (WORK closes too; COOLDOWN, the thread, the lane check and a group copy still refuse).
+// The plan's repeat and fallback rules do not hold it: the pick key is none the plan uses, and minBindMs 0 never blocks.
+ExpireStep YieldClose(PlayerbotAI* ai, PlanState const& st)
+{
+    ai::TravelTarget* const target = LiveTarget(ai);
+    if (!target || !st.appliedGen)
+        return ExpireStep::NotOpen;
+    bool applied = target->WriteGen() == st.appliedGen;
+    if (!applied && st.appliedDest)
+    {
+        WorldPosition const* const pos = target->GetPosition();
+        std::uint32_t const live = st.appliedGrindZone ? (pos ? ai::planner_shadow::ZoneOf(pos) : 0u) :
+            ai::planner_shadow::DestKey(target->GetDestination());
+        applied = live == st.appliedDest;
+    }
+    if (!applied)
+        return ExpireStep::NotOpen;
+    Pick yieldPick;
+    yieldPick.has = true;
+    yieldPick.forced = true;
+    yieldPick.key = 0xffffffffu;
+    ExpireGate gate = ExpireGate::Allowed;
+    bool sawTravel = false;
+    return Expire(ai, yieldPick, st, NowMs(), 0, gate, sawTravel);
+}
+
+void YieldReset(PlanState& st)
+{
+    st.prev.valid = false;
+    st.expirePending = 0;
+    st.appliedGen = 0;
+    st.appliedAtMs = 0;
+    st.turninQuest = 0;
+    st.evNext = 0;
+    st.modeHeld = false;
+}
+
 bool FeedBegin(PlayerbotAI* ai, char const* purpose, bool forcedTarget, bool resumePending, Feed& feed)
 {
     feed = Feed();
