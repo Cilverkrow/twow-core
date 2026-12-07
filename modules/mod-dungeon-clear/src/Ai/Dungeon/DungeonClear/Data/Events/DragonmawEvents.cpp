@@ -6,6 +6,8 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonRosterBuilders.h"
 
+#include <cmath>
+
 #include "Creature.h"
 #include "Player.h"
 
@@ -41,6 +43,8 @@ namespace
 
     // The farthest enchanter is 159 yd from Searistrasz; the event is due once the party is that close.
     constexpr float DM_SEARISTRASZ_DUE = 170.0f;
+    // Same floor only (OB-10 n2): the lower cave (z 72-221) lies under parts of the ring in 2D.
+    constexpr float DM_SEARISTRASZ_ZBAND = 30.0f;
     constexpr float DM_ENCHANTER_ARRIVE = 10.0f;
     constexpr float DM_ENCHANTER_SCAN = 30.0f;
     constexpr uint32 DM_ENCHANTER_WALK_TIMEOUT = 60000;
@@ -133,11 +137,12 @@ void RegisterDragonmawEvents(std::vector<DungeonEvent>& out)
 
 namespace
 {
-    // DUE while Searistrasz is alive and within DM_SEARISTRASZ_DUE, and at least one enchanter still lives.
+    // DUE while Searistrasz is alive, within DM_SEARISTRASZ_DUE (2D) on his floor (z band), and at least one enchanter still lives.
     bool DmSearistraszEnchanters(Player* bot, AiObjectContext* /*context*/)
     {
         Creature* boss = DcTargeting::FindLiveCreatureOnMap(bot, DM_SEARISTRASZ);
-        if (!boss || bot->GetDistance2d(boss) > DM_SEARISTRASZ_DUE)
+        if (!boss || bot->GetDistance2d(boss) > DM_SEARISTRASZ_DUE ||
+            std::fabs(bot->GetPositionZ() - boss->GetPositionZ()) > DM_SEARISTRASZ_ZBAND)
             return false;
         return DcTargeting::FindLiveCreatureOnMap(bot, DM_ENCHANTER) != nullptr;
     }
