@@ -437,6 +437,7 @@ enum class CandidateSkip
     None,
     SkillLocked,   // twow-repo#601 SkipSkillLockedObjectives (checked last in CandidateSkipOf; the enum order is not the check order)
     StaleObjective,   // twow-repo#601 cand4 (i) StaleObjectiveFilter (checked after SkillLocked; the enum order is not the check order)
+    SharedUnreach,    // twow-repo#703 CoA pick 1 Path.SharedUnreach (checked after StaleObjective; counted as TurnInSuppressed)
     TurnInSuppressed,
     DeathSuppressed,
     QuestLoopSuppressed,
@@ -530,6 +531,15 @@ CandidateSkip CandidateSkipOf(PlayerbotAI* ai, Player* bot, TravelTarget const* 
         if (QuestObjectiveTravelDestination const* objective = dynamic_cast<QuestObjectiveTravelDestination const*>(destination))
             if (ai::stale_objective::IsObjectiveStale(objective))
                 return CandidateSkip::StaleObjective;
+
+    // twow-repo#703 CoA pick 1 (Path.SharedUnreach, OB-10 07.12.2026): a quest taker point that several roster bots gave up on
+    // (near_stall) within Minutes is skipped for Minutes (shared memory, TravelMgr.cpp; lock-free read). Takers only; a roster bot on
+    // its own; switch 0 (default) or another cohort: one config compare, as before.
+    if (sPlayerbotAIConfig.pathSharedUnreach && position && destination->GetPurpose() == TravelDestinationPurpose::QuestTaker &&
+        ai::cohort::Applies(sPlayerbotAIConfig.pathSharedUnreach, bot->GetGUIDLow()) &&
+        ai::shared_unreach::IsMarked(destination->GetEntry(), position->getMapId(), position->getX(), position->getY()) &&
+        sRandomPlayerbotMgr.IsPersistentRosterMember(bot->GetGUIDLow()) && !ai->HasRealPlayerMaster())
+        return CandidateSkip::SharedUnreach;
 
     // twow-repo#750 F2 (a) (QuestFeasibility.CraftOnlySkip): a held quest whose craft-only item is unmet is only counted
     // (held_craft_only=, once per bot, quest and hour) - never skipped or dropped here. Off: not even the cast.
@@ -2124,6 +2134,12 @@ bool ChooseTravelTargetAction::SetBestTarget(Player* requester, TravelTarget* ta
                 case CandidateSkip::TurnInSuppressed:
                     ai->TellDebug(requester, "Skipping temporarily suppressed completed-quest turn-in route.", "debug travel");
                     ++lastRejects.turnInSuppressed;
+                    continue;
+                case CandidateSkip::SharedUnreach:
+                    // twow-repo#703 CoA pick 1: as a suppressed turn-in route (OB-10): a suppressed route, never a no_route park.
+                    ai->TellDebug(requester, "Skipping quest taker that several bots could not reach.", "debug travel");
+                    ++lastRejects.turnInSuppressed;
+                    ai::shared_unreach::NoteSkip();
                     continue;
                 case CandidateSkip::DeathSuppressed:
                     ai->TellDebug(requester, "Skipping destination after repeated deaths there.", "debug travel");

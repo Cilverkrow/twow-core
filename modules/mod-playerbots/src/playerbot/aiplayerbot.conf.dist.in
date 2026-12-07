@@ -2847,6 +2847,19 @@ AiPlayerbot.Path.HonestRouteFail = 0
 # Seconds 60..86400 (default 1800).
 AiPlayerbot.Path.MoveFailSuppress.Max = 0
 AiPlayerbot.Path.MoveFailSuppress.Seconds = 1800
+# twow-repo#703 CoA pick 1 (OB-10 COA-PICKS 07.12.2026, BEHAVIOUR CHANGE, "nach Abnahme an"): a shared "no way" memory. Each roster
+# bot pays its own stall at a quest taker it cannot reach, and the next bot walks into the same wall. With SharedUnreach a quest taker
+# point (entry, map, 10 yd cell - the [UnreachableTop] key) that Bots distinct roster bots gave up on (the near-zone stall,
+# [UnreachableTarget] reason=near_stall) within Minutes is marked for Minutes ([SharedUnreach] state=mark, a running mark is not
+# extended); the travel choice of a roster bot on its own skips the marked point like a suppressed turn-in route (no no_route park).
+# Stage-1 recomputes (reason=stage1_recompute, a retry) are only counted. All roster bots feed the memory; the cohort decides who
+# skips: 0 = off (default), 1 = all bots, 2 = only cohort B (odd low guid) skips, 3 = only cohort A (even low guid) skips; other
+# values act like 0. Readers take no lock. [SharedUnreachMin] once a minute while on: keys= marked= giveups= marks= skips=
+# stage1_keys= stage1_seen= would_mark_stage1= writer_lock_waits= writer_wait_us= hold_us= hold_us_max= publishes= publish_us=.
+# Bots 2..8 (default 3), Minutes 5..240 (default 30).
+AiPlayerbot.Path.SharedUnreach = 0
+AiPlayerbot.Path.SharedUnreach.Bots = 3
+AiPlayerbot.Path.SharedUnreach.Minutes = 30
 # twow-repo#575 (QFO 41747, BEHAVIOUR CHANGE, "nach Abnahme an"): a target on a navmesh island (Tower of Azora turn-in,
 # QFO14 22.10.2026) gets a partial path that ends short of it. Once the bot stood at that end, every MoveTo built the
 # same path, moved nowhere and reported success: no travel retry, no cooldown, no failed turn-in, up to 100 min idle.
