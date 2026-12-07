@@ -10336,7 +10336,6 @@ void Player::HandleRaceChangeFixup()
                 uint32 shamanRacial = GetShamanSpellForRace(i);
 
                 if (shamanRacial && !allianceShaman && HasSpell(shamanRacial))
-
                     RemoveSpell(shamanRacial);
             }
         }

@@ -2536,7 +2536,6 @@ bool PlayerbotAIConfig::Initialize()
     classGrantEnabled = config.GetBoolDefault("AiPlayerbot.ClassGrant.Enabled", false);
     classGrantPaladinQuests = config.GetBoolDefault("AiPlayerbot.ClassGrant.PaladinQuests", false);
     classGrantRacials = config.GetBoolDefault("AiPlayerbot.ClassGrant.Racials", false);
-
     autoDoQuests = config.GetBoolDefault("AiPlayerbot.AutoDoQuests", true);
     syncLevelWithPlayers = config.GetBoolDefault("AiPlayerbot.SyncLevelWithPlayers", false);
     syncLevelMaxAbove = config.GetIntDefault("AiPlayerbot.SyncLevelMaxAbove", 5);
@@ -2810,7 +2809,6 @@ bool PlayerbotAIConfig::Initialize()
             {"ClassGrant.PaladinQuests", Value(classGrantPaladinQuests)},
             {"ClassGrant.Racials", Value(classGrantRacials)},
             {"CombatRule.HealerStart", Value(combatRuleHealerStart)},
-
             {"CombatRule.PriestOverlay", Value(combatRulePriestOverlay)},
             {"CombatRule.ProgressBackoffMs", Value(combatRuleProgressBackoffMs)},
             {"CombatRule.ProgressBreakSeconds", Value(combatRuleProgressBreakSeconds)},

@@ -650,7 +650,6 @@ public:
     bool classGrantEnabled = false;
     bool classGrantPaladinQuests = false;  // twow-repo#813 V1: off-faction paladin class quest spells
     bool classGrantRacials = false;        // twow-repo#813 V1: Turtle shaman racials at 40 (D7)
-
     bool autoDoQuests;
     bool syncLevelWithPlayers;
     uint32 syncLevelMaxAbove, syncLevelNoPlayer;

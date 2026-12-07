@@ -388,7 +388,6 @@ void AutoLearnSpellAction::GrantShamanRacials(std::ostringstream* out)
 }
 
 bool AutoLearnSpellAction::GrantSpecKitForTestSeat()
-
 {
     // Only a seat whose path HAS a kit at its level (today the rogue tank 4.3 from 12): every other seat - dps paths of
     // classes with managed auras included - is left exactly as before, without a line.
