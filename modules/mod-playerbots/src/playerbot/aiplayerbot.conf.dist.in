@@ -1872,6 +1872,14 @@ AiPlayerbot.Supervisor.ArmLate = 0
 # of that join stay (one [Supervisor] ev=keep_player_master line); the role and the handler state still go. 0 = off (default, as
 # before). Any other value acts like 0 (one error line at load).
 AiPlayerbot.Supervisor.KeepPlayerMaster = 0
+# twow-repo#561 yield (bug fix, default 0 until acceptance + OB-10): a bot armed for the arbiter (Supervisor.Arbiter = 2) that
+# then joins a real player kept planning: the planner fed its own far picks into the travel choice while the bot should follow.
+# 1 = while the bot has a real player master, or a real player leads its group, the supervisor yields: no [Plan], no plan feed
+# or expire, no lane owner, no write gate, no probe. At the start of a yield the planner's own applied target (still the one
+# its feed applied) is expired once; one [Supervisor] ev=yield_player_master line at the start and one at the end. The group
+# handler (and KeepPlayerMaster) is not changed. 0 = off (default, as before). Any other value acts like 0 (one error line at
+# load).
+AiPlayerbot.Supervisor.YieldPlayerMaster = 0
 # A3 step 3 planner P-1 (A3-S3-PLANER-ENTWURF.md §6): path of the planner's band table, a TSV file. Line 1 "# version=2", line 2
 # "# source=...", line 3 the header with the columns (by name, extra columns ignored) key, min_level, max_level, zone_id,
 # rank, hub_map, hub_x, hub_y, hub_z, mob_level, z2_sec, r1_min_level. key "1".."10" = race (levels 1-12), "A0" "A1" "H0" "H1"
