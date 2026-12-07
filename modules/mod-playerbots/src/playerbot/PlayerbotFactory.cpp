@@ -8,6 +8,8 @@
 #include "Objects/ItemPrototype.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/PersistentRosterTalentSpecPolicy.h"
+#include "playerbot/LootTankScales.h"
+
 #include "playerbot/InitPetPolicy.h"
 #include "AccountMgr.h"
 #include "Database/DBCStore.h"
@@ -3073,7 +3075,8 @@ void PlayerbotFactory::InitEquipment(bool incremental, bool syncWithMaster, bool
 
     // Check spec before wiping gear — a specId==0 result after DestroyItemsVisitor would
     // leave the bot naked.
-    uint32 specId = sRandomItemMgr.GetPlayerSpecId(bot);
+    // #308: the tank scales have no equip cache rows; the factory gears these paths by their base spec, as before.
+    uint32 specId = ai::loot_tank::BaseSpecId(sRandomItemMgr.GetPlayerSpecId(bot));
     if (specId == 0)
     {
         sLog.outDetail("Bot #%d <%s> lvl %d class %d: InitEquipment skipped (specId=0)",
