@@ -27,6 +27,7 @@
 #include "playerbot/RpgAreaLevelPolicy.h"
 #include "playerbot/ContestedObjectivePolicy.h"
 #include "playerbot/StaleObjectivePolicy.h"   // twow-repo#601 cand4 (i) StaleObjectiveFilter
+#include "playerbot/SharedUnreachPolicy.h"    // twow-repo#703 CoA pick 1 (Path.SharedUnreach)
 #include "playerbot/TransportBoardPolicy.h"   // twow-repo#342 ABBA-1 §6: the PosStuck dock pause ends after WaitTimeoutMsOf
 #include <algorithm>
 #include <atomic>
@@ -2354,6 +2355,179 @@ void ai::stale_objective::ReportMinute()
         take(staleObjectivePublishUs), published ? uint32(published->size()) : 0u);
 }
 
+// twow-repo#703 CoA pick 1 (Path.SharedUnreach, SharedUnreachPolicy.h; OB-10 07.12.2026: only near_stall marks, stage 1 is counted):
+// the shared "no way" store. ADR-0024 / OB-00 review note: no lock on the read path. Writers (map threads, rare: one turn-in stall per
+// bot per TurnInStallSeconds) hold one short std::mutex (not shared_mutex, #351) around the map operation and the publish only; the
+// log line comes after the lock. Readers (the travel choice on map threads) see two atomics while nothing is marked and otherwise a
+// published immutable snapshot whose pointer each thread copies once per publish. The world thread reads atomics only.
+namespace
+{
+    std::mutex sharedUnreachMutex;
+    ai::shared_unreach::Store sharedUnreachStore;          // near_stall give-ups: the marks
+    ai::shared_unreach::Store sharedUnreachStage1Store;    // stage-1 recomputes: counted only, never published, never skipped
+    std::atomic<bool> sharedUnreachAnyMark{ false };
+    std::atomic<uint32> sharedUnreachLatestMarkUntilMs{ 0 };
+    std::shared_ptr<ai::shared_unreach::Snapshot const> sharedUnreachPublished;   // only through std::atomic_store / std::atomic_load
+    std::atomic<uint32> sharedUnreachPublishVersion{ 0 };
+    // [SharedUnreachMin] (relaxed adds, taken once per minute; the sizes are set by the writer under its lock).
+    std::atomic<uint32> sharedUnreachKeys{ 0 };
+    std::atomic<uint32> sharedUnreachStage1Keys{ 0 };
+    std::atomic<uint64> sharedUnreachGiveUps{ 0 };
+    std::atomic<uint64> sharedUnreachStage1Seen{ 0 };
+    std::atomic<uint64> sharedUnreachWouldMarkStage1{ 0 };
+    std::atomic<uint64> sharedUnreachMarks{ 0 };
+    std::atomic<uint64> sharedUnreachSkips{ 0 };
+    std::atomic<uint64> sharedUnreachWriterLockWaits{ 0 };
+    std::atomic<uint64> sharedUnreachWriterWaitUs{ 0 };
+    std::atomic<uint64> sharedUnreachHoldUs{ 0 };
+    std::atomic<uint64> sharedUnreachHoldUsMax{ 0 };
+    std::atomic<uint64> sharedUnreachPublishes{ 0 };
+    std::atomic<uint64> sharedUnreachPublishUs{ 0 };
+
+    uint64 SharedUnreachMicrosSince(std::chrono::steady_clock::time_point start)
+    {
+        return uint64(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
+    }
+
+    ai::shared_unreach::Params SharedUnreachParams()
+    {
+        ai::shared_unreach::Params params;
+        params.bots = sPlayerbotAIConfig.pathSharedUnreachBots;
+        params.windowMs = sPlayerbotAIConfig.pathSharedUnreachMinutes * MINUTE * IN_MILLISECONDS;
+        params.markMs = params.windowMs;
+        return params;
+    }
+
+    // The caller holds sharedUnreachMutex (publishes are therefore in store order).
+    void PublishSharedUnreachSnapshot(uint32 nowMs)
+    {
+        auto const start = std::chrono::steady_clock::now();
+        std::shared_ptr<ai::shared_unreach::Snapshot const> snapshot =
+            std::make_shared<ai::shared_unreach::Snapshot const>(ai::shared_unreach::BuildSnapshot(sharedUnreachStore, nowMs));
+        std::atomic_store_explicit(&sharedUnreachPublished, std::move(snapshot), std::memory_order_release);
+        sharedUnreachPublishVersion.fetch_add(1, std::memory_order_acq_rel);
+        sharedUnreachPublishes.fetch_add(1, std::memory_order_relaxed);
+        sharedUnreachPublishUs.fetch_add(SharedUnreachMicrosSince(start), std::memory_order_relaxed);
+    }
+}
+
+void ai::shared_unreach::NoteTurnInStall(Player* bot, int32 entry, uint32 mapId, float x, float y, uint32 questId, bool nearStall)
+{
+    if (!sPlayerbotAIConfig.pathSharedUnreach || !bot)
+        return;
+    // Roster bots in the open world (as StaleObjectiveFilter): both cohorts feed the memory; only the skip is cohort-gated (CandidateSkipOf).
+    if (!sRandomPlayerbotMgr.IsPersistentRosterMember(bot->GetGUIDLow()) || bot->GetMap()->IsDungeon() || bot->InBattleGround())
+        return;
+
+    ai::shared_unreach::Params const params = SharedUnreachParams();
+    ai::shared_unreach::Key const key = ai::unreachable_target::KeyOf(entry, mapId, x, y);
+    uint32 const nowMs = WorldTimer::getMSTime();
+    uint32 giveUps = 0;
+    uint32 bots = 0;
+    bool marked = false;
+    {
+        // [SharedUnreachMin]: a writer that finds the mutex held counts as a lock wait, with its wait time; the hold time is measured
+        // from the lock to the end of the publish.
+        std::unique_lock<std::mutex> lock(sharedUnreachMutex, std::try_to_lock);
+        if (!lock.owns_lock())
+        {
+            auto const waitStart = std::chrono::steady_clock::now();
+            lock.lock();
+            sharedUnreachWriterLockWaits.fetch_add(1, std::memory_order_relaxed);
+            sharedUnreachWriterWaitUs.fetch_add(SharedUnreachMicrosSince(waitStart), std::memory_order_relaxed);
+        }
+        auto const holdStart = std::chrono::steady_clock::now();
+        if (!nearStall)
+        {
+            // Stage 1 (OB-10): "300 s no progress, recompute" is a retry, not a give-up - counted, never marked.
+            if (ai::shared_unreach::RecordGiveUp(sharedUnreachStage1Store, key, questId, bot->GetGUIDLow(), nowMs, params, giveUps, bots))
+                sharedUnreachWouldMarkStage1.fetch_add(1, std::memory_order_relaxed);
+            sharedUnreachStage1Keys.store(uint32(sharedUnreachStage1Store.entries.size()), std::memory_order_relaxed);
+        }
+        else
+        {
+            bool evictedMark = false;
+            marked = ai::shared_unreach::RecordGiveUp(sharedUnreachStore, key, questId, bot->GetGUIDLow(), nowMs, params, giveUps, bots,
+                &evictedMark);
+            if (marked)
+            {
+                auto const markedEntry = sharedUnreachStore.entries.find(key);
+                uint32 const until = markedEntry != sharedUnreachStore.entries.end() ? markedEntry->second.markUntilMs : nowMs + params.markMs;
+                uint32 const latest = sharedUnreachLatestMarkUntilMs.load(std::memory_order_relaxed);
+                if (!sharedUnreachAnyMark.load(std::memory_order_relaxed) || int32(until - latest) > 0)
+                    sharedUnreachLatestMarkUntilMs.store(until, std::memory_order_release);
+            }
+            // Only a change of the marked set is published (a give-up that marks nothing changes no answer). The snapshot is in place
+            // before the any-mark flag lets readers past the fast path.
+            if (marked || evictedMark)
+                PublishSharedUnreachSnapshot(nowMs);
+            if (marked)
+                sharedUnreachAnyMark.store(true, std::memory_order_release);
+            sharedUnreachKeys.store(uint32(sharedUnreachStore.entries.size()), std::memory_order_relaxed);
+        }
+        uint64 const holdUs = SharedUnreachMicrosSince(holdStart);
+        sharedUnreachHoldUs.fetch_add(holdUs, std::memory_order_relaxed);
+        uint64 seenMax = sharedUnreachHoldUsMax.load(std::memory_order_relaxed);
+        while (holdUs > seenMax && !sharedUnreachHoldUsMax.compare_exchange_weak(seenMax, holdUs, std::memory_order_relaxed))
+        {
+        }
+    }
+    (nearStall ? sharedUnreachGiveUps : sharedUnreachStage1Seen).fetch_add(1, std::memory_order_relaxed);
+    if (marked)
+    {
+        sharedUnreachMarks.fetch_add(1, std::memory_order_relaxed);
+        sLog.outBasic("[SharedUnreach] state=mark entry=%d map=%u x=%d y=%d quest=%u bots=%u giveups=%u minutes=%u last_bot=%u reason=near_stall",
+            key.entry, key.map, key.x10 * 10, key.y10 * 10, questId, bots, giveUps, sPlayerbotAIConfig.pathSharedUnreachMinutes,
+            bot->GetGUIDLow());
+    }
+}
+
+bool ai::shared_unreach::IsMarked(int32 entry, uint32 mapId, float x, float y)
+{
+    if (!sPlayerbotAIConfig.pathSharedUnreach)
+        return false;
+    uint32 const nowMs = WorldTimer::getMSTime();
+    // No mark active anywhere (none yet, or the latest one has run out): no lock, no snapshot, not marked.
+    if (!sharedUnreachAnyMark.load(std::memory_order_acquire) ||
+        int32(sharedUnreachLatestMarkUntilMs.load(std::memory_order_acquire) - nowMs) <= 0)
+        return false;
+    // The published snapshot, its pointer copied once per publish, searched without sharedUnreachMutex.
+    thread_local std::shared_ptr<ai::shared_unreach::Snapshot const> published;
+    thread_local uint32 publishedVersion = 0;
+    uint32 const current = sharedUnreachPublishVersion.load(std::memory_order_acquire);
+    if (current != publishedVersion)
+    {
+        published = std::atomic_load_explicit(&sharedUnreachPublished, std::memory_order_acquire);
+        publishedVersion = current;
+    }
+    return published && ai::shared_unreach::SnapshotMarked(*published, ai::unreachable_target::KeyOf(entry, mapId, x, y), nowMs);
+}
+
+void ai::shared_unreach::NoteSkip()
+{
+    sharedUnreachSkips.fetch_add(1, std::memory_order_relaxed);
+}
+
+void ai::shared_unreach::ReportMinute()
+{
+    static uint32 lastReport = 0;
+    uint32 const now = uint32(time(nullptr));
+    if (!sPlayerbotAIConfig.pathSharedUnreach || now < lastReport + 60)
+        return;
+    lastReport = now;
+    auto take = [](std::atomic<uint64>& counter) { return (unsigned long long)counter.exchange(0, std::memory_order_relaxed); };
+    std::shared_ptr<ai::shared_unreach::Snapshot const> const published = std::atomic_load(&sharedUnreachPublished);
+    sLog.outBasic("[SharedUnreachMin] switch=%u bots=%u minutes=%u keys=%u marked=%u giveups=%llu marks=%llu skips=%llu stage1_keys=%u "
+        "stage1_seen=%llu would_mark_stage1=%llu writer_lock_waits=%llu writer_wait_us=%llu hold_us=%llu hold_us_max=%llu publishes=%llu "
+        "publish_us=%llu",
+        sPlayerbotAIConfig.pathSharedUnreach, sPlayerbotAIConfig.pathSharedUnreachBots, sPlayerbotAIConfig.pathSharedUnreachMinutes,
+        sharedUnreachKeys.load(std::memory_order_relaxed), published ? uint32(published->size()) : 0u, take(sharedUnreachGiveUps),
+        take(sharedUnreachMarks), take(sharedUnreachSkips), sharedUnreachStage1Keys.load(std::memory_order_relaxed),
+        take(sharedUnreachStage1Seen), take(sharedUnreachWouldMarkStage1), take(sharedUnreachWriterLockWaits),
+        take(sharedUnreachWriterWaitUs), take(sharedUnreachHoldUs), take(sharedUnreachHoldUsMax), take(sharedUnreachPublishes),
+        take(sharedUnreachPublishUs));
+}
+
 // twow-repo#601 owner rule R1 (StartZoneMinLevel, ZoneKeepPolicy.h): the game side of the start-zone gate (see TravelMgr.h).
 namespace
 {
@@ -3166,6 +3340,8 @@ void TravelTarget::OnNearTurnInStall(uint32 questId)
     unreachable_target::Key const key = unreachable_target::KeyOf(tDestination->GetEntry(), dmap, dx, dy);
     unreachable_target::ShortWindow().Add(key, questId, bot->GetGUIDLow());
     unreachable_target::LongWindow().Add(key, questId, bot->GetGUIDLow());
+    // twow-repo#703 CoA pick 1 (Path.SharedUnreach): the give-up feeds the shared "no way" memory (switch 0: returns at once).
+    ai::shared_unreach::NoteTurnInStall(bot, tDestination->GetEntry(), dmap, dx, dy, questId, true);
 
     // Leave the target, no READY -> TRAVEL on the same taker. Parked: the choice skips it now. Not parked (parking
     // off, or not a roster bot on its own): the stage-2 route suppression and cooldown at once (review F3), so the bot
@@ -3498,6 +3674,8 @@ void TravelTarget::CheckStatus()
                     unreachable_target::Key const key = unreachable_target::KeyOf(tDestination->GetEntry(), dmap, dx, dy);
                     unreachable_target::ShortWindow().Add(key, questId, bot->GetGUIDLow());
                     unreachable_target::LongWindow().Add(key, questId, bot->GetGUIDLow());
+                    // twow-repo#703 CoA pick 1 (Path.SharedUnreach, OB-10 07.12.): a stage-1 recompute is a retry - counted, never marked.
+                    ai::shared_unreach::NoteTurnInStall(bot, tDestination->GetEntry(), dmap, dx, dy, questId, false);
                 }
                 SetStatus(TravelStatus::TRAVEL_STATUS_READY);
                 return;
