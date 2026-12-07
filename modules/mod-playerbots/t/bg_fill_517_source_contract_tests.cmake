@@ -305,7 +305,8 @@ foreach(filter
     "if (!bot->CanJoinToBattleground())\n        return false;"
     "ai::bgfill::MinLoggedInSeconds * IN_MILLISECONDS"
     "if (!bot->HasFreeBattleGroundQueueId())\n        return false;"
-    "if (OnForcedTravel(ai))\n        return false;")
+    "if (OnForcedTravel(ai))\n        return false;"
+    "if (ai::group_mgr::Blocks(guid))\n        return false;")
   require_text("${candidate}" "${filter}" "candidate filter")
 endforeach()
 forbid_text("${candidate}" "IsTank(" "tank/healer filter for roster bots")
@@ -348,8 +349,14 @@ require_text("${members}" "!bot->InBattleGroundQueueForBattleGroundQueueType(que
 # leaves a hole in the real player's match); a quest rescue only delays its accept.
 set(busy_check "if (!invited && !IsBgFillStillFree(bot, ai))\n            leaveReason = \"busy\";")
 set(unfit_check "else if (invited && !IsBgFillInviteStillFit(bot, ai))\n            leaveReason = \"unfit\";")
+# V4 D2 (OB-10 + CLI-GRP 05.12.2026, DRIFT-517-20261205): an invited bot the group manager holds declines with its own
+# reason, between the busy and the unfit check; counted (bg_decline_managed=) only when the leave went through.
+set(managed_check "else if (invited && ai::group_mgr::IsManaged(guid))\n        {\n            leaveReason = \"managed\";\n            managedDecline = true;\n        }")
 require_text("${members}" "bool const invited = bot->IsInvitedForBattleGroundQueueType(queueTypeId);" "invite state read once")
-require_text("${members}" "${busy_check}\n        ${unfit_check}" "full recheck before the invite, hard reasons after it")
+require_text("${members}" "${busy_check}\n        // V4 D2" "full recheck before the invite first")
+require_text("${members}" "${managed_check}\n        ${unfit_check}" "managed decline, then the hard reasons after the invite")
+require_text("${members}" "bool managedDecline = false;" "managed decline flag per pending bot")
+count_text("${members}" "managedDecline = true;" 1 "one place sets the managed decline")
 # Owner 16.10.: a bot in a group's core queue entry (more than one member) belongs to that group, never to the fill:
 # its pending entry is dropped without a leave, before the busy/unfit leaves could take it out of the group's entry.
 set(group_entry_drop "if (bot->GetGroup() && InGroupQueueEntry(bot, queueTypeId))\n        {\n            if (sPlayerbotAIConfig.bgTrace)\n                sLog.outBasic(\"[BGFill] state=drop bot=%u bg=%u reason=groupentry\", guid, entry.bgTypeId);\n            ai->SetBgFillPending(false);\n            it = bgFillPending.erase(it);\n            continue;\n        }")
@@ -361,14 +368,14 @@ foreach(lock "lock_guard" "unique_lock" "m_Lock." "m_QueuedPlayers" "LeaveBgFill
   forbid_text("${group_entry}" "${lock}" "lock, raw core read or leave in the group entry check")
 endforeach()
 require_order("${members}" "${busy_check}" "BGStatusAction::AcceptInvite(" "still free before the accept")
-require_text("${members}" "if (LeaveBgFillQueue(bot, ai, guid, entry, leaveReason))\n                it = bgFillPending.erase(it);\n            else\n                ++it;\n            continue;" "a busy or unfit pending bot leaves its queue, kept when the core refuses")
+require_text("${members}" "if (LeaveBgFillQueue(bot, ai, guid, entry, leaveReason))\n            {\n                if (managedDecline)\n                    ++bgFillMinute.declineManaged;\n                it = bgFillPending.erase(it);\n            }\n            else\n                ++it;\n            continue;" "a busy, managed or unfit pending bot leaves its queue, kept when the core refuses; a managed decline counted only when it went through")
 require_order("${members}" "if (leaveReason)" "if (!invited)\n        {\n            ++it;\n            continue;\n        }" "leave check before the not-invited wait")
 require_order("${members}" "if (!invited)\n        {\n            ++it;\n            continue;\n        }" "BGStatusAction::AcceptInvite(" "accept only once invited")
 require_order("${members}" "if (ai->IsQuestRescueBusy())\n        {\n            ++it;\n            continue;\n        }" "BGStatusAction::AcceptInvite(" "quest rescue delays the accept")
 forbid_text("${members}" "IsBgFillStillFree(bot, ai))\n        {" "full recheck applied to invited bots")
 region("${mgr_cpp}" "bool RandomPlayerbotMgr::IsBgFillStillFree(" "bool RandomPlayerbotMgr::IsBgFillInviteStillFit(" still_free)
 foreach(check "IsPersistentRosterMember(guid)" "IsParkedBot(guid) || ai->IsParked()" "bot->GetGroup()" "ai->HasRealPlayerMaster()" "ai->IsQuestRescueBusy()" "bot->GetMap()->Instanceable()"
-    "if (OnForcedTravel(ai))\n        return false;")
+    "if (OnForcedTravel(ai))\n        return false;" "if (ai::group_mgr::Blocks(guid))\n        return false;")
   require_text("${still_free}" "${check}" "pending recheck")
 endforeach()
 region("${mgr_cpp}" "bool RandomPlayerbotMgr::IsBgFillInviteStillFit(" "bool RandomPlayerbotMgr::LeaveBgFillQueue(" invite_fit)
@@ -430,7 +437,8 @@ endforeach()
 foreach(state queue join accept cap skip return leave leave_failed drop)
   require_text("${fill_path}" "\"[BGFill] state=${state} " "[BGFill] state=${state} line")
 endforeach()
-require_text("${fill_path}" "\"[BGFill] minute checks=%u joins=%u accepts=%u returns=%u pending=%u in_bg=%u scan_us_max=%u leaves=%u\"" "minute summary")
+require_text("${fill_path}" "\"[BGFill] minute checks=%u joins=%u accepts=%u returns=%u pending=%u in_bg=%u scan_us_max=%u leaves=%u bg_decline_managed=%u\"" "minute summary")
+require_text("${fill_path}" "uint32(bgFillMinute.scanUsMax), bgFillMinute.leaves,\n            bgFillMinute.declineManaged);" "minute summary: bg_decline_managed last")
 forbid_text("${join_cpp}" "[BGFill]" "[BGFill] lines outside the manager")
 
 # 9. Return: OnReturnFromBattleground does exactly the questRescueDone reset, never OnQuestRescued.
