@@ -141,7 +141,7 @@ private:
     // Planner.WriteCohort, default 0): a writing bot acts through PlannerWrite.cpp only (expire, PlannerMode).
     void PlanTick(std::uint32_t nowMs, std::uint32_t arbiter);
     // twow-repo#561 yield (AiPlayerbot.Supervisor.YieldPlayerMaster, default 0; OB-10 07.12., RESULT d5a498b7): once per tick
-    // after GroupTick. Off: one config read (no master or group read). On: the yield edge (SupervisorPolicy.h YieldEdgeOf) from
+    // after GroupTick; defined in SupervisorEnforce.cpp (the key is read there). Off: one config read (no master or group read). On: the yield edge (SupervisorPolicy.h YieldEdgeOf) from
     // the bot's real player master and the group leader (by guid, YieldLeaderReal); while yielding Tick skips PlanTick and
     // EnforceOn is false. The start expires the planner's own applied target (PlannerWrite.cpp YieldClose); one line per edge.
     void YieldTick(std::uint32_t arbiter);
