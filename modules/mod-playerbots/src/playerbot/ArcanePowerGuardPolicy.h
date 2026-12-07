@@ -180,8 +180,9 @@ struct Sample
 
 // f1 trace (AiPlayerbot.Rotation.ArcanePowerTrace): the aura's effect-1 ticks the core made between two samples. The core ticks
 // every amplitude from the apply, so after `elapsedMs` of the aura TicksDone ticks have happened. A tick line is "unscharf" when
-// more than one tick lies between the two samples or a sample is more than SharpAgeMs away from the tick (OB-10 07.12. (1)).
-constexpr std::uint32_t SharpAgeMs = 1000;
+// more than one tick lies between the two samples or a sample is more than SharpAgeMs away from the tick (OB-10 07.12. (1); 300 ms =
+// about p99 of the sample cadence in casters48 arm A - with the 1000 ms amplitude a 1 s bound could never trigger).
+constexpr std::uint32_t SharpAgeMs = 300;
 
 struct TickCross
 {

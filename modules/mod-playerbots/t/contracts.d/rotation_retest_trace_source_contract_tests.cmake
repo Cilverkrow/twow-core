@@ -107,7 +107,7 @@ function(check funnel ap_policy guard_cpp ai_cpp ai_h spell_cpp spell_h lock_cpp
   endif()
 
   # 5. AP trace: the tick rule, every call behind the key, at its place.
-  need("${ap_policy}" "constexpr std::uint32_t SharpAgeMs = 1000;" "unscharf threshold (OB-10 07.12. (1))")
+  need("${ap_policy}" "constexpr std::uint32_t SharpAgeMs = 300;" "unscharf threshold (OB-10 07.12. (1), fixed before the run)")
   need("${ap_policy}" "    return std::uint64_t(elapsedMs) / amplitudeMs;" "ticks done from the aura ms elapsed")
   need("${ap_policy}" "    t.ageBeforeMs = std::uint32_t((before + 1) * amplitudeMs - std::uint64_t(prevElapsedMs > 0 ? prevElapsedMs : 0));\n    t.ageAfterMs = std::uint32_t(std::uint64_t(elapsedMs) - after * amplitudeMs);" "ages to the first and the last tick")
   need("${ap_policy}" "    return t.n > 1 || t.ageBeforeMs > SharpAgeMs || t.ageAfterMs > SharpAgeMs;" "unscharf rule")
@@ -174,7 +174,7 @@ probe("Soul Link counts with the fix off" lock_cpp "\tif (!sPlayerbotAIConfig.ro
 probe("Soul Link counts without the key" lock_cpp "\tif (sPlayerbotAIConfig.rotationCastFunnel)\n\t\tai::cast_funnel::SoulLinkConditions(" "\tai::cast_funnel::SoulLinkConditions(")
 probe("funnel server step without its key" ai_cpp "\t\t\tif (sPlayerbotAIConfig.rotationCastFunnel)\n\t\t\t{\n\t\t\t\tstd::uint16_t const code" "\t\t\t{\n\t\t\t\tstd::uint16_t const code")
 probe("AP trace server step without its key" ai_cpp "\t\tif (sPlayerbotAIConfig.rotationArcanePowerTrace && packet.GetOpcode() == SMSG_CAST_RESULT" "\t\tif (packet.GetOpcode() == SMSG_CAST_RESULT")
-probe("unscharf threshold widened" ap_policy "constexpr std::uint32_t SharpAgeMs = 1000;" "constexpr std::uint32_t SharpAgeMs = 5000;")
+probe("unscharf threshold widened" ap_policy "constexpr std::uint32_t SharpAgeMs = 300;" "constexpr std::uint32_t SharpAgeMs = 1000;")
 probe("two ticks counted sharp" ap_policy "    return t.n > 1 || t.ageBeforeMs > SharpAgeMs" "    return t.ageBeforeMs > SharpAgeMs")
 probe("ticks done rounded up" ap_policy "    return std::uint64_t(elapsedMs) / amplitudeMs;" "    return (std::uint64_t(elapsedMs) + amplitudeMs - 1) / amplitudeMs;")
 probe("check line without its key" guard_cpp "    if (sPlayerbotAIConfig.rotationArcanePowerTrace)\n        TraceArcanePowerCheck(" "    if (true)\n        TraceArcanePowerCheck(")

@@ -271,7 +271,7 @@ void PlayerbotAI::TraceArcanePowerServer(uint32 spellId, bool ok)
 }
 
 // Every sample with the aura up: the first sample below the kill floor, the victim's health, and one line when effect-1 ticks lay
-// between the previous and this sample (OB-10 07.12. (1): the samples' distance to the ticks; "unscharf" above 1 s or > 1 tick).
+// between the previous and this sample (OB-10 07.12. (1): the samples' distance to the ticks; "unscharf" above SharpAgeMs or > 1 tick).
 void PlayerbotAI::TraceArcanePowerSample(uint32 nowMs, uint32 mana, uint32 maxMana, int32 amount, uint64 shieldDrain, int32 elapsedMs,
     int32 remainingMs)
 {

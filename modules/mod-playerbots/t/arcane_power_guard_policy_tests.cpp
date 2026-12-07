@@ -130,10 +130,15 @@ int main()
     Require(t.n == 2 && t.ageBeforeMs == 50 && t.ageAfterMs == 100 && Unscharf(t), "two ticks between the samples: unscharf");
     t = Cross(1000, 1999, 1000);
     Require(t.n == 0 && !Unscharf(t), "no tick between the samples");
-    t = Cross(0, 1000, 1000);
-    Require(t.n == 1 && t.ageBeforeMs == SharpAgeMs && t.ageAfterMs == 0 && !Unscharf(t), "a sample exactly SharpAgeMs from the tick is sharp");
+    Require(SharpAgeMs == 300, "unscharf threshold 300 ms (OB-10 07.12., fixed before the run)");
+    t = Cross(700, 1000, 1000);
+    Require(t.n == 1 && t.ageBeforeMs == 300 && t.ageAfterMs == 0 && !Unscharf(t), "a sample exactly SharpAgeMs before the tick is sharp");
+    t = Cross(699, 1000, 1000);
+    Require(t.n == 1 && t.ageBeforeMs == 301 && Unscharf(t), "a sample 1 ms more than SharpAgeMs before the tick: unscharf");
+    t = Cross(950, 1301, 1000);
+    Require(t.n == 1 && t.ageBeforeMs == 50 && t.ageAfterMs == 301 && Unscharf(t), "a sample more than SharpAgeMs after the tick: unscharf");
     t = Cross(500, 3500, 3000);
-    Require(t.n == 1 && t.ageBeforeMs == 2500 && t.ageAfterMs == 500 && Unscharf(t), "a sample more than SharpAgeMs from the tick: unscharf");
+    Require(t.n == 1 && t.ageBeforeMs == 2500 && t.ageAfterMs == 500 && Unscharf(t), "a long amplitude: both samples far from the tick");
     Require(Cross(5000, 1000, 1000).n == 0, "time does not run back");
     Require(fresh.prevMs == 0 && fresh.belowFloorMs == 0 && fresh.serverOk == 0 && fresh.targetHpPct == -1 && fresh.lastCheckSpell == 0,
         "a fresh sample has no trace state");

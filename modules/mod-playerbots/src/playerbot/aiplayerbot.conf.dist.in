@@ -5157,7 +5157,7 @@ AiPlayerbot.Rotation.MageWarlockTriggerFix = 0
 # last_check_mana= last_check_age_ms=" (every cast the server confirmed), "[APTrace] tick guid= n= age_before_ms= age_after_ms=
 # gap_ms= unscharf= mana_before= mana_after= max_mana= amount= tick_formula= floor= checks_between= server_ok_between= shield=
 # elapsed_ms= remaining_ms=" (effect-1 ticks between two samples; unscharf=1 when more than one tick lies between them or a sample
-# is more than 1000 ms from the tick), "[APTrace] death guid= last_mana= floor= mana_minus_floor= sample_age_ms= remaining_ms=
+# is more than 300 ms from the tick), "[APTrace] death guid= last_mana= floor= mana_minus_floor= sample_age_ms= remaining_ms=
 # target_hp_pct= checks_since_sample= server_ok_since_sample= below_floor_ms= last_check_spell= last_check_cost= last_check_mana=
 # last_check_age_ms= near_kill=" (a death with the window still open) and once a minute "[APTrace] summary mode= checks= casts=
 # ticks= unscharf= deaths=". 0 = off (default), 1 = on; any other value is 0 with an error line.
