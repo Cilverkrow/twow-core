@@ -80,8 +80,8 @@ list(SORT actual)
 set(expected
   # warrior
   1,1 4,1 7,1 3,1 2,1 5,1 6,1 8,1 9,1 10,1
-  # paladin, incl. #379 undead paladin
-  1,2 3,2 10,2 5,2
+  # paladin, incl. #379 undead paladin and #379 B2 tauren paladin
+  1,2 3,2 10,2 5,2 6,2
   # rogue
   1,4 3,4 4,4 7,4 2,4 5,4 8,4 9,4 10,4
   # priest, incl. #379 follow-up tauren priest
@@ -90,8 +90,8 @@ set(expected
   1,8 7,8 5,8 8,8 9,8 10,8 2,8 3,8
   # warlock, incl. #379 follow-up dwarf and troll warlock
   1,9 7,9 5,9 2,9 9,9 3,9 8,9
-  # shaman, incl. #379 dwarf shaman
-  2,7 6,7 8,7 3,7
+  # shaman, incl. #379 dwarf shaman and #379 B2 night elf / high elf shaman
+  2,7 6,7 8,7 3,7 4,7 10,7
   # hunter, incl. #379 follow-up undead and gnome hunter
   1,3 3,3 4,3 2,3 6,3 8,3 9,3 10,3 5,3 7,3
   # druid
@@ -121,6 +121,15 @@ endforeach()
 file(READ "${TW_CORE_ROOT}/sql/database_updates/20260927120000_world.sql" m379)
 string(REGEX MATCHALL "SELECT ([0-9]+), ([0-9]+), [0-9]+, [0-9]+, -?[0-9.]+, -?[0-9.]+, -?[0-9.]+, -?[0-9.]+ FROM DUAL" m379_rows "${m379}")
 foreach(row IN LISTS m379_rows)
+  string(REGEX REPLACE "^SELECT ([0-9]+), ([0-9]+),.*" "\\1,\\2" pair "${row}")
+  list(APPEND data_pairs "${pair}")
+endforeach()
+
+# #379 B2 (#813 V1): tauren paladin, night elf and high elf shaman copy their start row from a pair of the
+# same race: "SELECT <race>, <class>, `map`, ...".
+file(READ "${TW_CORE_ROOT}/sql/database_updates/20261206150000_world.sql" m379b1)
+string(REGEX MATCHALL "SELECT ([0-9]+), ([0-9]+), `map`, `zone`" m379b1_rows "${m379b1}")
+foreach(row IN LISTS m379b1_rows)
   string(REGEX REPLACE "^SELECT ([0-9]+), ([0-9]+),.*" "\\1,\\2" pair "${row}")
   list(APPEND data_pairs "${pair}")
 endforeach()
