@@ -282,16 +282,18 @@ public:
     // DcSettings caches each tunable's conf-resolved value per thread so the
     // per-tick reads during a run don't re-walk the config map (and don't re-log
     // sConfigMgr's "Missing property" warning every call). Drop those caches when
-    // an admin reloads the config so an edited conf value takes effect live. The
-    // `reload` flag is true only for `.reload config`; the initial load needs no
-    // invalidation (nothing cached yet), but bumping then is harmless.
+    // an admin reloads the config so an edited conf value takes effect live.
+    //
+    // twow-repo#751 (T34-C 08.12.2026): at startup this hook never reaches this
+    // script. World::SetInitialWorldSettings dispatches it from
+    // LoadConfigSettings(), but the module scripts are only constructed later,
+    // in sScriptMgr.Initialize() (modules loader). So the startup values are
+    // applied from OnStartup below, which fires after the scripts exist and
+    // before the first world tick. Only `.reload config` (reload = true)
+    // reaches this hook.
     void OnAfterConfigLoad(bool reload) override
     {
-        DcSettings::InvalidateConfCache();
-        // CLI-GRP 25.10.2026: the gate only for active runs (player-led groups keep follow/loot), default 0.
-        DcStrategyGate::SetActiveRunOnly(DcSettings::GetBool(ObjectGuid::Empty, "Gate.ActiveRunOnly"));
-        // twow-repo#629 B4/D2: dungeon clear for playerbots manager groups (bridge hooks registered only when on).
-        DcAutoRun::SetEnabled(DcSettings::GetBool(ObjectGuid::Empty, "AutoRun"));
+        ApplyConf();
         if (!reload)
             return;
 
@@ -310,7 +312,30 @@ public:
         BossSpawnIndex::Invalidate();
     }
 
+    // twow-repo#751: the startup half of OnAfterConfigLoad (see there). Runs
+    // once, on the world thread, after sScriptMgr.Initialize() and before the
+    // world loop, so no manager pass and no bot update has seen the old values.
+    // The one startup line is the KEYPROOF of the three effective values.
+    void OnStartup() override
+    {
+        ApplyConf();
+        LOG_INFO("module", "[dungeon-clear] startup autorun={} hooks={} active_run_only={}",
+                 DcAutoRun::Enabled() ? 1 : 0, DcAutoRun::HooksRegistered() ? 1 : 0,
+                 DcStrategyGate::ActiveRunOnly() ? 1 : 0);
+    }
+
 private:
+    // The conf-derived switches, idempotent: OnStartup (initial load) and
+    // OnAfterConfigLoad (`.reload config`) both call it.
+    static void ApplyConf()
+    {
+        DcSettings::InvalidateConfCache();
+        // CLI-GRP 25.10.2026: the gate only for active runs (player-led groups keep follow/loot), default 0.
+        DcStrategyGate::SetActiveRunOnly(DcSettings::GetBool(ObjectGuid::Empty, "Gate.ActiveRunOnly"));
+        // twow-repo#629 B4/D2: dungeon clear for playerbots manager groups (bridge hooks registered only when on).
+        DcAutoRun::SetEnabled(DcSettings::GetBool(ObjectGuid::Empty, "AutoRun"));
+    }
+
     bool _registered = false;
 };
 

@@ -1009,6 +1009,12 @@ if(BUILD_TESTING AND CMAKE_SOURCE_DIR STREQUAL TW_CORE_ROOT)
     COMMAND "${CMAKE_COMMAND}"
       "-DTW_CORE_ROOT=${TW_CORE_ROOT}"
       -P "${TW_CORE_ROOT}/t/check_cells_diff_clamp_807_contract.cmake")
+  # twow-repo#751 (T34-C 08.12.2026): mod-dungeon-clear applies its conf switches (AutoRun + bridge hooks,
+  # Gate.ActiveRunOnly) from OnStartup too - the startup OnAfterConfigLoad fires before the module scripts exist.
+  add_test(NAME dc_startup_conf_751_contract
+    COMMAND "${CMAKE_COMMAND}"
+      "-DTW_CORE_ROOT=${TW_CORE_ROOT}"
+      -P "${TW_CORE_ROOT}/t/check_dc_startup_conf_751_contract.cmake")
   # twow-repo#597 (TICK-01): core tick diagnostics - [WorldTickSlow], [TerrainCleanup]/[TerrainReload],
   # [StallWatch], [LogWait], [ResultsSlow], [MapTickRegion]; every switch default 0, off path unchanged.
   add_executable(tick_diag_597_test
