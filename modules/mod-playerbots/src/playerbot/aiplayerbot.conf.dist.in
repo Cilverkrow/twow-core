@@ -650,8 +650,8 @@ AiPlayerbot.DeadWaitForRealMasterInstanceSeconds = 600
 
 # Guilds of persistent roster bots (twow-repo#485). 0 = off (default): the stock charter behaviour
 # stays unchanged. N > 0 (needs RandomBotFormGuild = 1) applies to roster bots without a real master:
-# per faction ceil(roster bots / N) bot guilds, counted from the configured roster, not the online
-# bots. Roster bots buy a charter only while bot guilds + open bot charters of their faction stay
+# per faction ceil(roster bots / N) bot guilds, at most RosterGuild.MaxGuilds (below), counted from the
+# configured roster, not the online bots. Roster bots buy a charter only while bot guilds + open bot charters of their faction stay
 # below that target, offer and sign only below it (a signature moves only to a fuller charter, real
 # players' charters are always signed), and found a guild only below it, with an approved name (a
 # charter with another name is renamed first: UPDATE petition SET name). With N > 0 roster bots no
@@ -672,6 +672,35 @@ AiPlayerbot.RosterGuild.NamesHorde = ""
 # Seconds between two recounts of roster bots, bot guilds, open charters and used names per faction
 # (10-3600, other values are clamped; in memory, no database query; also recounted after each founding).
 AiPlayerbot.RosterGuild.SnapshotSeconds = 60
+
+# Most bot guilds per faction (V2 guild model, twow-repo#548). 0 = no cap (default): the target stays
+# ceil(roster bots / BotsPerGuild). N > 0: the faction target is min(ceil(roster bots / BotsPerGuild), N); only
+# with BotsPerGuild > 0. A negative value wraps to no cap. Existing guilds are never disbanded: a cap below
+# them only stops new charters, signatures and foundings (open roster charters then wait), and the legacy
+# charter cap of non-roster bots follows the same target. Roster bots the target leaves without a guild stay
+# unguilded (mercenaries; plan rows of a plan guild over the cap wait for good, see MercTrace). [RosterGuild]
+# event=plan target= shows the capped value. Separate from RandomBotGuildCount (non-roster random bots, all
+# factions).
+AiPlayerbot.RosterGuild.MaxGuilds = 0
+
+# Why roster bots have no guild (V2 guild model, twow-repo#548, design G4). 0 = off (default, no line). 1 = per
+# faction, only with BotsPerGuild > 0, at a recount (SnapshotSeconds; the recount is lazy: the first bot that asks
+# after it recounts, so with few askers the gap is longer):
+# "[RosterGuild] event=mercs faction=<alliance|horde> mode=<m> roster=<n> mercs=<n> below_min_level=<n>
+#  dealt_waiting=<n> plan_unfounded=<n> plan_over_cap=<n> free=<n> poached=<n>". mercs = roster bots of the faction
+# without a guild = below_min_level + dealt_waiting + plan_over_cap + plan_unfounded + free, each bot in the first
+# reason that holds: below_min_level = level below the effective JoinMinLevel (the level comes from the player
+# cache and lags up to one save interval); dealt_waiting = dealt to a guild by the plan or the quota deal, waiting
+# for the invite; plan_over_cap = a plan row whose plan guild is not founded and cannot be (the faction target is at
+# most the existing guilds); plan_unfounded = a plan row whose plan guild is not founded yet; free = the rest (real
+# mercenaries, unknown-role or no-slot bots of the quota deal, unguilded holders of a player's charter). poached
+# (not part of mercs) = roster bots in a guild whose leader is no roster bot (also rare legacy guilds led by a
+# non-roster random bot). mode = quota or plan (the role deal; then mercs = unplaced + dealt_without_guild of
+# event=deal), none (no role fill: nothing is dealt, every unguilded bot above the level is free) or rejected (the
+# plan file is rejected: dealt and plan reasons are not known and land in free). Written on a change and again at
+# the first recount at least 3600 s after the faction's last line: the counts are a state carried forward from the
+# last line, not something to sum over lines. No [ConfigEcho] entry: the line itself shows the switch is on.
+AiPlayerbot.RosterGuild.MercTrace = 0
 
 # Guild note of roster bots (twow-repo#485, owner 04.10.). 0 = off (rollback): guild notes stay as they
 # are. 1 = on (default since DS6 bundle B, owner 21.11.2026): every persistent roster bot in a guild keeps its public guild note as
@@ -754,7 +783,8 @@ AiPlayerbot.RosterGuild.AllowPoaching = 1
 AiPlayerbot.RosterGuild.PoachCooldownSeconds = 86400
 # Minimum level for bot guilds (owner 05.10.2026; since 04.11.2026 every bot on its own, not only roster bots): a bot below
 # it founds no charter (joining, signing and invitations: RosterGuild.JoinMinLevel below). Non-roster bots also stop buying and
-# handing in charters at the guild cap (the faction target with the roster guild system on, or RandomBotGuildCount). Bot
+# handing in charters at the guild cap (the faction target, capped by RosterGuild.MaxGuilds, with the roster guild system on, or
+# RandomBotGuildCount). Bot
 # officers do not invite a bot below JoinMinLevel, so players can reserve their bots first. A real player's invitation or charter is
 # allowed at any level. [RosterGuild] event=join_deferred reason=min_level (at most hourly per bot).
 # 0 = off (default).

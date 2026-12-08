@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <cstdlib>
+#include <ctime>
 #include <iostream>
 #include <map>
 #include <set>
@@ -541,6 +542,73 @@ int main()
         Require(CheckFit(charter, roster.members[1], Quota{ 0, 0, 4 }, owner, stats) == Fit::RarePairCap, "a 2nd dwarf warlock does not sign");
         Require(CheckFit(charter, roster.members[3], Quota{ 0, 0, 4 }, owner, stats) == Fit::Ok, "a mage signs");
         Require(std::string(FitName(Fit::RarePairCap)) == "rare_pair_cap", "trace reason");
+    }
+
+    // 11. V2 guild model (twow-repo#548, RosterGuild.MercTrace): why roster bots have no guild. Exclusive reasons in
+    //     the order below_min_level, dealt_waiting, plan_over_cap, plan_unfounded, free; poached is outside mercs.
+    {
+        MercCounts c;
+        CountMerc(c, 0, false, 5, 10, true, false, false);     // dealt, but below JoinMinLevel 10
+        CountMerc(c, 0, false, 9, 10, false, true, true);      // below the level beats a plan guild over the cap
+        CountMerc(c, 0, false, 12, 10, true, true, true);      // dealt beats the plan reasons
+        CountMerc(c, 0, false, 12, 10, false, true, true);     // plan row, the target is covered: over the cap
+        CountMerc(c, 0, false, 12, 10, false, true, false);    // plan row, plan guild not founded yet
+        CountMerc(c, 0, false, 12, 10, false, false, true);    // the rest: free
+        CountMerc(c, 21, true, 12, 10, false, false, false);   // member of a roster guild: no merc, not poached
+        CountMerc(c, 22, false, 3, 10, true, true, true);      // in a guild not led by a roster bot: poached only
+        Require(c.roster == 8, "every roster bot is counted");
+        Require(c.mercs == 6, "mercs = roster bots without a guild");
+        Require(c.belowMinLevel == 2, "below the level first (dealt or plan row alike)");
+        Require(c.dealtWaiting == 1, "dealt before the plan reasons");
+        Require(c.planOverCap == 1 && c.planUnfounded == 1, "over the cap before not founded yet");
+        Require(c.freeBots == 1, "the rest is free");
+        Require(c.poached == 1, "poached: guilded, guild not led by a roster bot");
+        Require(c.mercs == c.belowMinLevel + c.dealtWaiting + c.planOverCap + c.planUnfounded + c.freeBots, "mercs = the sum of the five reasons");
+    }
+    {
+        // JoinMinLevel 0 = no level reason; a bot at the level is not below it.
+        MercCounts c;
+        CountMerc(c, 0, false, 1, 0, false, false, false);
+        CountMerc(c, 0, false, 1, 0, true, false, false);
+        CountMerc(c, 0, false, 10, 10, false, false, false);
+        Require(c.belowMinLevel == 0 && c.dealtWaiting == 1 && c.freeBots == 2 && c.mercs == 3, "no level reason at JoinMinLevel 0 or at the level");
+        // Negative probe: one level less is below it.
+        MercCounts low;
+        CountMerc(low, 0, false, 9, 10, false, false, false);
+        Require(low.belowMinLevel == 1 && low.freeBots == 0, "level 9 at JoinMinLevel 10 is below it");
+    }
+    {
+        // With the role deal the line agrees with event=deal: mercs = unplaced + dealt_without_guild.
+        Roster roster;
+        roster.Add(3, Role::Dps, MAGE, HUMAN);
+        for (Member& member : roster.members)
+            member.level = 20;
+        std::vector<std::uint32_t> const guilds = { 11 };
+        std::map<std::uint32_t, std::uint32_t> const assigned = Deal(roster.members, guilds, Quota{ 0, 0, 2 }, Switches(), 1);
+        Result const result = Count(roster, assigned);
+        MercCounts c;
+        for (Member const& member : roster.members)
+            CountMerc(c, member.guild, false, member.level, 10, assigned.count(member.guid) != 0, false, false);
+        Require(assigned.size() == 2 && result.unplaced == 1, "2 DPS slots in the one guild, 1 mage unplaced");
+        Require(c.mercs == result.unplaced + std::uint32_t(assigned.size()), "mercs = unplaced + dealt_without_guild");
+        Require(c.dealtWaiting == 2 && c.freeBots == 1, "dealt wait for the invite, the unplaced mage is free");
+    }
+    {
+        Require(TargetCovered(6, 6) && TargetCovered(4, 6) && !TargetCovered(7, 6), "the target is covered at or below the existing guilds");
+        MercCounts a;
+        MercCounts b;
+        Require(a == b && !(a != b), "equal counts");
+        ++b.poached;
+        Require(a != b, "a changed field is a change");
+        Require(std::string(MercModeName(MercMode::Quota)) == "quota" && std::string(MercModeName(MercMode::Plan)) == "plan" &&
+            std::string(MercModeName(MercMode::None)) == "none" && std::string(MercModeName(MercMode::Rejected)) == "rejected", "mode names");
+        // On change, and again at the first recount at least 3600 s after the last line.
+        std::time_t const t0 = 1800000000;
+        Require(MercTraceDue(false, t0, 0), "the first recount writes the line");
+        Require(MercTraceDue(true, t0 + 1, t0), "a change writes the line");
+        Require(!MercTraceDue(false, t0 + 3599, t0), "no change within the hour: no line");
+        Require(MercTraceDue(false, t0 + 3600, t0), "an hour after the last line: written again");
+        Require(!MercTraceDue(false, t0 - 10, t0), "a clock that went back: only on change");
     }
 
     std::cout << "ROSTER_GUILD_ROLE_POLICY=PASS\n";
