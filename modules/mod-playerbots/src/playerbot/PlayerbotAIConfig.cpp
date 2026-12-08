@@ -12,6 +12,7 @@
 #include "playerbot/KeepTogetherPolicy.h"     // twow-repo#627 keep-together: QuestGroups.Manager.KeepTogether mode check
 #include "playerbot/LeadProbePolicy.h"      // twow-repo#627 H-NP1: QuestGroups.Manager.LeadReach range check
 #include "playerbot/RepopDeadOnlyPolicy.h"    // twow-repo#575 A3 step 4 S4-2: Rescue.RepopDeadOnly loader clamp
+#include "playerbot/InstanceStayPolicy.h"     // twow-repo#752 fix A: Rescue.StayInInstance loader clamp
 #include "playerbot/DangerMemoryPolicy.h"     // twow-repo#575 A3 step 4 S4-4: Danger.Memory loader clamp
 #include "playerbot/PosStuckPolicy.h"
 #include "playerbot/CombatRulePolicy.h"   // A3 step 5: CombatRule.RestStartHp / RestStartMana loader clamps
@@ -1871,6 +1872,8 @@ bool PlayerbotAIConfig::Initialize()
     reviveDelayResurrectRequest = ai::resurrect_delay::ClampMode(config.GetIntDefault("AiPlayerbot.Revive.DelayResurrectRequest", 0));   // twow-repo#575 H3
     // twow-repo#575 A3 step 4 S4-2 (Rescue.RepopDeadOnly): an unknown mode is off (RepopDeadOnlyPolicy.h).
     rescueRepopDeadOnly = ai::repop_dead_only::ClampMode(config.GetIntDefault("AiPlayerbot.Rescue.RepopDeadOnly", 0));
+    // twow-repo#752 fix A (Rescue.StayInInstance): an unknown mode is off (InstanceStayPolicy.h).
+    rescueStayInInstance = ai::instance_stay::ClampMode(config.GetIntDefault("AiPlayerbot.Rescue.StayInInstance", 0));
     questFirstProgressionTurnInDeathRouteCooldownSeconds = std::max<uint32>(1, config.GetIntDefault("AiPlayerbot.QuestFirstProgression.TurnInDeathRouteCooldownSeconds", 3600));
     questFirstProgressionTurnInParkFailures = std::min<uint32>(255, config.GetIntDefault("AiPlayerbot.QuestFirstProgression.TurnInParkFailures", 0));
     questFirstProgressionTurnInParkWindowSeconds = std::min<uint32>(DAY, std::max<uint32>(1, config.GetIntDefault("AiPlayerbot.QuestFirstProgression.TurnInParkWindowSeconds", 3600)));
@@ -3059,6 +3062,7 @@ bool PlayerbotAIConfig::Initialize()
             {"Replan", Value(replan)},
             {"Replan.Shadow", Value(replanShadow)},
             {"Rescue.RepopDeadOnly", Value(rescueRepopDeadOnly)},
+            {"Rescue.StayInInstance", Value(rescueStayInInstance)},
             {"Revive.CorpseRunFirst", Value(reviveCorpseRunFirst)},
             {"Revive.CorpseRunFirst.MaxSeconds", Value(reviveCorpseRunFirstMaxSeconds)},
             {"Revive.DelayResurrectRequest", Value(reviveDelayResurrectRequest)},

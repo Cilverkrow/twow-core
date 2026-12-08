@@ -4206,6 +4206,21 @@ add_test(NAME repop_dead_only_policy
   COMMAND repop_dead_only_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
+# twow-repo#752 fix A (AiPlayerbot.Rescue.StayInInstance, OB-00 08.12.2026): an alive bot stays in its instance on "move/combat long
+# stuck" (InstanceStayPolicy.h rules: clamp, gate); source contract in t/contracts.d.
+add_executable(instance_stay_policy_tests
+  "${PB_MODULE_DIR}/t/instance_stay_policy_tests.cpp")
+
+target_include_directories(instance_stay_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(instance_stay_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME instance_stay_policy
+  COMMAND instance_stay_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
 # twow-repo#575 A3 step 4 S4-4 (AiPlayerbot.Danger.Memory, OB-00 07.11.2026): danger memory per place (DangerMemoryPolicy.h rules,
 # DangerMap::QueryAt - design F4, real killer); source contract in t/contracts.d.
 add_executable(danger_memory_policy_tests
