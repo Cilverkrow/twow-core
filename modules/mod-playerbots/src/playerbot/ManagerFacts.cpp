@@ -9,6 +9,7 @@
 #include "playerbot/LeadProbePolicy.h"   // twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck): the lead probe counts
 #include "playerbot/strategy/AiObjectContext.h"
 #include "Group/Group.h"
+#include "Guild/GuildMgr.h"   // V2 G3 GuildFill: GetGuildSummary (ReadGuildFill)
 
 #include <algorithm>
 #include <chrono>
@@ -323,5 +324,20 @@ group_mgr::PlaceFacts ReadPlace(Player* bot)
     p.y = bot->GetPositionY();
     p.z = bot->GetPositionZ();
     return p;
+}
+
+// V2 G3 GuildFill (AiPlayerbot.DungeonRun.GuildFill, default 0; spec V2-G3-SPEC-20261208): the bot's own guild into its edge -
+// the guild id, and whether that guild is a player guild (its leader is no persistent roster bot; the bot-guild rule of
+// RosterGuildPoach::Refusal). GuildMgr::GetGuildSummary copies the leader under the guild lock; a guild it does not find counts
+// as no player guild (the bot is placed by its id). Called only with the key on and the DUNGEON gate live, and only for an
+// edge that goes out.
+void ReadGuildFill(Player* bot, manager_inbox::EdgeFacts& e)
+{
+    e.guildKnown = true;
+    e.guildId = bot->GetGuildId();
+    GuildSummary summary;
+    // Not found = no player guild: a guild that vanished is being disbanded, and the bot's guild id clears on its next post.
+    e.playerGuild = e.guildId && sGuildMgr.GetGuildSummary(e.guildId, summary) &&
+        !sRandomPlayerbotMgr.IsPersistentRosterMember(summary.leaderGuid.GetCounter());
 }
 }

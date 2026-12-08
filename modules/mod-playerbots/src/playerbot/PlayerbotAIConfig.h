@@ -524,6 +524,10 @@ public:
     bool strangerReplyEnable = false;
     uint32 strangerReplySeconds = 60;
     bool dungeonRunEnable = false;  // twow-repo#751: run driver for pure bot DUNGEON groups (T34 couples to it)
+    // V2 G3 GuildFill (spec V2-G3-SPEC-20261208, owner decision 4 (a); default 0): 1 = the manager's DUNGEON groups fill the healer
+    // and dps slots from the leader's guild, then mercenaries, then other bot guilds, and take no player-guild bot
+    // (DungeonGroupPolicy.h PickDungeon); the dungeon_form line appends the fill_ fields. 0/1, other = 0 (one error line).
+    uint32 dungeonRunGuildFill = 0;
     bool rosterListEnabled;
     uint32 rosterListMinIntervalMs;
     uint32 rosterListPageSize;

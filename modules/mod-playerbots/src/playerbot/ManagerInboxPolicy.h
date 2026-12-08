@@ -66,7 +66,8 @@ struct Event
     std::uint16_t manaPct10;       // per mille (Status), 0 without mana
     float x;                       // Status / RepopEdge / GroupEdge / GroupWish position
     float y;
-    std::uint32_t reserved;        // Status: the objective key (PackKey); GroupWish: the guild id; else 0
+    std::uint32_t reserved;        // Status: the objective key (PackKey); GroupWish: the guild id; GroupEdge: the guild id (only
+                                   // with DungeonRun.GuildFill, see kEdgeGuildKnown); else 0
 };
 static_assert(sizeof(Event) == 32, "manager inbox Event must stay 32 bytes");
 static_assert(std::is_trivially_copyable<Event>::value, "manager inbox Event must be trivially copyable");
@@ -268,6 +269,10 @@ constexpr std::uint8_t kEdgeRaid = 0x04;
 constexpr std::uint8_t kEdgeBgGroup = 0x08;
 constexpr std::uint8_t kEdgeInvite = 0x10;     // an invite is pending for the bot
 constexpr std::uint8_t kEdgePosStuck = 0x20;   // T30-1: PosStuck of a manager QUEST leader; always 0 in T30-0
+// V2 G3 GuildFill (AiPlayerbot.DungeonRun.GuildFill, default 0): the bot's own guild facts in Event::reason of a GroupEdge (the
+// guild id in Event::reserved). Set only with the key on: key 0 = both 0, the edge as before.
+constexpr std::uint8_t kEdgeGuildKnown = 0x01;    // the guild facts were read (a guild id 0 = no guild)
+constexpr std::uint8_t kEdgeGuildPlayer = 0x02;   // its guild is not led by a persistent roster bot (a player guild)
 
 struct EdgeFacts
 {
@@ -279,6 +284,11 @@ struct EdgeFacts
     bool bgGroup = false;
     bool invite = false;
     bool posStuck = false;
+    // V2 G3 GuildFill: the bot's own guild facts (ManagerFacts ReadGuildFill, only with the key). Not part of == below: they
+    // never make an edge change on their own, they ride in every edge the bot posts anyway.
+    bool guildKnown = false;
+    std::uint32_t guildId = 0;
+    bool playerGuild = false;
 
     bool operator==(EdgeFacts const& o) const
     {
@@ -298,6 +308,8 @@ inline Event MakeEdge(std::uint32_t botLow, EdgeFacts const& f, float x, float y
     e.role = std::uint8_t(f.members > 255 ? 255 : f.members);
     e.level = std::uint8_t((f.leader ? kEdgeLeader : 0) | (f.raid ? kEdgeRaid : 0) | (f.bgGroup ? kEdgeBgGroup : 0) |
         (f.invite ? kEdgeInvite : 0) | (f.posStuck ? kEdgePosStuck : 0));
+    e.reason = std::uint8_t((f.guildKnown ? kEdgeGuildKnown : 0) | (f.playerGuild ? kEdgeGuildPlayer : 0));
+    e.reserved = f.guildId;
     e.x = x;
     e.y = y;
     return e;
@@ -314,6 +326,9 @@ inline EdgeFacts EdgeOf(Event const& e)
     f.bgGroup = (e.level & kEdgeBgGroup) != 0;
     f.invite = (e.level & kEdgeInvite) != 0;
     f.posStuck = (e.level & kEdgePosStuck) != 0;
+    f.guildKnown = (e.reason & kEdgeGuildKnown) != 0;
+    f.guildId = e.reserved;
+    f.playerGuild = (e.reason & kEdgeGuildPlayer) != 0;
     return f;
 }
 

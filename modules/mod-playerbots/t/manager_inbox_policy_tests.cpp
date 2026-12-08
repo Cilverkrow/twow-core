@@ -283,6 +283,34 @@ void TestEdgeAndWish()
     EdgeFacts h;
     h.invite = true;
     Require(h != EdgeFacts(), "a new invite is a change");
+    // V2 G3 GuildFill (DungeonRun.GuildFill): the bot's own guild facts ride in reason / reserved of its edge. A default edge
+    // keeps both 0 (key 0: the edge bytes as before), the facts round trip, the level flags stay as they are, and == ignores them.
+    Event const plain = MakeEdge(7, EdgeFacts(), 1.0f, 2.0f);
+    Require(plain.reason == 0 && plain.reserved == 0 && plain.level == 0, "GuildFill: a default edge keeps reason and reserved 0");
+    EdgeFacts gf;
+    gf.groupId = 5;
+    gf.leader = true;
+    gf.guildKnown = true;
+    gf.guildId = 4242;
+    gf.playerGuild = true;
+    Event const ge = MakeEdge(7, gf, 1.0f, 2.0f);
+    Require(ge.reason == (kEdgeGuildKnown | kEdgeGuildPlayer) && ge.reserved == 4242 && ge.level == kEdgeLeader &&
+        ge.mapOrDungeon == 5, "GuildFill: the guild facts in reason / reserved, the level flags unchanged");
+    EdgeFacts const back = EdgeOf(ge);
+    Require(back.guildKnown && back.guildId == 4242 && back.playerGuild && back.leader && back.groupId == 5,
+        "GuildFill: the guild facts round trip");
+    Require(EdgeSnapshotOf(ge, 10).edge.guildId == 4242 && EdgeSnapshotOf(ge, 10).edge.playerGuild,
+        "GuildFill: the manager's snapshot keeps the guild facts");
+    gf.guildId = 0;
+    gf.playerGuild = false;
+    Event const merc = MakeEdge(7, gf, 1.0f, 2.0f);
+    Require(merc.reason == kEdgeGuildKnown && merc.reserved == 0 && EdgeOf(merc).guildKnown && EdgeOf(merc).guildId == 0 &&
+        !EdgeOf(merc).playerGuild, "GuildFill: known without a guild (a mercenary)");
+    EdgeFacts withGuild;
+    withGuild.guildKnown = true;
+    withGuild.guildId = 9;
+    withGuild.playerGuild = true;
+    Require(withGuild == EdgeFacts() && !(withGuild != EdgeFacts()), "GuildFill: the guild facts are not part of == (no edge change)");
 
     WishFacts w;
     w.questId = 80396;

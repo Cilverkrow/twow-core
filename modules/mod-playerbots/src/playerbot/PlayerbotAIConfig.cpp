@@ -2378,6 +2378,13 @@ bool PlayerbotAIConfig::Initialize()
             botGroupsManagerTypes, allowed);
         botGroupsManagerTypes = allowed;
     }
+    // V2 G3 GuildFill (spec V2-G3-SPEC-20261208; default 0): GuildFill 0/1 (other = 0 + error line). No [ConfigEcho] entry (key 0
+    // keeps the echo line byte-identical): the fill_ fields of the dungeon_form line show the key is on.
+    // Read into a local and clamped there: the member is assigned once (never an interim out-of-range value).
+    int32 const guildFillRead = config.GetIntDefault("AiPlayerbot.DungeonRun.GuildFill", 0);
+    if (guildFillRead != 0 && guildFillRead != 1)
+        sLog.outError("[GroupMgr] config key=DungeonRun.GuildFill value=%d result=0 (0 or 1)", guildFillRead);
+    dungeonRunGuildFill = guildFillRead == 1 ? 1 : 0;
     // twow-repo#419: `.bot roster`, the roster bot list for every account rank.
     // Off by default; the funserver profile switches it on.
     rosterListEnabled = config.GetBoolDefault("AiPlayerbot.RosterList.Enabled", false);

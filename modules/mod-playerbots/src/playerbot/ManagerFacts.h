@@ -24,4 +24,7 @@ bool ReadWish(Player* bot, PlayerbotAI* ai, manager_inbox::WishFacts& out);
 // T33-0 (design T33 v1.1 3.2, measurement only): the bot's own place - map, raw instance id, instanceable, x/y/z. The serial
 // stays 0 (no directive record on the bot before the T02-GROUP handler).
 group_mgr::PlaceFacts ReadPlace(Player* bot);
+// V2 G3 GuildFill (AiPlayerbot.DungeonRun.GuildFill, default 0): the bot's own guild id and whether its guild is a player guild
+// (led by no persistent roster bot), into the edge it is about to post. Only with the key on and the DUNGEON gate live.
+void ReadGuildFill(Player* bot, manager_inbox::EdgeFacts& e);
 }

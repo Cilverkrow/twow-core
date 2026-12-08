@@ -1014,6 +1014,21 @@ AiPlayerbot.StrangerReply.Seconds = 60
 # 0 = off (default): nothing is tracked, read or reported.
 AiPlayerbot.DungeonRun.Enable = 0
 
+# V2 G3 GuildFill (spec V2-G3-SPEC-20261208, owner decision 4 (a); default 0 = off). Acts on the group manager's DUNGEON groups
+# (BotGroups.Manager.Types bit 4 with DungeonRun.Enable = 1). 1 = the healer and the 3 dps of a new DUNGEON group are taken from,
+# in this order, (1) the leader's guild, (2) mercenaries (roster bots without a guild), (3) other bot guilds of the same faction;
+# inside a tier the old rule decides (healer: the highest level; dps: the nearest to the tank). A leader without a guild has no
+# tier (1). The leader is chosen as before (the highest fitting tank near the meeting point). A five that fits only by mixing
+# tiers still forms. Roster bots in a player guild (a guild not led by a persistent roster bot) are not taken at all, not as the
+# leader either, and no longer count for the comp / level rejects or for near=. Each bot reads its own guild on its own thread,
+# only while the DUNGEON gate is live (like its role), and sends it with its group edge; a bot whose last edge came before the
+# key went on or the gate went live waits for its next edge (at most one status period). The "[GroupMgr] event=dungeon_form"
+# line then appends fill_same= fill_merc= fill_other= (the four members after the leader by tier) fill_excluded_player_guild=
+# (healers / dps of the leader's faction within the join range of the leader that were skipped as player-guild bots, any
+# level) leader_guild= (0/1). Bots reserved for their player (#542) are not skipped yet: that reservation is not on main (no
+# fill_excluded_reserved= field). With 0 the pick and every line are as before. Other values = 0 (one error line).
+AiPlayerbot.DungeonRun.GuildFill = 0
+
 # `.bot roster [page=N] [faction=own|alliance|horde|all] [class=<name>] [role=tank|heal|dps]
 # [level=N|A-B] [zone=<text>] [status=online|all]` lists the persistent roster bots for
 # every account rank, past the 49 entries of /who (twow-repo#419). Players see only roster

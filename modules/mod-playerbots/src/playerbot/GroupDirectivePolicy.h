@@ -510,6 +510,10 @@ struct Rules
     bool dungeonOn = false;
     DungeonMapInfo const* dungeonInfos = nullptr;
     std::size_t dungeonInfoCount = 0;
+    // V2 G3 GuildFill (AiPlayerbot.DungeonRun.GuildFill, default 0 = off; spec V2-G3-SPEC-20261208): a DUNGEON candidate needs the
+    // guild facts of its own GroupEdge; the pick fills the healer and dps slots by guild tier (the leader's guild, mercenaries,
+    // other bot guilds) and skips player-guild bots; the dungeon_form line appends the fill_ fields. Off: as before.
+    bool dungeonGuildFill = false;
 };
 
 // ---- the I/O the engine needs (GroupManager.cpp: ops, the supervisor's postbox, the log; tests: a fake) ---------------------
@@ -3667,7 +3671,13 @@ private:
             // twow-repo#751 part A (T34, plan 2.3 / 3.2): a free bot (Candidate's gates) with a known role (its own roster
             // role, posted only while the gate is live), not held in its start zone, is a DUNGEON candidate - not while its
             // retry cooldown runs (a DUNGEON group of it ended before Ready, review rm 5).
-            if (dungeonOn_ && c.free && !cand.zoneHold && entry.second.role != 0 && !DungeonCooling(low))
+            // V2 G3 GuildFill (key 1): the guild facts ride in the bot's own GroupEdge (a free candidate always has a fresh one, the
+            // wish is optional); an edge without them (posted before the key went on or the gate went live) is no DUNGEON candidate
+            // until the bot's next edge post (fail closed, at most one status period). Key 0 or the DUNGEON gate off: no edge read, the gate as before.
+            manager_inbox::EdgeSnapshot const* const guildEdge =
+                r.dungeonGuildFill && dungeonOn_ ? FindEdge(in.edges, low) : nullptr;
+            if (dungeonOn_ && c.free && !cand.zoneHold && entry.second.role != 0 && !DungeonCooling(low) &&
+                (!r.dungeonGuildFill || (guildEdge && guildEdge->edge.guildKnown)))
             {
                 DungeonCand dc;
                 dc.low = low;
@@ -3677,6 +3687,12 @@ private:
                 dc.mapId = entry.second.mapId;
                 dc.x = entry.second.x;
                 dc.y = entry.second.y;
+                if (guildEdge)
+                {
+                    dc.guildId = guildEdge->edge.guildId;
+                    dc.playerGuild = guildEdge->edge.playerGuild;
+                }
+                // dc.reserved stays false: no #542 reservation state exists on main yet (decision D2); the pure skip is ready.
                 dungeonCands_.push_back(dc);
                 dungeonCandRefs_.push_back(cand);
             }
@@ -3724,7 +3740,7 @@ private:
         for (std::size_t i = 0; i < r.dungeonInfoCount; ++i)
             dungeonInfoScratch_.push_back(r.dungeonInfos[i].info);
         DungeonPick const p = PickDungeon(dungeonCands_.data(), dungeonCands_.size(), dungeonInfoScratch_.data(),
-            dungeonInfoScratch_.size(), r.recruitRadius);
+            dungeonInfoScratch_.size(), r.recruitRadius, r.dungeonGuildFill);
         minute_.dungeonNearEntrance = std::max<std::uint64_t>(minute_.dungeonNearEntrance, p.nearEntrance);
         if (!p.ok)
         {
@@ -3757,10 +3773,21 @@ private:
         g.exitX = d.exitX;
         g.exitY = d.exitY;
         ++minute_.dungeonFormed;
-        char line[256];
+        char line[320];
         std::snprintf(line, sizeof(line), "[GroupMgr] event=dungeon_form group=%u leader=%u map=%u min=%u max=%u healer=%u dps=%u,%u,%u"
             " near=%u", g.serial, g.leaderLow, g.dungeonMap, g.minLevel, g.maxLevel, p.lows[1], p.lows[2], p.lows[3], p.lows[4],
             p.nearEntrance);
+        // V2 G3 GuildFill (DungeonRun.GuildFill): with the key the line ends with the four members after the leader by fill tier,
+        // the healers / dps the key skipped as player-guild bots near the leader, and whether the leader has a guild. near= then
+        // counts only the available bots (D4). Key 0: the line as before.
+        if (r.dungeonGuildFill)
+        {
+            std::size_t const len = std::strlen(line);
+            if (len < sizeof(line))
+                std::snprintf(line + len, sizeof(line) - len,
+                    " fill_same=%u fill_merc=%u fill_other=%u fill_excluded_player_guild=%u leader_guild=%u", p.fillSame,
+                    p.fillMerc, p.fillOther, p.excludedPlayerGuild, p.leaderGuild ? 1u : 0u);
+        }
         Emit(io, line);
         return true;
     }

@@ -570,6 +570,11 @@ void PlayerbotAI::PostManagerStatus()
         return;
     float const x = bot->GetPositionX();
     float const y = bot->GetPositionY();
+    // V2 G3 GuildFill (AiPlayerbot.DungeonRun.GuildFill, default 0): the bot's own guild facts ride in every edge it posts (read
+    // only then, after the change test above: they never make a change on their own), only while the DUNGEON gate is live (the
+    // T34 rule of the role below; gate off: the manager forms no DUNGEON group). Key 0: nothing is read, the edge as before.
+    if (sPlayerbotAIConfig.dungeonRunGuildFill && ai::dungeon_link::LiveFromConfig() && (due || edgeChanged))
+        ai::manager_facts::ReadGuildFill(bot, edge);
 
     if (due)
     {
