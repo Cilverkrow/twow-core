@@ -58,6 +58,8 @@ RandomPlayerbotFactory::RandomPlayerbotFactory(uint32 accountId) : accountId(acc
     // playercreateinfo rows of sql/database_updates/20260927120000_world.sql;
     // without them Player::Create refuses the pair and the bot is not created.
     availableRaces[CLASS_PALADIN].push_back(RACE_UNDEAD);
+    // twow-repo#379 B2 (#813 V1): tauren paladin (6,2), rows from sql/database_updates/20261206150000_world.sql.
+    availableRaces[CLASS_PALADIN].push_back(RACE_TAUREN);
 #ifndef MANGOSBOT_ZERO
     availableRaces[CLASS_PALADIN].push_back(RACE_DRAENEI);
     availableRaces[CLASS_PALADIN].push_back(RACE_BLOODELF);
@@ -120,6 +122,9 @@ RandomPlayerbotFactory::RandomPlayerbotFactory(uint32 accountId) : accountId(acc
     availableRaces[CLASS_SHAMAN].push_back(RACE_TROLL);
     // twow-repo#379: dwarf shaman for the Alliance, same migration, pair (3,7).
     availableRaces[CLASS_SHAMAN].push_back(RACE_DWARF);
+    // twow-repo#379 B2 (#813 V1): night elf (4,7) and high elf (10,7) shaman, same migration 20261206150000.
+    availableRaces[CLASS_SHAMAN].push_back(RACE_NIGHTELF);
+    availableRaces[CLASS_SHAMAN].push_back(RACE_HIGH_ELF);
 #ifndef MANGOSBOT_ZERO
     availableRaces[CLASS_SHAMAN].push_back(RACE_DRAENEI);
 #endif
