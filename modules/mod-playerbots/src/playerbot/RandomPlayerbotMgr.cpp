@@ -31,6 +31,7 @@
 #include "playerbot/AdhocGroupWorld.h"   // twow-repo#628 ad-hoc groups on the world thread
 #include "playerbot/QuestGroupWorld.h"   // twow-repo#627 S7 help groups on the world thread
 #include "playerbot/GroupManager.h"   // A3 step 6: the group manager (scaffold)
+#include "playerbot/GroupManagerView.h"   // V4 D1/D2 (#517): group_mgr::Blocks / IsManaged in the battleground fill
 #include "playerbot/PerformanceMonitor.h"
 #include "strategy/values/LastMovementValue.h"
 #include "AccountMgr.h"
@@ -3653,8 +3654,16 @@ void RandomPlayerbotMgr::UpdateBgFillMembers()
         // or a forced trip does not. The core can refuse the leave: then the entry stays and the next update tries again.
         bool const invited = bot->IsInvitedForBattleGroundQueueType(queueTypeId);
         char const* leaveReason = nullptr;
+        bool managedDecline = false;
         if (!invited && !IsBgFillStillFree(bot, ai))
             leaveReason = "busy";
+        // V4 D2 (CLI-GRP 05.12.2026): invited while the group manager holds the bot - decline (world thread, the manager's
+        // registry only, no Group read). A bot that got the manager's end signal is not held any more and accepts.
+        else if (invited && ai::group_mgr::IsManaged(guid))
+        {
+            leaveReason = "managed";
+            managedDecline = true;
+        }
         else if (invited && !IsBgFillInviteStillFit(bot, ai))
             leaveReason = "unfit";
         // Follow-up D review: the core tops up every battleground with free slots from the whole queue before it forms
@@ -3667,7 +3676,11 @@ void RandomPlayerbotMgr::UpdateBgFillMembers()
         if (leaveReason)
         {
             if (LeaveBgFillQueue(bot, ai, guid, entry, leaveReason))
+            {
+                if (managedDecline)
+                    ++bgFillMinute.declineManaged;
                 it = bgFillPending.erase(it);
+            }
             else
                 ++it;
             continue;
@@ -4259,6 +4272,11 @@ bool RandomPlayerbotMgr::IsBgFillCandidate(Player* bot) const
     // as a whole with his entry (ScanBgFill).
     if (bot->GetGroup())
         return false;
+    // V4 D1 (#517, OB-10 + CLI-GRP 05.12.2026): nor a bot the group manager owns or holds (an Enter not confirmed yet, an
+    // open Exit, an exit block) - it has no core group yet or any more, but the manager is not done with it. World thread,
+    // the manager's registry only (GroupManagerView.h); false for every bot while BotGroups.Manager.Types is 0.
+    if (ai::group_mgr::Blocks(guid))
+        return false;
     // Not in a dungeon, raid, battleground or arena map.
     if (bot->InBattleGround() || !bot->FindMap() || bot->FindMap()->Instanceable())
         return false;
@@ -4291,6 +4309,9 @@ bool RandomPlayerbotMgr::IsBgFillStillFree(Player* bot, PlayerbotAI* ai) const
         return false;
     if (bot->GetGroup() || ai->HasRealPlayerMaster() || ai->IsQuestRescueBusy())
         return false;
+    // V4 D1: owned or held by the group manager meanwhile (an Enter directive after the pick, D3) - it leaves the queue.
+    if (ai::group_mgr::Blocks(guid))
+        return false;
     if (OnForcedTravel(ai))
         return false;
     return !bot->InBattleGround() && !bot->GetMap()->Instanceable();
@@ -4299,7 +4320,12 @@ bool RandomPlayerbotMgr::IsBgFillStillFree(Player* bot, PlayerbotAI* ai) const
 // An invited fill bot: the real player's match is formed with it, so only hard reasons make it decline - no longer a
 // persistent-roster bot, a real-player master, in a dungeon, raid or another battleground. Parked counts as hard too:
 // ProcessParkedBots would teleport a parked bot from the battleground to its inn spot. A group with a real player (#420)
-// counts too. An ad-hoc bot group or a forced trip does not; a quest rescue only delays the accept (UpdateBgFillMembers). The bot is in the world.
+// counts too. An ad-hoc bot group without the group manager or a forced trip does not; a quest rescue only delays the
+// accept (UpdateBgFillMembers). V4 D2 (#517, OB-10 + CLI-GRP 05.12.2026): a bot the group manager holds (any manager type:
+// ADHOC, QUEST, DUNGEON; also with its Exit still open) declines too, checked by the caller before this one so the decline
+// has its own reason ("managed", bg_decline_managed= in the minute line): a battleground invite is no exit the manager
+// ordered, and only the manager dissolves its groups. The decline frees the slot (port action 0: the core's queue removal
+// lowers the instance's invited count and schedules the queue update that refills it). The bot is in the world.
 bool RandomPlayerbotMgr::IsBgFillInviteStillFit(Player* bot, PlayerbotAI* ai) const
 {
     uint32 const guid = bot->GetGUIDLow();
@@ -4398,9 +4424,10 @@ void RandomPlayerbotMgr::ReportBgFillMinute()
     if (now - bgFillMinute.last < 60)
         return;
     if (sPlayerbotAIConfig.bgTrace)
-        sLog.outBasic("[BGFill] minute checks=%u joins=%u accepts=%u returns=%u pending=%u in_bg=%u scan_us_max=%u leaves=%u",
+        sLog.outBasic("[BGFill] minute checks=%u joins=%u accepts=%u returns=%u pending=%u in_bg=%u scan_us_max=%u leaves=%u bg_decline_managed=%u",
             bgFillMinute.checks, bgFillMinute.joins, bgFillMinute.accepts, bgFillMinute.returns,
-            uint32(bgFillPending.size()), uint32(bgFillInBg.size()), uint32(bgFillMinute.scanUsMax), bgFillMinute.leaves);
+            uint32(bgFillPending.size()), uint32(bgFillInBg.size()), uint32(bgFillMinute.scanUsMax), bgFillMinute.leaves,
+            bgFillMinute.declineManaged);
     bgFillMinute = BgFillMinute();
     bgFillMinute.last = now;
 }
@@ -5441,6 +5468,9 @@ bool RandomPlayerbotMgr::IsBgAnnouncerFit(Player* bot) const
     if (bot->InBattleGround() || bot->GetMap()->Instanceable())
         return false;
     if (bot->GetGroup())
+        return false;
+    // V4 D1: nor a bot the group manager owns or holds (world thread, its registry only).
+    if (ai::group_mgr::Blocks(bot->GetGUIDLow()))
         return false;
     PlayerbotAI* ai = GetBotAI(bot);
     if (!ai || ai->HasRealPlayerMaster())
