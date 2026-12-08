@@ -1238,6 +1238,9 @@ public:
     // the manager's bots. K-a: a member whose objectives of the group quest are complete stays as a helper while another member is
     // open (not timed / escort quests); K-b: the QUEST leader starts no attack while a living member is > 74 yd (max 20 s per wait).
     uint32 questGroupsManagerKeepTogether = 0;
+    // V2 guild observation (#548 design note G3; default 0): 1 = log only - the manager's QUEST formed line appends form_size=
+    // form_same_guild= leader_guild= and minute2 appends the gform_* sums (GroupDirectivePolicy.h); no behaviour change.
+    uint32 questGroupsManagerGuildForm = 0;
     // WS30-ELITE-QUEST-01 (OB-20 rule f6ab4497, EliteQuestPolicy.h): AiPlayerbot.QuestElite.Defer - elite quests only with a group of
     // >= MinGroup in the zone at >= the effective quest level (1a) or a bot >= that level + SoloLevelsAbove (1b), else deferred
     // (kept, not abandoned); 0 off, 1 all, 2 cohort B (odd low guid), 3 cohort A (even low guid)

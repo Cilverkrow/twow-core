@@ -77,6 +77,33 @@ int main()
     groups = Form({ C(40, 20, 1, 0), C(41, 20, 1, 1), C(42, 20, 1, 2), C(43, 20, 1, 3), C(44, 20, 1, 4), C(45, 20, 1, 5), C(46, 20, 1, 6) }, lim);
     Require(groups.size() == 2 && groups[0].size() == 5 && groups[1].size() == 2, "max size clamped to 5; the other two form their own group");
 
+    // V2 guild observation (#548 G3, QuestGroups.Manager.GuildForm): SameGuildOf counts the followers (index >= 1) in the
+    // leader's guild; an unguilded leader gives 0 and no leader guild; the leader itself is never counted.
+    {
+        GuildFacts g = SameGuildOf({ C(60, 20, 1, 0, 7), C(61, 20, 1, 1, 7), C(62, 20, 1, 2, 7), C(63, 20, 1, 3, 9), C(64, 20, 1, 4) });
+        Require(g.size == 5 && g.same == 2 && g.leaderGuild, "leader in guild 7, followers 7, 7, 9, none: size 5, same 2");
+        g = SameGuildOf({ C(65, 20, 1, 0), C(66, 20, 1, 1, 5), C(67, 20, 1, 2, 5) });
+        Require(g.size == 3 && g.same == 0 && !g.leaderGuild, "an unguilded leader: same 0 even when the followers share a guild");
+        g = SameGuildOf({ C(68, 20, 1, 0, 7) });
+        Require(g.size == 1 && g.same == 0 && g.leaderGuild, "the leader alone: size 1, same 0 (the leader is not a follower)");
+        g = SameGuildOf({});
+        Require(g.size == 0 && g.same == 0 && !g.leaderGuild, "an empty list: all 0 (no index read)");
+        // With Form: the guild-first pick fills the group with guild mates (a nearer stranger and a mate outside the level
+        // window are passed over), so same == size - 1; the strangers form their own group without a leader guild.
+        FormLimits gl;
+        gl.maxSize = 3;
+        gl.levelWindow = 3;
+        gl.recruitRadius = 100.0f;
+        std::vector<Candidate> const gp{ C(70, 20, 3, 0, 7), C(71, 20, 1, 60, 7), C(72, 21, 1, 70, 7), C(73, 20, 1, 5),
+            C(74, 20, 1, 6, 9), C(75, 30, 1, 1, 7) };
+        auto const fg = Form(gp, gl);
+        Require(fg.size() == 2 && fg[0].size() == 3 && fg[0][0].guid == 70, "guild form: the leader and two guild mates");
+        g = SameGuildOf(fg[0]);
+        Require(g.size == 3 && g.same == 2 && g.leaderGuild, "guild form: same == size - 1");
+        g = SameGuildOf(fg[1]);
+        Require(fg[1][0].guid == 73 && g.size == 2 && g.same == 0 && !g.leaderGuild, "the strangers' group: no leader guild");
+    }
+
     // twow-repo#627 H-NP0 (QuestGroups.Manager.LeadCheck): canLead is ignored without the key; with it a group starts only from a
     // candidate that can lead, the highest level of those first (ties: lower guid); members need not lead.
     {

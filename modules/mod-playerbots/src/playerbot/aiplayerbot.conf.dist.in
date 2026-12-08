@@ -2308,6 +2308,18 @@ AiPlayerbot.QuestGroups.Manager.LeadReach = 0
 # The "[GroupMgr] minute2" line then appends keep_hold= keep_hold_end_none_open= keep_hold_end_group_end= keep_hold_skip=
 # keep_wait_n= keep_wait_ms= keep_leash_off_n= (increments); with 0 the line is as before. Other values = 0 (one error line).
 AiPlayerbot.QuestGroups.Manager.KeepTogether = 0
+# V2 guild observation (#548 design note G3; default 0 = off). Log only, no behaviour change. GuildForm: 1 = for every QUEST group
+# of the group manager (BotGroups.Manager) the "[GroupMgr] event=formed" line appends form_size= form_same_guild= leader_guild=:
+# the size of the member list the manager formed (the leader included; members= stays the acked count), of its followers (the
+# leader not counted) those in the leader's guild (0 when the leader has none), and whether the leader has a guild (0/1). The
+# "[GroupMgr] minute2" line appends, before any dungeon_ fields, gform_q= gform_followers= gform_same= (groups with a guilded
+# leader, their followers, of those the followers in the leader's guild) gform_noguild_q= gform_noguild_followers= (groups with
+# an unguilded leader, their followers) - increments. A group is counted once, when its formed line is due (2 members acked); a
+# group whose joins never reach 2 acked members is not counted. The guild is the one each bot posted with its wish. The S7
+# world manager's QUEST groups (QuestGroups.Enable, "[QuestGroup] state=formed") are not covered. The five gform_ fields come
+# all or none, and take about 85 chars of minute2: with the Dungeon type plus KeepTogether or LeadCheck on, the line can end
+# before the last dungeon_ fields (whole fields). With 0 both lines are as before. Other values = 0 (one error line).
+AiPlayerbot.QuestGroups.Manager.GuildForm = 0
 # WS30-ELITE-QUEST-01 (OB-20 rule 27.11.2026 f6ab4497; finding CLI-GRP 27.11.: 539 of 815 manager QUEST groups on quest 255
 # "Mercenaries", 0 turn-ins): a quest is "elite" when its Type is 1 or one of its kill objectives is a creature of rank 1, 2 or 3
 # (elite, rare elite, boss; rank 4 rare is not - its old "can fight elite" test stays); never dungeon (81) / raid (62), never

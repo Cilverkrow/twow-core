@@ -195,6 +195,29 @@ inline std::vector<std::vector<Candidate>> Form(std::vector<Candidate> pool, For
     return groups;
 }
 
+// V2 guild observation (#548 design note G3, AiPlayerbot.QuestGroups.Manager.GuildForm): the guild facts of one formed group in
+// Form's order (index 0 = the leader). size = the members, the leader included; same = the followers (index >= 1) whose guild is
+// the leader's, 0 when the leader has no guild; leaderGuild = the leader has a guild. Read only; Form is unchanged.
+struct GuildFacts
+{
+    std::uint32_t size = 0;
+    std::uint32_t same = 0;
+    bool leaderGuild = false;
+};
+
+inline GuildFacts SameGuildOf(std::vector<Candidate> const& group)
+{
+    GuildFacts f;
+    f.size = std::uint32_t(group.size());
+    if (group.empty() || group.front().guild == 0)
+        return f;
+    f.leaderGuild = true;
+    for (std::size_t i = 1; i < group.size(); ++i)
+        if (group[i].guild == group.front().guild)
+            ++f.same;
+    return f;
+}
+
 // --- life cycle ---------------------------------------------------------------------------------------------------------------
 enum class Phase
 {
