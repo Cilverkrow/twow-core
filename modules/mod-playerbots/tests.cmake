@@ -1805,6 +1805,23 @@ add_test(NAME move_fail_suppress_policy
   COMMAND move_fail_suppress_policy_tests
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
+# twow-repo#703 CoA pick 1 (AiPlayerbot.Path.SharedUnreach, default 0): a quest taker point several roster bots gave up on is skipped
+# for a while (SharedUnreachPolicy.h); source contract in t/contracts.d.
+add_executable(shared_unreach_policy_tests
+  "${PB_MODULE_DIR}/t/shared_unreach_policy_tests.cpp")
+
+target_include_directories(shared_unreach_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+target_link_libraries(shared_unreach_policy_tests PRIVATE Threads::Threads)
+
+set_target_properties(shared_unreach_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME shared_unreach_policy
+  COMMAND shared_unreach_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
 # twow-repo#630 follow-up: the drop under a real player clears the whole engagement, a following rogue drops stealth.
 add_executable(reach_drop_policy_tests
   "${PB_MODULE_DIR}/t/reach_drop_policy_tests.cpp")

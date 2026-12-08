@@ -980,6 +980,22 @@ namespace ai
 		void ReportMinute();
 	}
 
+	// twow-repo#703 CoA pick 1 (AiPlayerbot.Path.SharedUnreach, SharedUnreachPolicy.h): the shared "no way" memory of quest taker points.
+	// One store in TravelMgr.cpp behind one short std::mutex (writers only, no game call inside the lock); readers search a published
+	// snapshot without a lock. With the switch 0 every function returns at once.
+	namespace shared_unreach
+	{
+		// A turn-in stall of a roster bot at a taker point (dest entry, map, x, y). nearStall: the give-up (reason=near_stall), it may
+		// mark the point; otherwise a stage-1 recompute, only counted (stage1_seen=, would_mark_stage1= in [SharedUnreachMin]).
+		void NoteTurnInStall(Player* bot, int32 entry, uint32 mapId, float x, float y, uint32 questId, bool nearStall);
+		// Marked now (the skip itself is cohort-gated by the caller). Lock-free.
+		bool IsMarked(int32 entry, uint32 mapId, float x, float y);
+		// A skip of the travel choice, for [SharedUnreachMin] skips=.
+		void NoteSkip();
+		// [SharedUnreachMin] once per minute while the switch is on (world thread; atomics only, never the store mutex).
+		void ReportMinute();
+	}
+
 	// twow-repo#601 owner rule R1 (AiPlayerbot.QuestFirstProgression.StartZoneMinLevel, ZoneKeepPolicy.h): the game side of the start-zone
 	// gate, shared by the travel choice, the forced trips (guild meeting / order, petition, group quest help) and their hold.
 	namespace zone_keep

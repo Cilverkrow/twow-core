@@ -1430,6 +1430,9 @@ public:
     uint32 pathPosStuckRateMinutes = 30;  // at most one unstuck / home bind per bot in this many minutes, clamped 5..240
     uint32 pathMoveFailSuppressMax = 0;  // twow-repo#575 F4-3: move-retry cooldowns of one destination before it is suppressed for this roster bot, clamped 0..10, 0 = off
     uint32 pathMoveFailSuppressSeconds = 1800;  // how long such a destination is suppressed (seconds), clamped 60..86400
+    uint32 pathSharedUnreach = 0;  // twow-repo#703 CoA pick 1: shared "no way" memory of quest taker points (SharedUnreachPolicy.h); 0 off (default), 1 all, 2 cohort B, 3 cohort A; other -> 0
+    uint32 pathSharedUnreachBots = 3;  // distinct roster bots with a near_stall give-up at one taker point within Minutes that mark it, clamped 2..8
+    uint32 pathSharedUnreachMinutes = 30;  // the give-up window and the mark (skip) time in minutes, clamped 5..240
     // twow-repo#575 / #601 (OB-00 04.11.2026): "combat stuck" / "combat long stuck" count the fight with the current target
     // (from the combat start, restarted on a target change; CombatStuckClockPolicy.h) instead of the stale "time since last change"
     // of "combat::self target". 0 off (default), 1 all, 2 cohort B, 3 cohort A; any other value acts like 0.
