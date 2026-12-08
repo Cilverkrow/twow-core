@@ -23,8 +23,9 @@ namespace DcAutoRun
 {
     char const* const Source = "dc auto";
 
-    void SetEnabled(bool on);   // from OnAfterConfigLoad (also (un)registers the bridge hooks)
+    void SetEnabled(bool on);   // from OnStartup / OnAfterConfigLoad (also (un)registers the bridge hooks)
     bool Enabled();
+    bool HooksRegistered();     // start, stop and runInfo all set in the bridge (twow-repo#751 startup line)
 
     // Every group member has a bot AI and none is a real player (a self-bot is one): nobody could own `dc on`.
     bool BotOnlyGroup(Player* bot);
