@@ -16,6 +16,7 @@
 #include "strategy/values/SharedValueContext.h"
 #include "playerbot/LootRolePolicy.h"
 #include "playerbot/LootRoleV2Weights.h"
+#include "playerbot/LootTankScales.h"
 #include "playerbot/ClassMaskPolicy.h"
 
 char * strstri (const char* str1, const char* str2);
@@ -471,11 +472,14 @@ bool RandomItemMgr::ShouldEquipArmorForSpec(uint8 playerclass, uint8 spec, ItemP
     }
     case CLASS_SHAMAN:
     {
-        if (m_weightScales[spec].info.name == "enhance" && proto->InventoryType == INVTYPE_HOLDABLE)
+        if ((m_weightScales[spec].info.name == "enhance" || m_weightScales[spec].info.name == "tank_sham") &&
+            proto->InventoryType == INVTYPE_HOLDABLE)
             return false;
 
 #ifdef MANGOSBOT_ZERO
-        if (m_weightScales[spec].info.name == "enhance")
+        if (m_weightScales[spec].info.name == "tank_sham")   // #308: enhance armour plus the shield
+            resultArmorSubClass = { ITEM_SUBCLASS_ARMOR_TOTEM, ITEM_SUBCLASS_ARMOR_LEATHER, ITEM_SUBCLASS_ARMOR_MAIL, ITEM_SUBCLASS_ARMOR_SHIELD };
+        else if (m_weightScales[spec].info.name == "enhance")
             resultArmorSubClass = { ITEM_SUBCLASS_ARMOR_TOTEM, ITEM_SUBCLASS_ARMOR_LEATHER, ITEM_SUBCLASS_ARMOR_MAIL };
         else
             resultArmorSubClass = { ITEM_SUBCLASS_ARMOR_TOTEM, ITEM_SUBCLASS_ARMOR_CLOTH, ITEM_SUBCLASS_ARMOR_LEATHER, ITEM_SUBCLASS_ARMOR_MAIL };
@@ -524,7 +528,7 @@ bool RandomItemMgr::CanEquipArmor(uint8 clazz, uint8 spec, uint32 level, ItemPro
     }
 
     if (((clazz == CLASS_WARRIOR || (clazz == CLASS_PALADIN && spec != 4)) && level < 40) ||
-            ((clazz == CLASS_HUNTER || (clazz == CLASS_SHAMAN && spec != 21)) && level >= 40))
+            ((clazz == CLASS_HUNTER || (clazz == CLASS_SHAMAN && ai::loot_tank::RuleSpec(m_weightScales[spec].info.name, spec) != 21)) && level >= 40))
     {
         if (proto->SubClass != ITEM_SUBCLASS_ARMOR_MAIL && proto->InventoryType != INVTYPE_CLOAK)
         {
@@ -646,7 +650,7 @@ bool RandomItemMgr::ShouldEquipWeaponForSpec(uint8 playerclass, uint8 spec, Item
             mh_weapons = { ITEM_SUBCLASS_WEAPON_DAGGER };
             oh_weapons = { ITEM_SUBCLASS_WEAPON_DAGGER };
         }
-        else if (m_weightScales[spec].info.name == "combat")
+        else if (m_weightScales[spec].info.name == "combat" || m_weightScales[spec].info.name == "tank_rogue")
         {
             mh_weapons = { ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_MACE };
             oh_weapons = { ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_MACE };
@@ -673,6 +677,12 @@ bool RandomItemMgr::ShouldEquipWeaponForSpec(uint8 playerclass, uint8 spec, Item
         {
             mh_weapons = { ITEM_SUBCLASS_WEAPON_STAFF, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_FIST };
             oh_weapons = { ITEM_SUBCLASS_ARMOR_MISC, ITEM_SUBCLASS_ARMOR_SHIELD };
+            r_weapons = { ITEM_SUBCLASS_ARMOR_TOTEM };
+        }
+        else if (m_weightScales[spec].info.name == "tank_sham")   // #308: shield and one-hander, no two-handers
+        {
+            mh_weapons = { ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_FIST, ITEM_SUBCLASS_WEAPON_DAGGER };
+            oh_weapons = { ITEM_SUBCLASS_ARMOR_SHIELD };
             r_weapons = { ITEM_SUBCLASS_ARMOR_TOTEM };
         }
         else if (m_weightScales[spec].info.name == "enhance")
@@ -1485,6 +1495,8 @@ void RandomItemMgr::BuildItemInfoCache()
 
 uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPrototype const* proto, ItemSpecType& itSpec)
 {
+    // #308: the tank scales follow their base spec in the numeric rules below.
+    uint8 const rule = ai::loot_tank::RuleSpec(m_weightScales[spec].info.name, spec);
     uint32 specType = ITEM_SPEC_NONE;
     uint32 statWeight = 0;
     uint32 spellPower = 0;
@@ -1498,13 +1510,13 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
     bool isSpellDamageItem = false;
     bool hasInt = false;
 #ifdef MANGOSBOT_TWO
-    bool noCaster = (Classes)playerclass == CLASS_WARRIOR || (Classes)playerclass == CLASS_ROGUE || (Classes)playerclass == CLASS_DEATH_KNIGHT || (Classes)playerclass == CLASS_HUNTER || spec == 30 || spec == 32 || spec == 21 || spec == 6;
+    bool noCaster = (Classes)playerclass == CLASS_WARRIOR || (Classes)playerclass == CLASS_ROGUE || (Classes)playerclass == CLASS_DEATH_KNIGHT || (Classes)playerclass == CLASS_HUNTER || rule == 30 || rule == 32 || rule == 21 || rule == 6;
     bool hasMana = !((Classes)playerclass == CLASS_WARRIOR || (Classes)playerclass == CLASS_ROGUE || (Classes)playerclass == CLASS_DEATH_KNIGHT);
 
     if (!proto->IsWeapon() && (proto->SubClass == ITEM_SUBCLASS_ARMOR_LIBRAM || proto->SubClass == ITEM_SUBCLASS_ARMOR_IDOL || proto->SubClass == ITEM_SUBCLASS_ARMOR_TOTEM || proto->SubClass == ITEM_SUBCLASS_ARMOR_SIGIL))
         return (uint32)(proto->Quality + proto->ItemLevel);
 #else
-    bool noCaster = (Classes)playerclass == CLASS_WARRIOR || (Classes)playerclass == CLASS_ROGUE || (Classes)playerclass == CLASS_HUNTER || spec == 30 || spec == 32 || spec == 21 || spec == 6;
+    bool noCaster = (Classes)playerclass == CLASS_WARRIOR || (Classes)playerclass == CLASS_ROGUE || (Classes)playerclass == CLASS_HUNTER || rule == 30 || rule == 32 || rule == 21 || rule == 6;
     bool hasMana = !((Classes)playerclass == CLASS_WARRIOR || (Classes)playerclass == CLASS_ROGUE);
 
     if ((Classes)playerclass == CLASS_HUNTER && proto->SubClass == ITEM_SUBCLASS_WEAPON_THROWN)
@@ -1545,7 +1557,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
         isWhitelist = true;
 
     // whitelist the ONLY feral Off Hand in vanilla
-    if ((spec == 30 || spec == 32) && proto->ItemId == 13385)
+    if ((rule == 30 || rule == 32) && proto->ItemId == 13385)
         isWhitelist = true;
 #endif
 
@@ -1989,7 +2001,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
 
 #ifdef MANGOSBOT_ZERO
     // skip all 1h Maces for feral druids if they have no feral AP
-    if (!isWhitelist && !isFeral && playerclass == CLASS_DRUID && proto->IsWeapon() && proto->SubClass == ITEM_SUBCLASS_WEAPON_MACE && (spec == 30 || spec == 32))
+    if (!isWhitelist && !isFeral && playerclass == CLASS_DRUID && proto->IsWeapon() && proto->SubClass == ITEM_SUBCLASS_WEAPON_MACE && (rule == 30 || rule == 32))
         return 0;
 #endif
 
@@ -2050,40 +2062,40 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
 
 #ifdef MANGOSBOT_ONE
     // retribution should not use items with spell power in 61+
-    if ((spec == 6 || spec == 21) && (isSpellDamageItem || spellDamage || spellHealing || spellHeal))
+    if ((rule == 6 || rule == 21) && (isSpellDamageItem || spellDamage || spellHealing || spellHeal))
         return 0;
 
     // filter tanking items (dodge, defense, parry, block) from dps classes
-    if (proto->RequiredLevel > 60 && isTankItem && !(spec == 30 || spec == 3 || spec == 5))
+    if (proto->RequiredLevel > 60 && isTankItem && !(rule == 30 || rule == 3 || rule == 5))
         return 0;
 
-    if (proto->RequiredLevel > 60 && isDpsItem && (spec == 30 || spec == 3 || spec == 5))
+    if (proto->RequiredLevel > 60 && isDpsItem && (rule == 30 || rule == 3 || rule == 5))
         return 0;
 #endif
 #ifdef MANGOSBOT_TWO
     // retribution should not use items with spell power in 61+
-    if ((spec == 6 || spec == 21) && (isSpellDamageItem || spellDamage || spellHealing || spellHeal))
+    if ((rule == 6 || rule == 21) && (isSpellDamageItem || spellDamage || spellHealing || spellHeal))
         return 0;
 
     // filter tanking items (dodge, defense, parry, block) from dps classes
-    if (proto->RequiredLevel > 60 && isTankItem && !(spec == 30 || spec == 3 || spec == 5 || spec == 18))
+    if (proto->RequiredLevel > 60 && isTankItem && !(rule == 30 || rule == 3 || rule == 5 || rule == 18))
         return 0;
 
-    if (proto->RequiredLevel > 60 && isDpsItem && (spec == 30 || spec == 3 || spec == 5 || spec == 18))
+    if (proto->RequiredLevel > 60 && isDpsItem && (rule == 30 || rule == 3 || rule == 5 || rule == 18))
         return 0;
 #endif
 
     // limit speed for tank weapons
-    if (!isWhitelist && spec == 3 && proto->IsWeapon() && proto->Delay > 2300)
+    if (!isWhitelist && rule == 3 && proto->IsWeapon() && proto->Delay > 2300)
         return 0;
 
-    if (!isWhitelist && spec == 5 && proto->IsWeapon() && proto->Delay > 2400)
+    if (!isWhitelist && rule == 5 && proto->IsWeapon() && proto->Delay > 2400)
         return 0;
 
     // check for caster item
     if (isCasterItem || hasInt || spellHeal || spellPower || isSpellDamageItem || isHealingItem)
     {
-        if (!isWhitelist && (!hasMana || (noCaster && !(spec == 6 || spec == 30 || spec == 32 || spec == 21))) && (spellHeal || isHealingItem || isSpellDamageItem || spellPower))
+        if (!isWhitelist && (!hasMana || (noCaster && !(rule == 6 || rule == 30 || rule == 32 || rule == 21))) && (spellHeal || isHealingItem || isSpellDamageItem || spellPower))
             return 0;
 
         if (!isWhitelist && !hasMana && hasInt)
@@ -2093,14 +2105,14 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
             return 0;
 
 #ifndef MANGOSBOT_TWO
-        if (!isWhitelist && (spec != 6 && spec != 21) && !spellPower && !spellHeal && isSpellDamageItem)
+        if (!isWhitelist && (rule != 6 && rule != 21) && !spellPower && !spellHeal && isSpellDamageItem)
             return 0;
 
-        if (!isWhitelist && /*(spec != 6 && spec != 21) && */!spellHeal && isHealingItem && !isSpellDamageItem)
+        if (!isWhitelist && /*(rule != 6 && rule != 21) && */!spellHeal && isHealingItem && !isSpellDamageItem)
             return 0;
 #endif
 
-        if (!isWhitelist && (spec != 6 && spec != 21) && !noCaster && isSpellDamageItem && !spellPower && !(spellDamage && spellHealing && proto->IsWeapon() && proto->InventoryType == INVTYPE_WEAPONMAINHAND))
+        if (!isWhitelist && (rule != 6 && rule != 21) && !noCaster && isSpellDamageItem && !spellPower && !(spellDamage && spellHealing && proto->IsWeapon() && proto->InventoryType == INVTYPE_WEAPONMAINHAND))
             return 0;
 
         bool playerCaster = false;
@@ -2112,7 +2124,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
             }
         }
 
-        if (!isWhitelist && (spec != 6 && spec != 21 && playerclass != CLASS_HUNTER) && !playerCaster)
+        if (!isWhitelist && (rule != 6 && rule != 21 && playerclass != CLASS_HUNTER) && !playerCaster)
             return 0;
     }
 
@@ -2606,8 +2618,12 @@ std::vector<uint32> RandomItemMgr::GetQuestIdsForItem(uint32 itemId)
 // twow-repo#308 LOOT-ROLE-01: the weight scale of the roster's premade path, "" = no or unknown path.
 std::string RandomItemMgr::GetRoleSpecName(Player* player)
 {
-    return ai::loot_role::ScaleForPath(player->getClass(), AiFactory::GetPremadePathName(player), player->GetLevel());
+    std::string const name = ai::loot_role::ScaleForPath(player->getClass(), AiFactory::GetPremadePathName(player),
+        player->GetLevel(), sPlayerbotAIConfig.lootRoleWeights >= 2);
+    // A tank scale that was not created leaves the path on its base scale.
+    return SpecIdByName(player->getClass(), name) ? name : ai::loot_tank::BaseName(name);
 }
+
 
 // The scale the role asks for: the premade path's, else the talent tree's. With RoleWeights off the
 // bot still equips by GetPlayerSpecId; this one only feeds the [QuestReward] comparison.
@@ -3410,6 +3426,10 @@ void RandomItemMgr::BuildEquipCache()
                         if (m_weightScales[spec].info.classId != clazz)
                             continue;
 
+                        // #308: no equip cache rows for the tank scales (the factory uses the base spec; nothing persists them).
+                        if (ai::loot_tank::RuleSpec(m_weightScales[spec].info.name, spec) != spec)
+                            continue;
+
                         for (uint32 quality = ITEM_QUALITY_POOR; quality <= ITEM_QUALITY_ARTIFACT; ++quality)
                         {
                             BotEquipKey key(level, clazz, spec, slot, quality);
@@ -4073,6 +4093,26 @@ float RandomItemMgr::GetItemRarity(uint32 itemId)
 // memory - only the 5 priorities count, plus the old scale's weapon DPS. World thread at start, before any weight is read.
 void RandomItemMgr::ApplyOwnerWeightsV2()
 {
+#ifdef MANGOSBOT_ZERO
+    // twow-repo#308: the tank paths' own scales, a copy of the base scale first; the rows below replace their weights.
+    for (ai::loot_tank::Scale const& tank : ai::loot_tank::Scales)
+    {
+        uint32 const base = SpecIdByName(tank.cls, tank.base);
+        uint8 const holder = m_weightScales[tank.id].info.classId;
+        if (!base || (holder && holder != 6))
+        {
+            sLog.outError("[LootRoleV2] tank scale '%s' not created (base %u, class on slot %u: %u)", tank.name, base,
+                uint32(tank.id), uint32(holder));
+            continue;
+        }
+        WeightScale scale = m_weightScales[base];
+        scale.info.id = tank.id;
+        scale.info.name = tank.name;
+        m_weightScales[tank.id] = scale;
+        sLog.outString("[LootRoleV2] tank scale '%s' id %u class %u, copy of '%s'", tank.name, uint32(tank.id),
+            uint32(tank.cls), tank.base);
+    }
+#endif
     uint32 replaced = 0;
     for (ai::loot_v2::Row const& row : ai::loot_v2::Rows)
     {
@@ -4104,4 +4144,9 @@ void RandomItemMgr::ApplyOwnerWeightsV2()
         ++replaced;
     }
     sLog.outString("[LootRoleV2] owner stat table v2: %u of %u weight scales replaced", replaced, uint32(sizeof(ai::loot_v2::Rows) / sizeof(ai::loot_v2::Rows[0])));
+#ifdef MANGOSBOT_ZERO
+    sLog.outString("[LootRoleV2] tank_sham=%u tank_rogue=%u", SpecIdByName(CLASS_SHAMAN, "tank_sham"),
+        SpecIdByName(CLASS_ROGUE, "tank_rogue"));
+#endif
+
 }

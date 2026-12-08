@@ -14,9 +14,13 @@
 namespace ai::loot_role
 {
     // The ai_playerbot_weightscales name for a premade path (AiPlayerbot.PremadeSpecName.<class>.<n>), "" = unknown
-    // path: the old talent-tree rule applies. Tank shaman/rogue have no tank scale in the table yet (train 10, v2).
-    inline std::string ScaleForPath(std::uint8_t cls, std::string const& path, std::uint32_t level)
+    // path: the old talent-tree rule applies. tankScales (RoleWeights >= 2): tank shaman/rogue use their own scale
+    // (LootTankScales.h), else the enhance / combat scale as before.
+    inline std::string ScaleForPath(std::uint8_t cls, std::string const& path, std::uint32_t level, bool tankScales = false)
     {
+        if (tankScales && cls == 7 && path == "shaman tank") return "tank_sham";
+        if (tankScales && cls == 4 && path == "rogue tank") return "tank_rogue";
+
         switch (cls)
         {
         case 1:   // warrior
