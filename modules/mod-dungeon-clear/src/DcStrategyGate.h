@@ -159,7 +159,7 @@ namespace DcStrategyGate
         return inDungeon && (!activeRunOnly || runActive || externallyManaged);
     }
 
-    void SetActiveRunOnly(bool on);   // from OnAfterConfigLoad
+    void SetActiveRunOnly(bool on);   // from OnStartup / OnAfterConfigLoad (registrar ApplyConf, twow-repo#751)
     bool ActiveRunOnly();
 
     // twow-repo#629 B4/D2 (DcAutoRun): a manager-formed group asked for a run. Counts like an externally managed bot in

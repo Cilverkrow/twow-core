@@ -142,6 +142,12 @@ namespace DcAutoRun
 
     bool Enabled() { return g_enabled.load(); }
 
+    bool HooksRegistered()
+    {
+        ai::dungeon_run::Hooks const& hooks = ai::dungeon_run::Registered();
+        return hooks.start != nullptr && hooks.stop != nullptr && hooks.runInfo != nullptr;
+    }
+
     bool BotOnlyGroup(Player* bot)
     {
         if (!bot || !bot->GetGroup())
