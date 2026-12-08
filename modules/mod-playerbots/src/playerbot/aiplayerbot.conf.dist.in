@@ -5236,6 +5236,27 @@ AiPlayerbot.Rotation.ArcanePowerReservePct = 20
 # "[MageWarlockTriggerFix] summary mode= cold_snap_ice_block= cold_snap_frost_nova= soul_link=" (trigger checks that fired).
 # 0 = off (default until the acceptance unit), 1 = on; any other value is 0 with an error line.
 AiPlayerbot.Rotation.MageWarlockTriggerFix = 0
+# twow-repo#602 ROT-01 f1 (OB-10 07.12.2026; log only, changes no decision): why Arcane Power still killed two mage bots with the
+# guard on. The core kills at an effect-1 tick end below 10 % mana; these lines show what took the mana below that between ticks.
+# Only a mage with the aura up writes them, with the guard on or off (the check line needs the guard):
+# "[APTrace] check guid= spell= cost= mana= max_mana= floor= tick= ticks_left= keep= shield= verdict=allow|block|block_shield"
+# (every gate-2 check), "[APTrace] cast guid= spell= mana= max_mana= remaining_ms= last_check_spell= last_check_cost=
+# last_check_mana= last_check_age_ms=" (every cast the server confirmed), "[APTrace] tick guid= n= age_before_ms= age_after_ms=
+# gap_ms= unscharf= mana_before= mana_after= max_mana= amount= tick_formula= floor= checks_between= server_ok_between= shield=
+# elapsed_ms= remaining_ms=" (effect-1 ticks between two samples; unscharf=1 when more than one tick lies between them or a sample
+# is more than 300 ms from the tick), "[APTrace] death guid= last_mana= floor= mana_minus_floor= sample_age_ms= remaining_ms=
+# target_hp_pct= checks_since_sample= server_ok_since_sample= below_floor_ms= last_check_spell= last_check_cost= last_check_mana=
+# last_check_age_ms= near_kill=" (a death with the window still open) and once a minute "[APTrace] summary mode= checks= casts=
+# ticks= unscharf= deaths=". 0 = off (default), 1 = on; any other value is 0 with an error line.
+AiPlayerbot.Rotation.ArcanePowerTrace = 0
+# twow-repo#602 ROT-01 U2 retest (OB-10 07.12.2026; log only): the [RotCast] rows print only the top keys of a minute, so a rare cast
+# (Cold Snap) never shows there. This counts every step of Cold Snap (12472) and Soul Link (19028) outside that book, once a minute
+# per spell when a count moved: "[CastFunnel] spell= name= useful=yes/no possible=yes/no last_eval_fail= start=ok/fail
+# server=ok/fail/other last_server_fail=" (the aura action's usefulness, CanCastSpell, PlayerbotAI::CastSpell, SMSG_CAST_RESULT;
+# codes as in [RotCast]), and the Soul Link trigger's conditions with MageWarlockTriggerFix on: "[CastFunnel] soul_link_cond
+# evaluated= has_spell= no_aura= pet=". Needs the cast trace on (AiPlayerbot.Rotation.CastTrace; it counts on the trace's hooks).
+# 0 = off (default), 1 = on; any other value, or 1 without the cast trace, is 0 with an error line.
+AiPlayerbot.Rotation.CastFunnel = 0
 # twow-repo#703 item 4 (endless fight on an unreachable target; A3-PLAN-ZIEL, owner standing approval 09.11.2026): hotfix 8.2 ignores
 # a target the bot comes no nearer to for 300 s, then the bot picks the same mob again (ARB N1 bot 798: 12x [Unreachable] on one
 # entry, about 260 min in combat, freed only by the rescue teleport). With the key a roster bot without a real player master, with

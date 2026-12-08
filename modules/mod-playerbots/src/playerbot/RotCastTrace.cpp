@@ -2,6 +2,9 @@
 #include "playerbot/RotCastTrace.h"
 #include "playerbot/RotCastPolicy.h"
 #include "playerbot/ServerFacade.h"
+#include "playerbot/CastFunnelPolicy.h"   // twow-repo#602 ROT-01 U2 retest: ai::cast_funnel::Report
+
+#include <ctime>
 
 #include <algorithm>
 #include <atomic>
@@ -335,4 +338,40 @@ void Report(bool firstCall, std::uint32_t now)
     minutes = 0;
     hourSeconds = 0;
 }
+}
+
+// twow-repo#602 ROT-01 U2 retest (AiPlayerbot.Rotation.CastFunnel, CastFunnelPolicy.h): one line per funnel spell and one Soul Link
+// condition line a minute, each only when its counts moved (world thread, RandomPlayerbotMgr). Outside the [RotCast] book, so no
+// top-N cut and no dropped= ambiguity.
+void ai::cast_funnel::Report()
+{
+    static uint32 lastReport = 0;
+    uint32 const now = uint32(time(nullptr));
+    if (now < lastReport + 60)
+        return;
+    lastReport = now;
+
+    Counters& c = Global();
+    for (int i = 0; i < SpellCount; ++i)
+    {
+        std::uint64_t v[StageCount] = {};
+        for (int s = 0; s < StageCount; ++s)
+            v[s] = c.stage[i][s].exchange(0, std::memory_order_relaxed);
+        unsigned const evalFail = c.lastEvalFail[i].exchange(0, std::memory_order_relaxed);
+        unsigned const serverFail = c.lastServerFail[i].exchange(0, std::memory_order_relaxed);
+        if (!AnyCount(v))
+            continue;
+        sLog.outBasic("[CastFunnel] spell=%u name=%s useful=%llu/%llu possible=%llu/%llu last_eval_fail=0x%X start=%llu/%llu "
+            "server=%llu/%llu/%llu last_server_fail=0x%X",
+            Id(i), Name(i), (unsigned long long)v[UsefulYes], (unsigned long long)v[UsefulNo], (unsigned long long)v[PossibleYes],
+            (unsigned long long)v[PossibleNo], evalFail, (unsigned long long)v[StartOk], (unsigned long long)v[StartFail],
+            (unsigned long long)v[ServerOk], (unsigned long long)v[ServerFail], (unsigned long long)v[ServerOther], serverFail);
+    }
+
+    unsigned long long const evaluated = c.soulLinkEvaluated.exchange(0, std::memory_order_relaxed);
+    unsigned long long const hasSpell = c.soulLinkHasSpell.exchange(0, std::memory_order_relaxed);
+    unsigned long long const noAura = c.soulLinkNoAura.exchange(0, std::memory_order_relaxed);
+    unsigned long long const pet = c.soulLinkPet.exchange(0, std::memory_order_relaxed);
+    if (evaluated != 0)
+        sLog.outBasic("[CastFunnel] soul_link_cond evaluated=%llu has_spell=%llu no_aura=%llu pet=%llu", evaluated, hasSpell, noAura, pet);
 }

@@ -80,6 +80,7 @@
 #include "playerbot/FeralStealthIdlePolicy.h"   // CLI-Deep 05911ee7 (Rotation.FeralStealthIdleDrop): the mode clamp
 #include "playerbot/ArcanePowerGuardPolicy.h"   // twow-repo#602 ROT-01 (Rotation.ArcanePowerManaGuard): the 0/1 clamp, the reserve clamp
 #include "playerbot/MageWarlockTriggerFixPolicy.h"   // twow-repo#602 ROT-01 (Rotation.MageWarlockTriggerFix): the 0/1 clamp
+#include "playerbot/CastFunnelPolicy.h"   // twow-repo#602 ROT-01 U2 retest (Rotation.CastFunnel): the 0/1 clamp with the trace
 #include "playerbot/BotCostPolicy.h"    // BOT-COST-01 (twow-repo#808, BotCostTrace): 1 = on, every other value = off
 
 #include <iostream>
@@ -806,6 +807,18 @@ bool PlayerbotAIConfig::Initialize()
         rotationMageWarlockTriggerFix = ai::mw_fix::ClampMode(config.GetIntDefault("AiPlayerbot.Rotation.MageWarlockTriggerFix", 0), mwFixBad);
         if (mwFixBad)
             sLog.outError("[MageWarlockTriggerFix] AiPlayerbot.Rotation.MageWarlockTriggerFix takes only 0 or 1; the fixes stay off (0)");
+    }
+    {
+        // twow-repo#602 ROT-01 f1 / U2 retest (OB-10 07.12.2026, log only): only 0 or 1; the funnel also needs the cast trace (loaded
+        // above). Any other value leaves the key off with an error line.
+        bool apTraceBad = false;
+        rotationArcanePowerTrace = ai::ap_guard::ClampMode(config.GetIntDefault("AiPlayerbot.Rotation.ArcanePowerTrace", 0), apTraceBad);
+        if (apTraceBad)
+            sLog.outError("[APTrace] AiPlayerbot.Rotation.ArcanePowerTrace takes only 0 or 1; the trace stays off (0)");
+        bool funnelBad = false;
+        rotationCastFunnel = ai::cast_funnel::ClampMode(config.GetIntDefault("AiPlayerbot.Rotation.CastFunnel", 0), rotationCastTrace, funnelBad);
+        if (funnelBad)
+            sLog.outError("[CastFunnel] AiPlayerbot.Rotation.CastFunnel takes only 0 or 1 and needs the cast trace on (AiPlayerbot.Rotation.CastTrace); the funnel stays off (0)");
     }
     rotationUnreachableGiveUp = config.GetIntDefault("AiPlayerbot.Rotation.UnreachableGiveUp", 1);   // twow-repo#703 item 4 (default 1 since the UGL-C ADOPT 06.12.2026)
     if (rotationUnreachableGiveUp > 3)
@@ -3102,6 +3115,8 @@ bool PlayerbotAIConfig::Initialize()
             {"RosterFarMove.LevelGuard.ZWindow", Value(rosterFarMoveLevelGuardZWindow)},
             {"Rotation.ArcanePowerManaGuard", Value(rotationArcanePowerManaGuard)},
             {"Rotation.ArcanePowerReservePct", Value(rotationArcanePowerReservePct)},
+            {"Rotation.ArcanePowerTrace", Value(rotationArcanePowerTrace)},
+            {"Rotation.CastFunnel", Value(rotationCastFunnel)},
             {"Rotation.CastLosGate", Value(rotationCastLosGate)},
             {"Rotation.CastStopFirst", Value(rotationCastStopFirst)},
             {"Rotation.DarkRuneGate", Value(rotationDarkRuneGate)},

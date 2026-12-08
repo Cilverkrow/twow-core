@@ -23,6 +23,7 @@
 #include "playerbot/ReachDropPolicy.h"   // twow-repo#630 follow-up (Rotation.ReachDropEngagement)
 #include "playerbot/RotCastPolicy.h"
 #include "playerbot/RotCastTrace.h"     // twow-repo#602 ROT-01 D0 (AiPlayerbot.Rotation.CastTrace)
+#include "playerbot/CastFunnelPolicy.h"   // twow-repo#602 ROT-01 U2 retest (AiPlayerbot.Rotation.CastFunnel)
 #include "playerbot/CastWhileMovingPolicy.h"   // twow-repo#333 P1-w: a loot cast after StopMoving; #602 Rotation.CastStopFirst
 #include "playerbot/ProfessionUsePolicy.h"   // twow-repo#333 M2-T: the [ProfCount] created line
 #include "playerbot/TeleportAckThreadPolicy.h"   // twow-repo#563 X5 (ThreadSafeTeleportAck)
@@ -5929,7 +5930,17 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
 			uint8 const result = size >= 6 ? packet.read<uint8>(5) : 0;
 			ai::rot_cast_rt::RecordServer(bot->getClass(), ai::cohort::InB(bot->GetGUIDLow()), spellId,
 				ai::rot_cast::ServerCode(size, status, result));
+			// twow-repo#602 ROT-01 U2 retest (AiPlayerbot.Rotation.CastFunnel, needs CastTrace): the funnel's server step.
+			if (sPlayerbotAIConfig.rotationCastFunnel)
+			{
+				std::uint16_t const code = ai::rot_cast::ServerCode(size, status, result);
+				ai::cast_funnel::Record(ai::cast_funnel::IndexOfId(spellId),
+					ai::cast_funnel::ServerStage(code, ai::rot_cast::ResultOk, ai::rot_cast::ServerOther, ai::rot_cast::ServerShort), code);
+			}
 		}
+		// twow-repo#602 ROT-01 f1 (AiPlayerbot.Rotation.ArcanePowerTrace, log only): a cast the server confirmed while Arcane Power is up.
+		if (sPlayerbotAIConfig.rotationArcanePowerTrace && packet.GetOpcode() == SMSG_CAST_RESULT && bot && packet.size() >= 5)
+			TraceArcanePowerServer(packet.read<uint32>(0), packet.read<uint8>(4) == 0);
 		// twow-repo#333 M2-T (AiPlayerbot.ProfessionUse.Trace): an item the bot created (crafted or conjured) - the created flag of
 		// SMSG_ITEM_PUSH_RESULT (ProfessionUsePolicy.h). Log only; the packet still goes to its handler.
 		if (sPlayerbotAIConfig.professionUseTrace && packet.GetOpcode() == SMSG_ITEM_PUSH_RESULT && bot)
