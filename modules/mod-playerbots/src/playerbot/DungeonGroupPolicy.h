@@ -190,6 +190,12 @@ struct DungeonCand
     std::uint32_t mapId = 0;
     float x = 0.0f;
     float y = 0.0f;
+    // V2 G3 GuildFill (AiPlayerbot.DungeonRun.GuildFill, default 0; spec V2-G3-SPEC-20261208, owner decision 4 (a)): read only
+    // with the key on. guildId 0 = no guild (a mercenary); playerGuild = its guild is not led by a persistent roster bot (the bot
+    // side reads both into its own GroupEdge); reserved = held for its player under #542 (no source on main yet: always false).
+    std::uint32_t guildId = 0;
+    bool playerGuild = false;
+    bool reserved = false;
 };
 
 // One allowlisted dungeon with its data (game side: allowlist + run-info hook + the entrance trigger's way back point).
@@ -222,6 +228,15 @@ struct DungeonPick
     std::uint32_t minLevel = 0;      // the healer floor (the lowest level the band admits)
     std::uint32_t maxLevel = 0;      // dungeonMax
     std::uint32_t nearEntrance = 0;  // distinct candidates within the radius of any meeting point (OB-10 condition 4)
+    // V2 G3 GuildFill (key 1 only, else all 0): the four members after the leader by fill tier (FillTier: the leader's guild,
+    // mercenaries, other bot guilds), the healers and dps of the leader's team within the radius of the leader that the key
+    // skipped (FillSkips; any level), and whether the leader has a guild.
+    std::uint32_t fillSame = 0;
+    std::uint32_t fillMerc = 0;
+    std::uint32_t fillOther = 0;
+    std::uint32_t excludedPlayerGuild = 0;
+    std::uint32_t excludedReserved = 0;
+    bool leaderGuild = false;
 };
 
 inline bool NearMeeting(DungeonCand const& c, DungeonInfo const& d, float radius)
@@ -264,24 +279,58 @@ inline bool NearTank(DungeonCand const& c, DungeonCand const& tank, float radius
     return c.mapId == tank.mapId && Dist2(c, tank) <= radius * radius;
 }
 
+// V2 G3 GuildFill (AiPlayerbot.DungeonRun.GuildFill, default 0): the fill tier of a member relative to the leader (the tank):
+// 0 = the leader's guild, 1 = a mercenary (no guild), 2 = another bot guild (the team gate keeps it to the same faction). An
+// unguilded leader has no tier 0 (mercenaries first, then the bot guilds). The one tier rule of the pick.
+inline std::uint32_t FillTier(DungeonCand const& c, DungeonCand const& leader)
+{
+    if (c.guildId == 0)
+        return 1;
+    return leader.guildId != 0 && c.guildId == leader.guildId ? 0 : 2;
+}
+
+// -1 = a before b by tier, 1 = b before a, 0 = the same tier or the key off (then today's rule decides).
+inline int FillTierCompare(DungeonCand const& a, DungeonCand const& b, DungeonCand const& leader, bool guildFill)
+{
+    if (!guildFill)
+        return 0;
+    std::uint32_t const ta = FillTier(a, leader);
+    std::uint32_t const tb = FillTier(b, leader);
+    return ta < tb ? -1 : (ta > tb ? 1 : 0);
+}
+
+// With the key a bot of a player guild and a reserved bot (#542) are not available: not as the leader, not in a slot, not
+// counted for Comp / Level, not in nearEntrance (decisions D1 / D4). Key 0: nothing is skipped.
+inline bool FillSkips(DungeonCand const& c, bool guildFill)
+{
+    return guildFill && (c.playerGuild || c.reserved);
+}
+
 // Deterministic: infos in table order, Alliance before Horde. Per team, every fitting tank within the radius of the meeting
 // point is tried as the leader (the highest wins, then the lower low): the healer = the highest fitting healer, the dps = the
 // three nearest fitting dps to that tank (then level descending, then low ascending), both within the radius of the TANK (the
 // join range, review rm 5). The five are confirmed with DungeonCompositionOk and GroupFitsDungeon. The reject is the best stage
 // any team reached (Level > Comp > Far): Comp = candidates near the entrance, but no tank near it with 1 healer and 3 dps of
 // its team within the radius of that tank (any level); Level = such a tank exists, but no five fit the band.
+// V2 G3 GuildFill (guildFill, the key; false = all of the above unchanged): FillSkips bots leave the pool first; then each slot
+// takes the lowest fill tier that has a fitting candidate (FillTierCompare), and inside a tier the rule above decides. The leader
+// rule is unchanged and a tier never makes a five infeasible: it only orders the candidates that fit.
 inline DungeonPick PickDungeon(DungeonCand const* cands, std::size_t n, DungeonInfo const* infos, std::size_t nInfos,
-    float radius)
+    float radius, bool guildFill = false)
 {
     DungeonPick pick;
     LevelFitRules const rules = DungeonLevelRules();
     for (std::size_t i = 0; i < n; ++i)
+    {
+        if (FillSkips(cands[i], guildFill))
+            continue;
         for (std::size_t k = 0; k < nInfos; ++k)
             if (InfoUsable(infos[k]) && NearMeeting(cands[i], infos[k], radius))
             {
                 ++pick.nearEntrance;
                 break;
             }
+    }
 
     for (std::size_t k = 0; k < nInfos; ++k)
     {
@@ -299,27 +348,46 @@ inline DungeonPick PickDungeon(DungeonCand const* cands, std::size_t n, DungeonI
             bool nearAny = false;    // a candidate of this team near the entrance -> at least Comp
             bool rolesNear = false;  // a tank near the entrance with 1 healer + 3 dps within its radius (any level) -> Level
             DungeonCand const* best[kDungeonSize] = {nullptr, nullptr, nullptr, nullptr, nullptr};
+            std::uint32_t bestExcludedPlayerGuild = 0;   // V2 G3: the skips around the stored five's leader
+            std::uint32_t bestExcludedReserved = 0;
             for (std::size_t t = 0; t < n; ++t)
             {
                 DungeonCand const& tank = cands[t];
                 if (tank.alliance != alliance || !NearMeeting(tank, d, radius))
                     continue;
+                if (FillSkips(tank, guildFill))
+                    continue;   // V2 G3 (D1): not available, so no leader and no Comp stage either
                 nearAny = true;
                 if (tank.role != Role::Tank)
                     continue;
                 std::uint32_t healers = 0;
                 std::uint32_t dps = 0;
+                std::uint32_t excludedPlayerGuild = 0;
+                std::uint32_t excludedReserved = 0;
                 DungeonCand const* healer = nullptr;
                 for (std::size_t i = 0; i < n; ++i)
                 {
                     DungeonCand const& c = cands[i];
                     if (i == t || c.alliance != alliance || !NearTank(c, tank, radius))
                         continue;
+                    if (FillSkips(c, guildFill))
+                    {
+                        if (c.role == Role::Healer || c.role == Role::Dps)   // the fill roles only (any level)
+                        {
+                            excludedPlayerGuild += c.playerGuild ? 1u : 0u;
+                            excludedReserved += c.reserved ? 1u : 0u;
+                        }
+                        continue;   // V2 G3: counts neither for Comp nor for Level
+                    }
                     if (c.role == Role::Healer)
                     {
                         ++healers;
-                        if (c.level >= healerFloor && c.level <= maxLevel && (!healer || HigherFirst(c, *healer)))
-                            healer = &c;
+                        if (c.level >= healerFloor && c.level <= maxLevel)
+                        {
+                            int const tier = healer ? FillTierCompare(c, *healer, tank, guildFill) : 0;
+                            if (!healer || tier < 0 || (tier == 0 && HigherFirst(c, *healer)))
+                                healer = &c;
+                        }
                     }
                     else if (c.role == Role::Dps)
                         ++dps;
@@ -337,7 +405,8 @@ inline DungeonPick PickDungeon(DungeonCand const* cands, std::size_t n, DungeonI
                     for (std::size_t i = 0; i < n; ++i)
                     {
                         DungeonCand const& c = cands[i];
-                        if (c.role != Role::Dps || c.alliance != alliance || !NearTank(c, tank, radius))
+                        if (FillSkips(c, guildFill) || c.role != Role::Dps || c.alliance != alliance ||
+                            !NearTank(c, tank, radius))
                             continue;
                         if (c.level < floor || c.level > maxLevel)
                             continue;
@@ -350,6 +419,13 @@ inline DungeonPick PickDungeon(DungeonCand const* cands, std::size_t n, DungeonI
                         if (!cur)
                         {
                             chosen[slot] = &c;
+                            continue;
+                        }
+                        int const tier = FillTierCompare(c, *cur, tank, guildFill);
+                        if (tier != 0)
+                        {
+                            if (tier < 0)
+                                chosen[slot] = &c;   // V2 G3: a lower tier first, whatever the distance
                             continue;
                         }
                         float const dc = Dist2(c, tank);
@@ -374,6 +450,8 @@ inline DungeonPick PickDungeon(DungeonCand const* cands, std::size_t n, DungeonI
                     continue;
                 for (std::size_t m = 0; m < kDungeonSize; ++m)
                     best[m] = five[m];
+                bestExcludedPlayerGuild = excludedPlayerGuild;
+                bestExcludedReserved = excludedReserved;
             }
             if (best[0])
             {
@@ -384,6 +462,19 @@ inline DungeonPick PickDungeon(DungeonCand const* cands, std::size_t n, DungeonI
                     pick.lows[m] = best[m]->low;
                 pick.minLevel = healerFloor;
                 pick.maxLevel = maxLevel;
+                if (guildFill)
+                {
+                    pick.leaderGuild = best[0]->guildId != 0;
+                    for (std::size_t m = 1; m < kDungeonSize; ++m)
+                    {
+                        std::uint32_t const tier = FillTier(*best[m], *best[0]);
+                        pick.fillSame += tier == 0 ? 1u : 0u;
+                        pick.fillMerc += tier == 1 ? 1u : 0u;
+                        pick.fillOther += tier == 2 ? 1u : 0u;
+                    }
+                    pick.excludedPlayerGuild = bestExcludedPlayerGuild;
+                    pick.excludedReserved = bestExcludedReserved;
+                }
                 return pick;
             }
             if (rolesNear)

@@ -176,6 +176,7 @@ void WorldThreadManager::RunDirectives(std::map<std::uint32_t, Player*> const& b
         dungeonInfosBuilt_ = dungeon_link::BuildDungeonInfos(dungeonInfos_);
     rules.dungeonInfos = dungeonInfos_.data();
     rules.dungeonInfoCount = dungeonInfos_.size();
+    rules.dungeonGuildFill = sPlayerbotAIConfig.dungeonRunGuildFill != 0;   // V2 G3 GuildFill (spec V2-G3-SPEC-20261208)
     PassInput in;
     in.nowMs = nowMs;
     in.nowSec = nowSec;

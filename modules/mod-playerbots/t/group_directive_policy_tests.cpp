@@ -4210,6 +4210,118 @@ void TestGuildFormMinute2()
     Require(g != std::string::npos && (d == std::string::npos || g < d), "GuildForm: the gform_ fields before the dungeon tail");
 }
 
+// ---- V2 G3 GuildFill (AiPlayerbot.DungeonRun.GuildFill, default 0; spec V2-G3-SPEC-20261208) ----------------------------------
+// The guild facts of one bot's edge as the bot posts them with the key on (known, the guild id, the player-guild flag).
+void SetEdgeGuild(World& w, std::uint32_t low, std::uint32_t guild, bool playerGuild = false, bool known = true)
+{
+    w.edges[low].edge.guildKnown = known;
+    w.edges[low].edge.guildId = guild;
+    w.edges[low].edge.playerGuild = playerGuild;
+}
+
+// SetDungeonFive plus bot 16: a dps of level 20 at 48 yd (the farthest), ungrouped.
+void SetDungeonSix(World& w, std::uint32_t t)
+{
+    SetDungeonFive(w, t);
+    SetStatus(w, 16, t, 48.0f, 0.0f);
+    w.status[16].level = 20;
+    w.status[16].role = std::uint8_t(Role::Dps);
+    SetEdge(w, 16, t);
+}
+
+// Tank 11 guild 7, healer 12 a mercenary, dps 13 in a player guild (9), dps 14 / 15 mercenaries, dps 16 guild 7.
+void SetGuildFillFacts(World& w)
+{
+    SetEdgeGuild(w, 11, 7);
+    SetEdgeGuild(w, 12, 0);
+    SetEdgeGuild(w, 13, 9, true);
+    SetEdgeGuild(w, 14, 0);
+    SetEdgeGuild(w, 15, 0);
+    SetEdgeGuild(w, 16, 7);
+}
+
+std::string FirstLine(FakeIo const& io, char const* needle)
+{
+    for (std::string const& l : io.lines)
+        if (l.find(needle) != std::string::npos)
+            return l;
+    return std::string();
+}
+
+// GuildFill 0: the guild facts in the edges change no line (the same lines with and without them) and add no fill_ field; the
+// pick is today's (the player-guild dps 13 is taken).
+void TestDungeonGuildFillKeyZero()
+{
+    auto script = [](bool withGuildFacts, std::vector<std::string>& out) {
+        Engine e;
+        World w;
+        FakeIo io;
+        Rules r = DungeonTestRules(true);
+        r.dungeonGuildFill = false;
+        SetDungeonSix(w, 1000);
+        if (withGuildFacts)
+            SetGuildFillFacts(w);
+        Run(e, w, r, io, 1000);
+        Tick(e, w, r, io, 1000, 65000);
+        out = io.lines;
+    };
+    std::vector<std::string> plain;
+    std::vector<std::string> facts;
+    script(false, plain);
+    script(true, facts);
+    Require(plain == facts, "GuildFill key 0: the same lines with the guild facts as without");
+    std::string form;
+    for (std::string const& l : facts)
+    {
+        Require(l.find("fill_") == std::string::npos, "GuildFill key 0: no fill_ field");
+        if (form.empty() && l.find("[GroupMgr] event=dungeon_form ") != std::string::npos)
+            form = l;
+    }
+    Require(EndsWith(form, " leader=11 map=36 min=20 max=23 healer=12 dps=13,14,15 near=6"),
+        "GuildFill key 0: the dungeon_form line as before (the nearest three dps)");
+}
+
+// GuildFill 1: the same-guild dps 16 (the farthest) first, then the nearest mercenaries; the player-guild dps 13 is skipped (and
+// not near=, D4); the line ends with the fill_ fields. An edge without the guild facts (posted before the key went on) makes no
+// DUNGEON candidate (fail closed); with no guild facts at all nothing forms.
+void TestDungeonGuildFill()
+{
+    Rules r = DungeonTestRules(true);
+    r.dungeonGuildFill = true;
+    {
+        Engine e;
+        World w;
+        FakeIo io;
+        SetDungeonSix(w, 1000);
+        SetGuildFillFacts(w);
+        Run(e, w, r, io, 1000);
+        std::string const form = FirstLine(io, "[GroupMgr] event=dungeon_form ");
+        Require(form.find("[GroupMgr] event=dungeon_form group=") == 0 &&
+            EndsWith(form, " leader=11 map=36 min=20 max=23 healer=12 dps=16,14,15 near=5 fill_same=1 fill_merc=3 fill_other=0"
+                " fill_excluded_player_guild=1 leader_guild=1"), "GuildFill: the same guild first, the player guild skipped, the fill_ tail");
+    }
+    {
+        Engine e;
+        World w;
+        FakeIo io;
+        SetDungeonSix(w, 1000);
+        SetGuildFillFacts(w);
+        SetEdgeGuild(w, 13, 0);                  // 13 a mercenary now
+        SetEdgeGuild(w, 14, 0, false, false);    // 14's last edge came before the key: no guild facts
+        Run(e, w, r, io, 1000);
+        Require(EndsWith(FirstLine(io, "[GroupMgr] event=dungeon_form "), " healer=12 dps=16,13,15 near=5 fill_same=1 fill_merc=3"
+            " fill_other=0 fill_excluded_player_guild=0 leader_guild=1"), "GuildFill: an edge without the guild facts is no candidate");
+    }
+    {
+        Engine e;
+        World w;
+        FakeIo io;
+        SetDungeonSix(w, 1000);
+        Run(e, w, r, io, 1000);
+        Require(io.CountLines("event=dungeon_form") == 0 && io.joins.empty(), "GuildFill: no guild facts at all - no DUNGEON group");
+    }
+}
+
 int main()
 {
     TestDirectiveBits();
@@ -4289,6 +4401,8 @@ int main()
     TestDungeonRunEndAfterSwitchOff();    // twow-repo#751 part A (T34, review rv 5)
     TestGuildForm();                      // V2 guild observation (#548 G3)
     TestGuildFormMinute2();               // V2 guild observation (#548 G3)
+    TestDungeonGuildFillKeyZero();        // V2 G3 GuildFill
+    TestDungeonGuildFill();               // V2 G3 GuildFill
     std::cout << "group_directive_policy_tests: OK\n";
     return 0;
 }
