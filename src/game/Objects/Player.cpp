@@ -10237,7 +10237,7 @@ uint32 GetShamanSpellForRace(uint8 race)
 {
     switch (race)
     {
-    case RACE_TAUREN: return 45500;
+    case RACE_TAUREN: return 45502;     // Ethereal Form (twow-repo#813: 45500 Totemic Slam is no racial)
     case RACE_TROLL: return 45504;
     case RACE_ORC: return 45505;
     default: return 0;
@@ -10312,6 +10312,10 @@ void Player::HandleRaceChangeFixup()
         //Make sure Priests only have their own-race racial abilities & Shamans too.
         if (GetClass() == CLASS_PRIEST || GetClass() == CLASS_SHAMAN)
         {
+            // twow-repo#813 V1: the Alliance shamans hold all three Horde shaman racials (D7) - keep them.
+            bool const allianceShaman = GetClass() == CLASS_SHAMAN &&
+                (GetRace() == RACE_DWARF || GetRace() == RACE_NIGHTELF || GetRace() == RACE_HIGH_ELF);
+
             for (int i = RACE_HUMAN; i <= RACE_NIGHTELF; ++i)
             {
                 if (i == GetRace())
@@ -10331,7 +10335,7 @@ void Player::HandleRaceChangeFixup()
 
                 uint32 shamanRacial = GetShamanSpellForRace(i);
 
-                if (shamanRacial && HasSpell(shamanRacial))
+                if (shamanRacial && !allianceShaman && HasSpell(shamanRacial))
                     RemoveSpell(shamanRacial);
             }
         }
@@ -22030,13 +22034,13 @@ float Player::GetReputationPriceDiscount(Creature const* pCreature) const
                     if arg not provided then considered train action mode and level checked
  * @return          true if spell available for show in trainer list (with skip level check) or training.
  */
-// twow-repo#379 (owner decision 2026-09-27): the dwarf shaman stands alone for the
-// Alliance and may learn all three Horde shaman racial abilities, which the DBC
-// race-masks to their race: Hex (troll), Feral Spirit (orc, two ranks) and
-// Ethereal Form (tauren). Nothing else changes for any race or class.
+// twow-repo#379 (owner decision 2026-09-27), extended by twow-repo#813 V1 (D7): the Alliance
+// shamans (dwarf, night elf, high elf) stand alone and may learn all three Horde shaman racial
+// abilities, which the DBC race-masks to their race: Hex (troll), Feral Spirit (orc, two ranks)
+// and Ethereal Form (tauren). Nothing else changes for any race or class.
 static bool IsDwarfShamanHordeRacial(uint8 race, uint8 playerClass, uint32 spellId)
 {
-    if (race != RACE_DWARF || playerClass != CLASS_SHAMAN)
+    if ((race != RACE_DWARF && race != RACE_NIGHTELF && race != RACE_HIGH_ELF) || playerClass != CLASS_SHAMAN)
         return false;
 
     switch (spellId)

@@ -117,6 +117,15 @@ void AutoLearnSpellAction::LearnSpells(std::ostringstream* out)
     if (IsClassGrantBot() && bot->getClass() == CLASS_SHAMAN)
         GrantShamanTotems(out);
 
+    // twow-repo#813 V1: off-faction class spells and Turtle shaman racials, before the trainer pass (Redemption r1
+    // unblocks r2-r5 in the same run). Own switches, default off; persistent roster only.
+    if (sPlayerbotAIConfig.classGrantPaladinQuests && bot->getClass() == CLASS_PALADIN &&
+        sRandomPlayerbotMgr.IsPersistentRosterMember(bot->GetGUIDLow()))
+        GrantPaladinQuestSpells(out);
+    if (sPlayerbotAIConfig.classGrantRacials && bot->getClass() == CLASS_SHAMAN &&
+        sRandomPlayerbotMgr.IsPersistentRosterMember(bot->GetGUIDLow()))
+        GrantShamanRacials(out);
+
     // #357 / #367 O-12: talent auras the premade path pays for with talent points.
     if (sPlayerbotAIConfig.specAuraEnabled &&
         (!ai::spec_aura::AurasFor(bot->getClass()).empty() || !ai::spec_aura::KitFor(bot->getClass()).empty()) &&
@@ -341,6 +350,40 @@ void AutoLearnSpellAction::GrantShamanTotems(std::ostringstream* out)
         if (learned || given)
             sLog.outBasic("[ClassGrant] state=granted source=totem bot=%u level=%u item=%u given=%u teach_spell=%u",
                 bot->GetGUIDLow(), bot->GetLevel(), grant.item, given ? 1u : 0u, learned);
+    }
+}
+
+void AutoLearnSpellAction::GrantPaladinQuestSpells(std::ostringstream* out)
+{
+    for (class_grant::SpellGrant const& grant : class_grant::PaladinQuestSpells())
+    {
+        if (bot->GetLevel() < grant.level)
+            continue;
+
+        // Only for a paladin whose race cannot take the quest; the others keep doing it.
+        Quest const* quest = sObjectMgr.GetQuestTemplate(grant.quest);
+        if (!quest || bot->SatisfyQuestRace(quest, false))
+            continue;
+
+        if (LearnSpellFromSpell(grant.teachSpell, out))
+            sLog.outBasic("[ClassGrant] state=granted source=paladin bot=%u level=%u quest=%u teach_spell=%u",
+                bot->GetGUIDLow(), bot->GetLevel(), grant.quest, grant.teachSpell);
+    }
+}
+
+void AutoLearnSpellAction::GrantShamanRacials(std::ostringstream* out)
+{
+    if (bot->GetLevel() < class_grant::RacialLevel)
+        return;
+
+    for (class_grant::RacialGrant const& grant : class_grant::ShamanRacials())
+    {
+        if (grant.race != bot->getRace())
+            continue;
+
+        if (LearnSpellFromSpell(grant.teachSpell, out))
+            sLog.outBasic("[ClassGrant] state=granted source=racial bot=%u level=%u race=%u teach_spell=%u",
+                bot->GetGUIDLow(), bot->GetLevel(), uint32(bot->getRace()), grant.teachSpell);
     }
 }
 

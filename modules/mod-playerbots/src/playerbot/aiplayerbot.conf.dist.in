@@ -3594,6 +3594,15 @@ AiPlayerbot.AutoLearn.TimingTrace = 0
 # quests. (#356)
 AiPlayerbot.ClassGrant.Enabled = 0
 
+# Persistent roster paladins whose race cannot take the Alliance paladin class quests learn Redemption (12), Sense
+# Undead (20), Warhorse with riding (40) and Charger with riding (60) on level-up and login. [ClassGrant] source=paladin.
+# (twow-repo#813)
+AiPlayerbot.ClassGrant.PaladinQuests = 0
+
+# Persistent roster shamans learn the Turtle racials at 40: dwarf, night elf and high elf Hex, Ethereal Form and Feral
+# Spirit; troll Hex; tauren Ethereal Form. [ClassGrant] source=racial. (twow-repo#813, owner D7)
+AiPlayerbot.ClassGrant.Racials = 0
+
 # Alt Bots automatically learn class spells from books dropped from dungeons and raids when leveled and they reached the required level of the book.
 # Default: 0 (disabled)
 AiPlayerbot.AutoLearnDroppedSpells = 0

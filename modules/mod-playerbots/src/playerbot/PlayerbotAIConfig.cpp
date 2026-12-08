@@ -2555,6 +2555,8 @@ bool PlayerbotAIConfig::Initialize()
     autoLearnDroppedSpells = config.GetBoolDefault("AiPlayerbot.AutoLearnDroppedSpells", false);
     autoLearnTimingTrace = config.GetBoolDefault("AiPlayerbot.AutoLearn.TimingTrace", false);
     classGrantEnabled = config.GetBoolDefault("AiPlayerbot.ClassGrant.Enabled", false);
+    classGrantPaladinQuests = config.GetBoolDefault("AiPlayerbot.ClassGrant.PaladinQuests", false);
+    classGrantRacials = config.GetBoolDefault("AiPlayerbot.ClassGrant.Racials", false);
     autoDoQuests = config.GetBoolDefault("AiPlayerbot.AutoDoQuests", true);
     syncLevelWithPlayers = config.GetBoolDefault("AiPlayerbot.SyncLevelWithPlayers", false);
     syncLevelMaxAbove = config.GetIntDefault("AiPlayerbot.SyncLevelMaxAbove", 5);
@@ -2825,6 +2827,8 @@ bool PlayerbotAIConfig::Initialize()
             {"Buy.VendorTemplateItems", Value(buyVendorTemplateItems)},
             {"CastWait.Preparing", Value(castWaitPreparing)},
             {"CheatItem.Trace", Value(cheatItemTrace)},
+            {"ClassGrant.PaladinQuests", Value(classGrantPaladinQuests)},
+            {"ClassGrant.Racials", Value(classGrantRacials)},
             {"CombatRule.HealerStart", Value(combatRuleHealerStart)},
             {"CombatRule.PriestOverlay", Value(combatRulePriestOverlay)},
             {"CombatRule.ProgressBackoffMs", Value(combatRuleProgressBackoffMs)},
