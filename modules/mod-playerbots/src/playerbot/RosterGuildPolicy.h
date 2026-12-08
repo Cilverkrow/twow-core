@@ -67,6 +67,14 @@ inline std::uint32_t TargetGuilds(std::uint32_t rosterBots, std::uint32_t botsPe
     return botsPerGuild ? (rosterBots + botsPerGuild - 1) / botsPerGuild : 0;
 }
 
+// V2 guild model (twow-repo#548, design G1 alternative): AiPlayerbot.RosterGuild.MaxGuilds caps the faction target;
+// 0 = no cap (default). A negative config value wraps to 4294967295 = no cap. Existing guilds are never disbanded:
+// a cap below them only stops new charters, signatures and foundings.
+inline std::uint32_t CapGuilds(std::uint32_t target, std::uint32_t maxGuilds)
+{
+    return maxGuilds && target > maxGuilds ? maxGuilds : target;
+}
+
 // A roster bot buys a charter only while the faction's bot guilds plus open bot charters stay below
 // the target (owner 02.10.: the server sells no more charters to bots once the target is covered).
 inline bool MayBuyCharter(std::uint32_t target, std::uint32_t guilds, std::uint32_t openCharters)

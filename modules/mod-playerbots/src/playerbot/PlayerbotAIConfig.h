@@ -361,13 +361,17 @@ public:
     bool randomBotFormGuild;
     // twow-repo#485: guilds of persistent roster bots (GuildCreateActions.cpp, RosterGuildPolicy.h).
     // 0 = off (default), the stock petition path stays. N > 0 (needs randomBotFormGuild): per faction
-    // ceil(roster bots / N) bot guilds, approved names only, recounted every SnapshotSeconds (default
-    // 60, used as 10-3600). Defaults are set in Initialize() only, like the neighbours, so that
-    // playerbot_config_key_usage still sees whether the members are read.
+    // ceil(roster bots / N) bot guilds, at most MaxGuilds (0 = no cap), approved names only, recounted
+    // every SnapshotSeconds (default 60, used as 10-3600). Defaults are set in Initialize() only, like
+    // the neighbours, so that playerbot_config_key_usage still sees whether the members are read.
     uint32 rosterGuildBotsPerGuild;
     std::string rosterGuildNamesAlliance;
     std::string rosterGuildNamesHorde;
     uint32 rosterGuildSnapshotSeconds;
+    // V2 guild model (twow-repo#548): MaxGuilds caps the faction target (0 = no cap, default); MercTrace
+    // (0 = off, default) logs [RosterGuild] event=mercs, why roster bots have no guild.
+    uint32 rosterGuildMaxGuilds;
+    bool rosterGuildMercTrace;
     // twow-repo#485 (owner 04.10.): roster bots in a guild keep "<Class> <Tank|tree> iLvl <n>" in
     // their public guild note. 0 = off (default, notes untouched); checked at most every
     // NoteRefreshSeconds per bot (default 86400 = 24 h, used as 60-604800), written only on a change.

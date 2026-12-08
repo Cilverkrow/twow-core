@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <cmath>
+#include <ctime>
 #include <map>
 #include <set>
 #include <string>
@@ -211,6 +212,104 @@ inline FactionStats MakeStats(std::vector<Member> const& members, std::uint32_t 
             ++stats.unplacedTanks[member.cls];
     }
     return stats;
+}
+
+// V2 guild model (twow-repo#548, design G4; AiPlayerbot.RosterGuild.MercTrace, default 0): why the roster bots of a faction
+// have no guild ("mercenaries"). Every roster bot without a guild counts once, in the first reason that holds:
+//   belowMinLevel - level below the effective RosterGuild.JoinMinLevel (0 = no level reason); the level is the player
+//                   cache's, which lags up to one save interval;
+//   dealtWaiting  - dealt to a guild by the plan or the quota deal, waiting for the invite;
+//   planOverCap   - a plan row whose plan guild has no guild and cannot get one: the faction target is at most the
+//                   existing guilds;
+//   planUnfounded - a plan row whose plan guild has no guild yet;
+//   freeBots      - the rest: real mercenaries, unknown-role or no-slot bots of the quota deal, unguilded holders of a
+//                   player's charter, and every bot when nothing is dealt (role fill off, or a rejected plan).
+// mercs = belowMinLevel + dealtWaiting + planOverCap + planUnfounded + freeBots. poached is not part of mercs: a roster
+// bot in a guild whose leader is not a roster bot (the "bot guild" rule of the poach check; rare legacy guilds led by a
+// non-roster random bot count too). roster: every roster bot counted.
+struct MercCounts
+{
+    std::uint32_t roster = 0;
+    std::uint32_t mercs = 0;
+    std::uint32_t belowMinLevel = 0;
+    std::uint32_t dealtWaiting = 0;
+    std::uint32_t planUnfounded = 0;
+    std::uint32_t planOverCap = 0;
+    std::uint32_t freeBots = 0;
+    std::uint32_t poached = 0;
+};
+
+inline bool operator==(MercCounts const& a, MercCounts const& b)
+{
+    return std::tie(a.roster, a.mercs, a.belowMinLevel, a.dealtWaiting, a.planUnfounded, a.planOverCap, a.freeBots, a.poached) ==
+        std::tie(b.roster, b.mercs, b.belowMinLevel, b.dealtWaiting, b.planUnfounded, b.planOverCap, b.freeBots, b.poached);
+}
+
+inline bool operator!=(MercCounts const& a, MercCounts const& b)
+{
+    return !(a == b);
+}
+
+// The faction cannot found another guild: its target is at most its existing guilds (RosterGuild.MaxGuilds can do that).
+inline bool TargetCovered(std::uint32_t target, std::uint32_t guilds)
+{
+    return target <= guilds;
+}
+
+// One roster bot. guild: its guild (0 = none); rosterGuild: that guild's leader is a roster bot; dealt: dealt by the plan
+// or the quota deal; planUnfounded: a plan row whose plan guild has no guild; targetCovered: see TargetCovered.
+inline void CountMerc(MercCounts& counts, std::uint32_t guild, bool rosterGuild, std::uint32_t level, std::uint32_t joinMinLevel,
+    bool dealt, bool planUnfounded, bool targetCovered)
+{
+    ++counts.roster;
+    if (guild)
+    {
+        if (!rosterGuild)
+            ++counts.poached;
+        return;
+    }
+    ++counts.mercs;
+    if (level < joinMinLevel)
+        ++counts.belowMinLevel;
+    else if (dealt)
+        ++counts.dealtWaiting;
+    else if (planUnfounded && targetCovered)
+        ++counts.planOverCap;
+    else if (planUnfounded)
+        ++counts.planUnfounded;
+    else
+        ++counts.freeBots;
+}
+
+// mode= of the line: quota / plan (the role deal of the recount), none (role fill off: nothing is dealt), rejected (the
+// plan file is rejected: nothing is dealt, the dealt and plan reasons are not known and land in free).
+enum class MercMode : std::uint8_t
+{
+    Quota = 0,
+    Plan = 1,
+    None = 2,
+    Rejected = 3,
+};
+
+inline char const* MercModeName(MercMode mode)
+{
+    switch (mode)
+    {
+        case MercMode::Quota: return "quota";
+        case MercMode::Plan: return "plan";
+        case MercMode::None: return "none";
+        case MercMode::Rejected: return "rejected";
+    }
+    return "none";
+}
+
+// The line is a state carried forward, not something to sum over lines: written on a change, and again at the first
+// recount at least MercTraceRepeatSeconds after the faction's last line, so every readout window has a recent value.
+constexpr std::time_t MercTraceRepeatSeconds = 3600;
+
+inline bool MercTraceDue(bool changed, std::time_t now, std::time_t lastLine)
+{
+    return changed || now - lastLine >= MercTraceRepeatSeconds;
 }
 
 // Tank slots the guild keeps free for the other mix classes still below their minimum, as far as the

@@ -2271,9 +2271,13 @@ bool PlayerbotAIConfig::Initialize()
     randomBotFormGuild = config.GetBoolDefault("AiPlayerbot.RandomBotFormGuild", true);
     // twow-repo#485: roster guilds. 0 = off (stock petition path); names: comma separated lists.
     rosterGuildBotsPerGuild = config.GetIntDefault("AiPlayerbot.RosterGuild.BotsPerGuild", 0);
+    // V2 guild model (twow-repo#548): per-faction guild cap, 0 = no cap; a negative value wraps to no cap.
+    rosterGuildMaxGuilds = config.GetIntDefault("AiPlayerbot.RosterGuild.MaxGuilds", 0);
     rosterGuildNamesAlliance = config.GetStringDefault("AiPlayerbot.RosterGuild.NamesAlliance", "");
     rosterGuildNamesHorde = config.GetStringDefault("AiPlayerbot.RosterGuild.NamesHorde", "");
     rosterGuildSnapshotSeconds = config.GetIntDefault("AiPlayerbot.RosterGuild.SnapshotSeconds", 60);
+    // V2 guild model (twow-repo#548, design G4): [RosterGuild] event=mercs, 0 = off.
+    rosterGuildMercTrace = config.GetBoolDefault("AiPlayerbot.RosterGuild.MercTrace", false);
     rosterGuildNote = config.GetBoolDefault("AiPlayerbot.RosterGuild.GuildNote", true);
     rosterGuildNoteRefreshSeconds = config.GetIntDefault("AiPlayerbot.RosterGuild.NoteRefreshSeconds", 86400);
     // twow-repo#485 / #518: role fill of roster guilds. Defaults = owner rules of 04.10. (assignment v3):

@@ -36,6 +36,23 @@ int main()
     Require(TargetGuilds(90, 0) == 0, "BotsPerGuild 0: no target");
     Require(TargetGuilds(0, 45) == 0, "no roster bots: no guilds");
 
+    // V2 guild model (twow-repo#548): RosterGuild.MaxGuilds caps the faction target, 0 = no cap.
+    Require(CapGuilds(TargetGuilds(800, 45), 0) == 18, "MaxGuilds 0: no cap (800 / 45 = 18)");
+    Require(CapGuilds(TargetGuilds(800, 45), 6) == 6, "MaxGuilds 6 caps 18 to 6");
+    Require(CapGuilds(TargetGuilds(270, 45), 6) == 6, "270 / 45 = 6: the cap is not binding");
+    Require(CapGuilds(TargetGuilds(180, 45), 6) == 4, "below the cap: target unchanged");
+    Require(CapGuilds(TargetGuilds(90, 0), 6) == 0, "BotsPerGuild 0: still no target");
+    Require(CapGuilds(18, 4294967295u) == 18, "a negative config value wraps: no cap");
+    Require(CapGuilds(18, std::uint32_t(-1)) == 18, "-1 read as uint32: no cap");
+    {
+        FoundingLedger ledger;
+        ledger.guilds = 6;
+        Require(!TryReserveFounding(CapGuilds(18, 6), ledger) && ledger.reserved == 0, "cap reached: no founding slot");
+    }
+    Require(!MayBuyCharter(CapGuilds(18, 6), 5, 1), "5 guilds + 1 open charter cover cap 6");
+    Require(MayBuyCharter(CapGuilds(18, 6), 5, 0), "5 guilds of cap 6, no charter: purchase");
+    Require(!MayFound(CapGuilds(18, 4), 6), "cap below the existing guilds: no founding, nothing disbanded");
+
     // No more charters for bots once guilds plus open bot charters cover the target.
     Require(!MayBuyCharter(2, 0, 38), "38 open alliance charters at target 2: no purchase");
     Require(MayBuyCharter(2, 0, 1), "one charter open, two guilds missing: purchase");

@@ -76,6 +76,10 @@ namespace
         std::set<std::string> charterLabels;                                // plan guilds with an open charter
         std::map<uint32, std::array<uint32, 6>> tracedRoles;                // guild -> last event=roles line
         std::array<uint32, 5> tracedDeal[2] = {};                            // last event=deal line per faction
+        // V2 guild model (twow-repo#548, RosterGuild.MercTrace): last event=mercs line per faction, its mode and time.
+        roster_guild_role::MercCounts tracedMercs[2];
+        roster_guild_role::MercMode tracedMercsMode[2] = { roster_guild_role::MercMode::Quota, roster_guild_role::MercMode::Quota };
+        time_t mercsTracedAt[2] = { 0, 0 };
         std::map<std::string, roster_guild::FoundTrip> foundTrips;          // hotfix 9.1: plan guild (or faction) -> trip holder
     };
 
@@ -379,6 +383,58 @@ namespace
         }
     }
 
+    // Caller holds state.lock (RecountRosterGuilds, after the deal). V2 guild model (twow-repo#548, design G4;
+    // AiPlayerbot.RosterGuild.MercTrace, only with BotsPerGuild > 0): why the roster bots of each faction have no guild.
+    // quota / plan: the deal of this recount (member.guild, state.assigned, the plan rows), so the line agrees with
+    // event=deal (mercs = unplaced + dealt_without_guild). none (role fill off) and rejected (plan file rejected): nothing
+    // is dealt, the guild is a GuildMgr copy and the dealt and plan reasons land in free; state.assigned is not read then
+    // (it is not cleared without role fill). On change, and again at the first recount an hour after the faction's last line.
+    void TraceRosterGuildMercs(RosterGuildState& state, bool roleFill, std::vector<roster_guild_role::Member> const (&members)[2],
+        std::vector<GuildSummary> const& guilds, std::unordered_map<uint32, uint8> const& rosterFaction, time_t now)
+    {
+        roster_guild_role::MercMode const mode = !roleFill ? roster_guild_role::MercMode::None :
+            (state.planRejected ? roster_guild_role::MercMode::Rejected :
+            (state.plan.empty() ? roster_guild_role::MercMode::Quota : roster_guild_role::MercMode::Plan));
+        bool const dealt = mode == roster_guild_role::MercMode::Quota || mode == roster_guild_role::MercMode::Plan;
+        // Guilds whose leader is a roster bot: the "bot guild" of the poach check.
+        std::set<uint32> rosterGuilds;
+        for (GuildSummary const& guild : guilds)
+            if (rosterFaction.count(guild.leaderGuid.GetCounter()))
+                rosterGuilds.insert(guild.id);
+        uint32 const joinMinLevel = sPlayerbotAIConfig.rosterGuildJoinMinLevel;
+        for (uint8 f = 0; f < 2; ++f)
+        {
+            RosterGuildFaction const& fs = state.faction[f];
+            bool const targetCovered = roster_guild_role::TargetCovered(fs.target, fs.ledger.guilds);
+            roster_guild_role::MercCounts counts;
+            for (roster_guild_role::Member const& member : members[f])
+            {
+                if (dealt)
+                {
+                    auto const planIt = state.plan.find(member.guid);
+                    bool const planUnfounded = planIt != state.plan.end() && !state.foundedLabels.count(planIt->second.guild);
+                    roster_guild_role::CountMerc(counts, member.guild, rosterGuilds.count(member.guild) != 0, member.level, joinMinLevel,
+                        state.assigned.count(member.guid) != 0, planUnfounded, targetCovered);
+                }
+                else
+                {
+                    uint32 const guild = sGuildMgr.GetPlayerGuildId(member.guid);
+                    roster_guild_role::CountMerc(counts, guild, rosterGuilds.count(guild) != 0, member.level, joinMinLevel,
+                        false, false, targetCovered);
+                }
+            }
+            bool const changed = counts != state.tracedMercs[f] || mode != state.tracedMercsMode[f];
+            if (!roster_guild_role::MercTraceDue(changed, now, state.mercsTracedAt[f]))
+                continue;
+            state.tracedMercs[f] = counts;
+            state.tracedMercsMode[f] = mode;
+            state.mercsTracedAt[f] = now;
+            sLog.outBasic("[RosterGuild] event=mercs faction=%s mode=%s roster=%u mercs=%u below_min_level=%u dealt_waiting=%u plan_unfounded=%u plan_over_cap=%u free=%u poached=%u",
+                f == 0 ? "alliance" : "horde", roster_guild_role::MercModeName(mode), counts.roster, counts.mercs, counts.belowMinLevel,
+                counts.dealtWaiting, counts.planUnfounded, counts.planOverCap, counts.freeBots, counts.poached);
+        }
+    }
+
     // Caller holds state.lock.
     void RecountRosterGuilds(RosterGuildState& state, time_t now)
     {
@@ -386,6 +442,8 @@ namespace
         std::unordered_map<uint32, uint8> rosterFaction;
         uint32 roster[2] = { 0, 0 };
         bool const roleFill = RoleFillConfigured();
+        // V2 guild model (twow-repo#548, design G4): [RosterGuild] event=mercs, only with the roster path on.
+        bool const mercTrace = sPlayerbotAIConfig.rosterGuildMercTrace && sPlayerbotAIConfig.rosterGuildBotsPerGuild;
         std::vector<roster_guild_role::Member> roleMembers[2];
         for (uint32 guid : sRandomPlayerbotMgr.PersistentRosterGuids())
         {
@@ -397,8 +455,8 @@ namespace
             rosterFaction[guid] = faction;
             ++roster[faction];
 
-            // twow-repo#485 / #518: class, race and level for the role fill, from the cache.
-            if (roleFill)
+            // twow-repo#485 / #518: class, race and level for the role fill (and MercTrace), from the cache.
+            if (roleFill || mercTrace)
             {
                 roster_guild_role::Member member;
                 member.guid = guid;
@@ -442,7 +500,8 @@ namespace
         {
             RosterGuildFaction& fs = state.faction[f];
             fs.roster = roster[f];
-            fs.target = roster_guild::TargetGuilds(roster[f], sPlayerbotAIConfig.rosterGuildBotsPerGuild);
+            // V2 guild model (twow-repo#548): the only cap site; every gate reads fs.target.
+            fs.target = roster_guild::CapGuilds(roster_guild::TargetGuilds(roster[f], sPlayerbotAIConfig.rosterGuildBotsPerGuild), sPlayerbotAIConfig.rosterGuildMaxGuilds);
             fs.ledger.guilds = botGuilds[f];
             fs.otherBotGuilds = otherBotGuilds[f];
             fs.openCharters = openCharters[f];
@@ -476,6 +535,10 @@ namespace
             state.planSource.reset();
             state.planRejected = false;
         }
+
+        // V2 guild model (twow-repo#548, design G4): after the deal, so quota / plan read this recount's deal.
+        if (mercTrace)
+            TraceRosterGuildMercs(state, roleFill, roleMembers, guilds, rosterFaction, now);
 
         state.builtAt = now;
         state.dirty = false;
