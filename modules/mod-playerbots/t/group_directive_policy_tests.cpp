@@ -4057,6 +4057,159 @@ void TestDungeonRunEndAfterSwitchOff()
         "T34 rv 5: all out -> the end keeps switch_off");
 }
 
+// ---- V2 guild observation (#548 design note G3; QuestGroups.Manager.GuildForm, default 0) ------------------------------------
+// The QUEST pair of FormQuestPair (bots 1 and 2, quest 300) with the wishes' guilds set before the forming pass (SetWish leaves
+// guildId 0), formed at 3000, then on to 62000 so one minute2 line (at 61000) holds the formed group.
+void GuildFormQuestRun(Rules const& r, std::uint32_t guild1, std::uint32_t guild2, FakeIo& io)
+{
+    Engine e;
+    World w;
+    SetQuestPair(w, 1000, -1);
+    w.wishes[1].wish.guildId = guild1;
+    w.wishes[2].wish.guildId = guild2;
+    Run(e, w, r, io, 1000);
+    Require(io.joins.size() == 1 && io.joins[0].inviter == 1 && io.joins[0].invitee == 2,
+        "GuildForm: bot 1 leads (equal open objectives: the lower guid), bot 2 joins");
+    Refresh(w, 2000);
+    w.outcomes.push_back(Outcome(2, 1, go::OpKind::Join, go::ManagerOpResult::Executed));
+    SetEdge(w, 2, 2000, 88, 1, 2);
+    SetEdge(w, 1, 2000, 88, 1, 2);
+    Run(e, w, r, io, 2000);
+    Refresh(w, 3000);
+    w.acks.push_back(AckFor(1, SeqOf(io, 1, Verb::Enter), mi::kAckApplied));
+    w.acks.push_back(AckFor(2, SeqOf(io, 2, Verb::Enter), mi::kAckApplied));
+    Run(e, w, r, io, 3000);
+    Require(e.Total(Cnt::Formed) == 1, "GuildForm: the QUEST group formed");
+    Tick(e, w, r, io, 3000, 62000);
+    Require(io.CountLines("[GroupMgr] event=formed") == 1 && io.CountLines("[GroupMgr] minute2 ") == 1,
+        "GuildForm: one formed line, one minute2 line");
+}
+
+// The ADHOC pair (FormAdhocPair), both Enters acked at 3000, then on to 62000 (one minute2 line).
+void GuildFormAdhocRun(Rules const& r, FakeIo& io)
+{
+    Engine e;
+    World w;
+    std::uint32_t const t1 = FormAdhocPair(e, w, r, io, 1000);
+    Refresh(w, t1 + 1000);
+    w.acks.push_back(AckFor(1, SeqOf(io, 1, Verb::Enter), mi::kAckApplied));
+    w.acks.push_back(AckFor(2, SeqOf(io, 2, Verb::Enter), mi::kAckApplied));
+    Run(e, w, r, io, t1 + 1000);
+    Require(e.Total(Cnt::Formed) == 1, "GuildForm: the ADHOC group formed");
+    Tick(e, w, r, io, t1 + 1000, 62000);
+    Require(io.CountLines("[GroupMgr] event=formed") == 1 && io.CountLines("[GroupMgr] minute2 ") == 1,
+        "GuildForm ADHOC: one formed line, one minute2 line");
+}
+
+// The key-1 run against the key-0 run of the same world: every line byte-identical, except the formed line and the minute2 line,
+// which are the key-0 line plus exactly the given tail. The key-0 run carries none of the new fields.
+void RequireGuildFormTails(FakeIo const& off, FakeIo const& on, std::string const& formedTail, std::string const& minuteTail)
+{
+    Require(off.CountLines(" form_size=") == 0 && off.CountLines(" form_same_guild=") == 0 && off.CountLines(" leader_guild=") == 0 &&
+        off.CountLines("gform_") == 0, "GuildForm 0: no new field on any line");
+    Require(off.lines.size() == on.lines.size(), "GuildForm: the same lines with the key on and off");
+    std::size_t formed = 0;
+    std::size_t minute2 = 0;
+    for (std::size_t i = 0; i < off.lines.size(); ++i)
+    {
+        std::string const& a = off.lines[i];
+        std::string const& b = on.lines[i];
+        if (a.rfind("[GroupMgr] event=formed ", 0) == 0)
+        {
+            Require(b == a + formedTail, "GuildForm: the formed line = the key-0 line + the tail");
+            ++formed;
+        }
+        else if (a.rfind("[GroupMgr] minute2 ", 0) == 0)
+        {
+            Require(b == a + minuteTail, "GuildForm: minute2 = the key-0 line + the gform_ fields at its end (no dungeon tail here)");
+            ++minute2;
+        }
+        else
+            Require(a == b, "GuildForm: every other line byte-identical");
+    }
+    Require(formed == 1 && minute2 == 1, "GuildForm: one formed and one minute2 line compared");
+}
+
+// GuildForm 0: the formed and minute2 lines byte-identical (as before); 1: the QUEST formed line ends with the initial list's
+// facts and minute2 with the gform_ sums, for a guilded leader (same guild / other guild) and an unguilded leader; ADHOC
+// groups add nothing (minute2 prints the fields, all 0).
+void TestGuildForm()
+{
+    Rules off = QuestRulesOnly();
+    off.timers.rendezvousMinutes = 60;   // the follower 100 yd away stays in Rendezvous for the whole run
+    Rules on = off;
+    on.guildForm = true;
+    {
+        FakeIo a;
+        FakeIo b;
+        GuildFormQuestRun(off, 7, 7, a);
+        GuildFormQuestRun(on, 7, 7, b);
+        RequireGuildFormTails(a, b, " form_size=2 form_same_guild=1 leader_guild=1",
+            " gform_q=1 gform_followers=1 gform_same=1 gform_noguild_q=0 gform_noguild_followers=0");
+    }
+    {
+        FakeIo a;
+        FakeIo b;
+        GuildFormQuestRun(off, 7, 9, a);
+        GuildFormQuestRun(on, 7, 9, b);
+        RequireGuildFormTails(a, b, " form_size=2 form_same_guild=0 leader_guild=1",
+            " gform_q=1 gform_followers=1 gform_same=0 gform_noguild_q=0 gform_noguild_followers=0");
+    }
+    {
+        FakeIo a;
+        FakeIo b;
+        GuildFormQuestRun(off, 0, 7, a);
+        GuildFormQuestRun(on, 0, 7, b);
+        RequireGuildFormTails(a, b, " form_size=2 form_same_guild=0 leader_guild=0",
+            " gform_q=0 gform_followers=0 gform_same=0 gform_noguild_q=1 gform_noguild_followers=1");
+    }
+    {
+        Rules adhocOff = AdhocRules();
+        Rules adhocOn = adhocOff;
+        adhocOn.guildForm = true;
+        FakeIo a;
+        FakeIo b;
+        GuildFormAdhocRun(adhocOff, a);
+        GuildFormAdhocRun(adhocOn, b);
+        RequireGuildFormTails(a, b, "", " gform_q=0 gform_followers=0 gform_same=0 gform_noguild_q=0 gform_noguild_followers=0");
+    }
+}
+
+// AppendGuildForm alone: the five fields in their order at the end; with every other tail on the line stays below 2048, ends on a
+// whole field, and the gform_ fields come before the dungeon tail.
+void TestGuildFormMinute2()
+{
+    MinuteCounts m;
+    m.gformQuest = 3;
+    m.gformFollowers = 7;
+    m.gformSame = 4;
+    m.gformNoGuildQuest = 2;
+    m.gformNoGuildFollowers = 5;
+    for (std::size_t i = 0; i < kDungeonEnds; ++i)
+        m.dungeonDisband[i] = 7;
+    char buf[2048];
+    int n = FormatMinute2(buf, sizeof(buf), m);
+    std::string const base(buf);
+    int const n2 = AppendGuildForm(buf, sizeof(buf), n, m);
+    std::string const alone(buf);
+    Require(n2 > n && alone == base + " gform_q=3 gform_followers=7 gform_same=4 gform_noguild_q=2 gform_noguild_followers=5",
+        "GuildForm: the five fields appended in order");
+    n = FormatMinute2(buf, sizeof(buf), m);
+    n = AppendLeadCheck(buf, sizeof(buf), n, m);
+    n = AppendLeadReach(buf, sizeof(buf), n, m);
+    AppendKeep(buf, sizeof(buf), n, m);
+    AppendGuildForm(buf, sizeof(buf), int(std::strlen(buf)), m);
+    AppendDungeon(buf, sizeof(buf), int(std::strlen(buf)), m, true);
+    std::string const all(buf);
+    std::size_t const lastSpace = all.rfind(' ');
+    std::size_t const eq = all.find('=', lastSpace);
+    Require(all.size() < sizeof(buf) && lastSpace != std::string::npos && eq != std::string::npos && eq + 1 < all.size() &&
+        all.find_first_not_of("0123456789", eq + 1) == std::string::npos, "GuildForm: every tail on - below 2048, a whole last field");
+    std::size_t const g = all.find(" gform_q=3");
+    std::size_t const d = all.find(" dungeon_live=1");
+    Require(g != std::string::npos && (d == std::string::npos || g < d), "GuildForm: the gform_ fields before the dungeon tail");
+}
+
 int main()
 {
     TestDirectiveBits();
@@ -4134,6 +4287,8 @@ int main()
     TestDungeonKeyZeroGolden();   // twow-repo#751 part A (T34, review rm 6)
     TestDungeonGateDropNoForwardLeg();    // twow-repo#751 part A (T34, review rv 4)
     TestDungeonRunEndAfterSwitchOff();    // twow-repo#751 part A (T34, review rv 5)
+    TestGuildForm();                      // V2 guild observation (#548 G3)
+    TestGuildFormMinute2();               // V2 guild observation (#548 G3)
     std::cout << "group_directive_policy_tests: OK\n";
     return 0;
 }

@@ -1550,6 +1550,14 @@ bool PlayerbotAIConfig::Initialize()
             int32(questGroupsManagerKeepTogether));
         questGroupsManagerKeepTogether = 0;
     }
+    // V2 guild observation (#548 design note G3; default 0): GuildForm 0/1 (other = 0 + error line). Log only, no [ConfigEcho]
+    // entry: the formed / minute2 fields show the key is on.
+    questGroupsManagerGuildForm = uint32(config.GetIntDefault("AiPlayerbot.QuestGroups.Manager.GuildForm", 0));
+    if (questGroupsManagerGuildForm > 1)
+    {
+        sLog.outError("[GroupMgr] config key=QuestGroups.Manager.GuildForm value=%d result=0 (0 or 1)", int32(questGroupsManagerGuildForm));
+        questGroupsManagerGuildForm = 0;
+    }
     // WS30-ELITE-QUEST-01 (OB-20 rule f6ab4497): a cohort mode (EliteQuestPolicy.h); an unknown mode is off. MinGroup / SoloLevelsAbove
     // outside their range: one error line, the default (never the nearest bound - ultracode review 28.11.). A negative value wraps
     // to a large uint32 (invalid too) and prints as the raw %d.

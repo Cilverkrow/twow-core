@@ -495,6 +495,9 @@ struct Rules
     // twow-repo#627 keep-together (QuestGroups.Manager.KeepTogether, default 0 = off): the bots act on their own (KeepTogetherPolicy.h);
     // the manager only appends their counts to minute2.
     bool keepTogether = false;
+    // V2 guild observation (#548 G3; QuestGroups.Manager.GuildForm, default 0 = off): log only - the formed line of a QUEST group
+    // and minute2 append the guild facts of its initial member list (stored in FormQuest).
+    bool guildForm = false;
     quest_groups::Timers timers;
     // WS30-ELITE-QUEST-01 E4 (AiPlayerbot.QuestElite.Defer, default 0; GroupManager.cpp fills both only with the key on):
     // eliteFormOk(questId, leaderLow, size, minLevel) = the form floor (PlayerbotAI::EliteMayForm); nullptr = no floor.
@@ -740,6 +743,12 @@ struct ManagedGroup
     // twow-repo#751 part A (T34, review rv 5, CLI-GRP 06.12.2026): part B's RunEnd came after that switch-off (counted as
     // dungeon_stale_runend with one dungeon_run_end line, the bucket kept switch_off); a repeat does nothing.
     bool switchOffRunEnd = false;
+    // V2 guild observation (#548 G3): a QUEST group's initial member list as FormQuest formed it (quest_groups::SameGuildOf; a
+    // QUEST group gets no later member). formSize = the list, the leader included; formSameGuild = its followers in the leader's
+    // guild (0 without a leader guild); formLeaderGuild = the leader has a guild. Stored always, printed only with GuildForm.
+    std::uint32_t formSize = 0;
+    std::uint32_t formSameGuild = 0;
+    bool formLeaderGuild = false;
 };
 
 // T33-1: the lever's totals since start (the shadow's minute3 prints their increments, gather_* fields).
@@ -1247,6 +1256,14 @@ struct MinuteCounts
     std::uint64_t dungeonDisband[kDungeonEnds] = {};
     std::uint64_t dungeonStaleStarted = 0;   // review rm 9: a Started of no READY group (its own count, not stale_runend)
     std::uint64_t dungeonLegResend = 0;      // a refused leg sent again (rb-1, rv 2: throttled, at most 3 per leg)
+    // V2 guild observation (#548 G3; QuestGroups.Manager.GuildForm): QUEST groups counted once at their formed point (2 acked
+    // members), only with the key on, printed by AppendGuildForm. Increments: groups with a guilded leader, their followers, of
+    // those the followers in the leader's guild; groups with an unguilded leader, their followers.
+    std::uint64_t gformQuest = 0;
+    std::uint64_t gformFollowers = 0;
+    std::uint64_t gformSame = 0;
+    std::uint64_t gformNoGuildQuest = 0;
+    std::uint64_t gformNoGuildFollowers = 0;
 };
 
 // "[GroupMgr] minute types= passes= cand_adhoc= ... owned=": fixed fields, increments except the stands (types, groups,
@@ -1392,6 +1409,26 @@ inline int AppendDungeon(char* buf, std::size_t size, int n, MinuteCounts const&
     return n;
 }
 
+// V2 guild observation (#548 G3; QuestGroups.Manager.GuildForm = 1 only): appended to the minute2 line after the keep-together
+// fields and before the T34 dungeon tail (n = the line's length so far). Order fixed: gform_q= (QUEST groups formed with a
+// guilded leader) gform_followers= (their followers) gform_same= (of those, in the leader's guild) gform_noguild_q= (QUEST groups
+// formed with an unguilded leader) gform_noguild_followers= (their followers); increments. All five or none: a block that does
+// not fit is taken back whole (the line then has no gform_ field), so a reader never sees a partial set. The fields take about
+// 85 chars from the 2048-char line: with the T34 dungeon tail plus KeepTogether or LeadCheck on, the last dungeon_ fields can
+// be cut (whole fields). The key 0 never calls it: the line as before.
+inline int AppendGuildForm(char* buf, std::size_t size, int n, MinuteCounts const& m)
+{
+    int const n0 = n;
+    n = AppendDungeonField(buf, size, n, "gform_", "q", m.gformQuest);
+    n = AppendDungeonField(buf, size, n, "gform_", "followers", m.gformFollowers);
+    n = AppendDungeonField(buf, size, n, "gform_", "same", m.gformSame);
+    n = AppendDungeonField(buf, size, n, "gform_", "noguild_q", m.gformNoGuildQuest);
+    n = AppendDungeonField(buf, size, n, "gform_", "noguild_followers", m.gformNoGuildFollowers);
+    if (n0 >= 0 && std::size_t(n0) < size && std::size_t(n) >= size)   // cut inside the block: take the whole block back
+        buf[n0] = '\0';
+    return n;
+}
+
 // The group serial after last (design 3.2, 9b R3). The directive carries only its low 16 bits (b16-31), so a value whose low
 // 16 bits are 0 (the view's "no live membership") or still in use (inUse: a group in the registry, an open Exit) is skipped.
 // Terminates: far fewer than 65535 groups and Exits are ever held at once.
@@ -1469,6 +1506,8 @@ public:
             minute_.keep.waitMs += in.keep.waitMs;
             minute_.keep.leashOff += in.keep.leashOff;
         }
+        // V2 guild observation (#548 G3; QuestGroups.Manager.GuildForm): this pass's key (the formed tail, the minute2 fields).
+        guildForm_ = r.guildForm;
         // twow-repo#751 part A (T34, plan 2.3): this pass's DUNGEON gate (forming, Ready) and type (the end rules, the minute2
         // fields, the cold-start orphan rule); the Io for Sweep's Disbanded post; the bots' entry counts (type on only).
         dungeonTypeOn_ = TypeOn(r.types, GroupType::Dungeon);
@@ -2250,7 +2289,7 @@ private:
         g.phaseSinceSec = nowSec_;
         g.lastProgressSec = nowSec_;
         Count(Cnt::Formed);
-        char line[256];
+        char line[320];
         // 5.2: levels from the acked members' snapshots (0-0 without any); the cohort of the leader (CohortPolicy.h InB).
         std::snprintf(line, sizeof(line), "[GroupMgr] event=formed group=%u core=%u type=%s quest=%u objective=%d leader=%u members=%u"
             " levels=%u-%u map=%u cohort=%c", g.serial, g.coreGroupId, TypeName(g.type), g.questId, int(g.objective), g.leaderLow, acked,
@@ -2263,6 +2302,29 @@ private:
             std::size_t const len = std::strlen(line);
             if (len < sizeof(line))
                 std::snprintf(line + len, sizeof(line) - len, " leader_rule=level leader_lvl=%u", ls ? unsigned(ls->level) : 0u);
+        }
+        // V2 guild observation (#548 G3; QuestGroups.Manager.GuildForm): with the key a QUEST line ends with its initial list's
+        // size, the followers in the leader's guild and whether the leader has a guild (FormQuest's list, not the acked members=),
+        // and the group is counted once into the minute2 sums, here at its formed point (a group that never reaches 2 acked
+        // members is not counted). Key 0: the line as before, nothing counted.
+        if (guildForm_ && g.type == GroupType::Quest)
+        {
+            std::size_t const len = std::strlen(line);
+            if (len < sizeof(line))
+                std::snprintf(line + len, sizeof(line) - len, " form_size=%u form_same_guild=%u leader_guild=%u", g.formSize,
+                    g.formSameGuild, g.formLeaderGuild ? 1u : 0u);
+            std::uint32_t const followers = g.formSize ? g.formSize - 1 : 0u;
+            if (g.formLeaderGuild)
+            {
+                ++minute_.gformQuest;
+                minute_.gformFollowers += followers;
+                minute_.gformSame += g.formSameGuild;
+            }
+            else
+            {
+                ++minute_.gformNoGuildQuest;
+                minute_.gformNoGuildFollowers += followers;
+            }
         }
         Emit(io, line);
         if (g.meetLever)
@@ -3844,6 +3906,12 @@ private:
             g.dropOnly = drop;
             for (std::size_t i = 1; i < members.size(); ++i)
                 AddMember(g, members[i].guid);
+            // V2 guild observation (#548 G3): the guild facts of the initial list (leader first), stored always - no output here;
+            // the formed line prints them only with QuestGroups.Manager.GuildForm.
+            quest_groups::GuildFacts const gf = quest_groups::SameGuildOf(members);
+            g.formSize = gf.size;
+            g.formSameGuild = gf.same;
+            g.formLeaderGuild = gf.leaderGuild;
             (void)io;
             return true;
         }
@@ -4350,6 +4418,8 @@ private:
                 n3 = AppendLeadReach(buf, sizeof(buf), n3, minute_);
             if (keepTogether_)   // twow-repo#627 keep-together: its fields after those (key 0: the line as before)
                 AppendKeep(buf, sizeof(buf), n3, minute_);
+            if (guildForm_)   // V2 guild observation (#548 G3): its fields after those, whole fields only (key 0: the line as before)
+                AppendGuildForm(buf, sizeof(buf), int(std::strlen(buf)), minute_);
             // twow-repo#751 part A (T34): its fields last, whole fields only (type off: the line as before). Review rm 8: also
             // while the minute had the type on or DUNGEON groups held (dungeonTail_, latched before Sweep), so a switch-off's
             // ends are printed; key 0 holds none, so its line stays byte-identical.
@@ -4401,6 +4471,7 @@ private:
     bool leadCheck_ = false;
     bool leadReach_ = false;      // twow-repo#627 H-NP1: this pass's LeadReach (with LeadCheck), its minute2 stages
     bool keepTogether_ = false;   // twow-repo#627 keep-together: this pass's key (minute2 fields)
+    bool guildForm_ = false;      // V2 guild observation (#548 G3): this pass's GuildForm (formed tail, minute2 fields)
     std::unordered_map<std::uint64_t, std::uint32_t> leadRejectLineMin_;
     std::uint32_t deadHours_ = dead_quest::kHoursDefault;
     std::uint32_t retryCooldownSec_ = 30 * 60;
