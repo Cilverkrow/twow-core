@@ -1706,9 +1706,13 @@ void DcTestRunJob::SweepPartyGeometry()
                                     // Back in the run's group by any other way: the failure streak starts over
                                     // ("5 in a row", pre-review).
                                     _regroup.erase(slot.guid.GetCounter());
+                                // twow-repo#752 fix A: where the member was (map, position) - the exits of 08.12. had no
+                                // place, so an areatrigger exit could not be told from another teleport. Text appended only:
+                                // collectors keep matching the line up to "teleporting back to the tank".
                                 LOG_INFO("playerbots.dungeonclear",
-                                         "TESTRUN {} geo fence: {} left the dungeon — teleporting back to the tank",
-                                         _record.runId, bot->GetName());
+                                         "TESTRUN {} geo fence: {} left the dungeon — teleporting back to the tank (was map {} at {:.1f},{:.1f},{:.1f})",
+                                         _record.runId, bot->GetName(), botMap->GetId(), bot->GetPositionX(),
+                                         bot->GetPositionY(), bot->GetPositionZ());
                                 bot->TeleportTo(tankMap->GetId(), tank->GetPositionX(),
                                                 tank->GetPositionY(), tank->GetPositionZ(),
                                                 bot->GetOrientation());
