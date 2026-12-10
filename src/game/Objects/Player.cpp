@@ -14936,6 +14936,14 @@ bool Player::CanRewardQuest(Quest const *pQuest, uint32 reward, bool msg) const
     if (!CanRewardQuest(pQuest, msg))
         return false;
 
+    return CanStoreQuestReward(pQuest, reward, msg);
+}
+
+bool Player::CanStoreQuestReward(Quest const* pQuest, uint32 reward, bool msg) const
+{
+    if (!pQuest || reward >= QUEST_REWARD_CHOICES_COUNT)
+        return false;
+
     uint32 numRewardedItems = 0;
     if (pQuest->GetRewChoiceItemsCount() > 0)
     {
@@ -15718,7 +15726,12 @@ bool Player::SatisfyQuestStatus(Quest const* qInfo, bool msg) const
 {
     QuestStatusMap::const_iterator itr = mQuestStatus.find(qInfo->GetQuestId());
 
-    if (itr != mQuestStatus.end() && itr->second.m_status != QUEST_STATUS_NONE)
+    // A non-repeatable companion quest rewarded out of chain order retains
+    // native reward history with no active status. It must not become takeable
+    // a second time merely because it no longer blocks an earlier chain quest.
+    if (itr != mQuestStatus.end() &&
+        (itr->second.m_status != QUEST_STATUS_NONE ||
+         (itr->second.m_rewarded && !qInfo->IsRepeatable())))
     {
         if (msg)
             SendCanTakeQuestResponse(INVALIDREASON_QUEST_ALREADY_ON);
@@ -15942,8 +15955,10 @@ bool Player::GetQuestRewardStatus(uint32 quest_id) const
     {
         // for repeatable quests: rewarded field is set after first reward only to prevent getting XP more than once
         QuestStatusMap::const_iterator itr = mQuestStatus.find(quest_id);
-        if (itr != mQuestStatus.end() && itr->second.m_status != QUEST_STATUS_NONE
-                && !qInfo->IsRepeatable())
+        // Reward history remains authoritative when a non-repeatable
+        // companion quest is deliberately made inactive after an out-of-order
+        // reward. Repeatables keep their existing per-cycle status semantics.
+        if (itr != mQuestStatus.end() && !qInfo->IsRepeatable())
             return itr->second.m_rewarded;
 
         return false;
@@ -18606,15 +18621,15 @@ bool Player::SaveToDB(bool online, bool force, bool direct)
     uberInsert.addUInt8(HasXPGainEnabled());
     uberInsert.addUInt32(m_extraBonusTalentCount);
     
-    if (direct)
+    // Always enqueue the character row with inventory and quest state in the
+    // same SqlTransaction. `direct` selects synchronous transaction execution
+    // below; executing this one statement eagerly would make money durable
+    // before a later quest/inventory failure and permit reward retries to
+    // duplicate (or double-charge) it.
+    if (!uberInsert.Execute())
     {
-        if (!uberInsert.DirectExecute())
-            return false;
-    }
-    else
-    {
-        if (!uberInsert.Execute())
-            return false;
+        CharacterDatabase.RollbackTransaction();
+        return false;
     }
 
     _SaveBGData();

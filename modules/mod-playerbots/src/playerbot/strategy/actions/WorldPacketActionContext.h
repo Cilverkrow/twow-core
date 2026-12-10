@@ -28,6 +28,7 @@
 #include "BattleGroundJoinAction.h"
 #include "SeeSpellAction.h"
 #include "ArenaTeamActions.h"
+#include "CompanionQuestShareAction.h"
 
 namespace ai
 {
@@ -58,6 +59,7 @@ namespace ai
             creators["quest details"] = [](PlayerbotAI* ai) { return new QuestDetailsAction(ai); };
             creators["accept all quests"] = [](PlayerbotAI* ai) { return new AcceptAllQuestsAction(ai); };
             creators["accept quest share"] = [](PlayerbotAI* ai) { return new AcceptQuestShareAction(ai); };
+            creators["reward companion quest"] = [](PlayerbotAI* ai) { return new RewardCompanionQuestAction(ai); };
             creators["loot start roll"] = [](PlayerbotAI* ai) { return (QueryItemUsageAction*)new LootStartRollAction(ai); };
             creators["loot roll"] = [](PlayerbotAI* ai) { return (QueryItemUsageAction*)new LootRollAction(ai); };
             creators["revive from corpse"] = [](PlayerbotAI* ai) { return new ReviveFromCorpseAction(ai); };

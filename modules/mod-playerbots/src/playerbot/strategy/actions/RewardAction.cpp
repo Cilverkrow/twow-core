@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "RewardAction.h"
+#include "playerbot/CompanionQuestShareMgr.h"
 #include "playerbot/strategy/ItemVisitors.h"
 #include "playerbot/strategy/values/ItemCountValue.h"
 
@@ -57,6 +58,13 @@ bool RewardAction::Reward(Player* requester, uint32 itemId, Object* questGiver)
         QuestMenuItem const& qItem = questMenu.GetItem(iI);
 
         uint32 questID = qItem.m_qId;
+        if (sCompanionQuestShareMgr.IsPending(ai, questID))
+        {
+            if (sCompanionQuestShareMgr.Reward(ai, GetMaster(), questID))
+                return true;
+            continue;
+        }
+
         Quest const* pQuest = sObjectMgr.GetQuestTemplate(questID);
         QuestStatus status = bot->GetQuestStatus(questID);
 

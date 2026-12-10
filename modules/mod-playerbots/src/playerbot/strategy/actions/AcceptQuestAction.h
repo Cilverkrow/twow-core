@@ -49,6 +49,7 @@ namespace ai
     public:
         AcceptQuestShareAction(PlayerbotAI* ai) : Action(ai, "accept quest share") {}
         virtual bool Execute(Event& event) override;
+        bool Accept(Player* requester, Quest const* quest);
 
 #ifdef GenerateBotHelp
         virtual std::string GetHelpName() { return "accept quest share"; } //Must equal iternal name

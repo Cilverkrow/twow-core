@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "AcceptQuestAction.h"
+#include "playerbot/CompanionQuestShareMgr.h"
 
 using namespace ai;
 
@@ -120,47 +121,55 @@ bool AcceptQuestShareAction::Execute(Event& event)
     p >> quest;
     Quest const* qInfo = sObjectMgr.GetQuestTemplate(quest);
 
-    if (!qInfo || !bot->GetDividerGuid())
+    if (!qInfo)
         return false;
 
-    quest = qInfo->GetQuestId();
-    if( !bot->CanTakeQuest( qInfo, false ) )
-    {
-        // can't take quest
-        bot->SetDividerGuid( ObjectGuid() );
-        ai->TellError(requester, BOT_TEXT("quest_cant_take"));
+    return Accept(requester, qInfo);
+}
 
+bool AcceptQuestShareAction::Accept(Player* requester, Quest const* qInfo)
+{
+    Player* bot = ai->GetBot();
+    if (!requester || !qInfo)
         return false;
-    }
 
-    if( !bot->GetDividerGuid().IsEmpty() )
+    // Unsupported quest categories retain the complete pre-foundation
+    // packet/details path and its native CanTakeQuest behavior, including
+    // clearing the divider established by HandlePushQuestToParty.
+    if (!sCompanionQuestShareMgr.SupportsQuest(qInfo))
     {
-        // send msg to quest giving player
-        requester->SendPushToPartyResponse( bot, QUEST_PARTY_MSG_ACCEPT_QUEST );
-        bot->SetDividerGuid( ObjectGuid() );
-    }
+        if (bot->GetDividerGuid() != requester->GetObjectGuid() ||
+            bot->GetDividerQuestId() != qInfo->GetQuestId())
+            return false;
 
-    if( bot->CanAddQuest( qInfo, false ) )
-    {
-        bot->AddQuest( qInfo, requester);
-
-        sPlayerbotAIConfig.logEvent(ai, "AcceptQuestShareAction", qInfo->GetTitle(), std::to_string(qInfo->GetQuestId()));
-
-        if( bot->CanCompleteQuest( quest ) )
-            bot->CompleteQuest( quest );
-
-        // Runsttren: did not add typeid switch from WorldSession::HandleQuestgiverAcceptQuestOpcode!
-        // I think it's not needed, cause typeid should be TYPEID_PLAYER - and this one is not handled
-        // there and there is no default case also.
-
-        if( qInfo->GetSrcSpell() > 0 )
+        uint32 const quest = qInfo->GetQuestId();
+        if (!bot->CanTakeQuest(qInfo, false))
         {
-            bot->CastSpell( bot, qInfo->GetSrcSpell(),
+            bot->ClearDividerGuid();
+            ai->TellError(requester, BOT_TEXT("quest_cant_take"));
+            return false;
+        }
+
+        requester->SendPushToPartyResponse(bot, QUEST_PARTY_MSG_ACCEPT_QUEST);
+        bot->ClearDividerGuid();
+
+        if (!bot->CanAddQuest(qInfo, false))
+            return false;
+
+        bot->AddQuest(qInfo, requester);
+        sPlayerbotAIConfig.logEvent(ai, "AcceptQuestShareAction", qInfo->GetTitle(), std::to_string(quest));
+
+        if (bot->CanCompleteQuest(quest))
+            bot->CompleteQuest(quest);
+
+        if (qInfo->GetSrcSpell() > 0)
+        {
+            bot->CastSpell(bot, qInfo->GetSrcSpell(),
 #ifdef MANGOS
-                    true
+                true
 #endif
 #ifdef CMANGOS
-                    (uint32)0
+                (uint32)0
 #endif
             );
         }
@@ -169,7 +178,42 @@ bool AcceptQuestShareAction::Execute(Event& event)
         return true;
     }
 
-    return false;
+    uint32 const quest = qInfo->GetQuestId();
+    bool newlyParticipating = false;
+    if (!sCompanionQuestShareMgr.Accept(ai, requester, qInfo, &newlyParticipating))
+    {
+        // A later master share can be queued ahead of the offer that actually
+        // passed the core. Never let that unrelated packet clear the earlier
+        // quest-bound divider proof.
+        bool const retryPending =
+            sCompanionQuestShareMgr.IsAcceptRetryPending(bot, quest);
+        bool const ledgerPending = sCompanionQuestShareMgr.IsPending(ai, quest);
+        if (!retryPending &&
+            bot->GetDividerGuid() == requester->GetObjectGuid() &&
+            bot->GetDividerQuestId() == quest)
+            bot->ClearDividerGuid();
+        if (!retryPending && !ledgerPending)
+            ai->TellError(requester, BOT_TEXT("quest_cant_take"));
+        return false;
+    }
+
+    if (!newlyParticipating)
+    {
+        if (bot->GetDividerGuid() == requester->GetObjectGuid() &&
+            bot->GetDividerQuestId() == quest)
+            bot->ClearDividerGuid();
+        return true;
+    }
+
+    requester->SendPushToPartyResponse(bot, QUEST_PARTY_MSG_ACCEPT_QUEST);
+    if (bot->GetDividerGuid() == requester->GetObjectGuid() &&
+        bot->GetDividerQuestId() == quest)
+        bot->ClearDividerGuid();
+
+    sPlayerbotAIConfig.logEvent(ai, "AcceptQuestShareAction", qInfo->GetTitle(), std::to_string(quest));
+
+    ai->TellPlayer(requester, BOT_TEXT("quest_accept"), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+    return true;
 }
 
 bool ConfirmQuestAction::Execute(Event& event)
@@ -183,24 +227,76 @@ bool ConfirmQuestAction::Execute(Event& event)
     p >> quest;
     Quest const* qInfo = sObjectMgr.GetQuestTemplate(quest);
 
-    quest = qInfo->GetQuestId();
-    if( !bot->CanTakeQuest( qInfo, false ) )
+    if (!qInfo ||
+        !qInfo->HasQuestFlag(QUEST_FLAGS_PARTY_ACCEPT) ||
+        bot->GetDividerQuestId() != quest ||
+        !bot->GetDividerGuid().IsPlayer())
+        return false;
+
+    ObjectGuid const sharerGuid = bot->GetDividerGuid();
+    auto clearDivider = [&]()
     {
-        // can't take quest
-        ai->TellError(requester, BOT_TEXT("quest_cant_take"));
+        if (bot->GetDividerGuid() == sharerGuid &&
+            bot->GetDividerQuestId() == quest)
+            bot->ClearDividerGuid();
+    };
+
+    // The server packet names the player who originally accepted the
+    // PARTY_ACCEPT quest. The mirrored client acknowledgement contains only
+    // the quest id, so in that direction the quest-bound divider is the
+    // authoritative source identity.
+    if (p.GetOpcode() == SMSG_QUEST_CONFIRM_ACCEPT)
+    {
+        std::string title;
+        ObjectGuid packetSharer;
+        p >> title >> packetSharer;
+        if (packetSharer != sharerGuid)
+            return false;
+    }
+    else if (p.GetOpcode() != CMSG_QUEST_CONFIRM_ACCEPT)
+        return false;
+
+    // Never let the legacy PARTY_ACCEPT route recreate a quest that belongs
+    // to any durable companion-share lifecycle, including a closed one.
+    if (sCompanionQuestShareMgr.HasLifecycle(ai, quest))
+    {
+        clearDivider();
         return false;
     }
 
-    if( bot->CanAddQuest( qInfo, false ) )
+    Player* sharer = ObjectAccessor::FindPlayer(sharerGuid);
+    bool const sameParty = sharer &&
+        (qInfo->IsAllowedInRaid() ? bot->IsInSameRaidWith(sharer) :
+                                    bot->IsInSameGroupWith(sharer));
+    if (!sameParty ||
+        (qInfo->HasQuestFlag(QUEST_FLAGS_SHARABLE) &&
+         !sharer->IsCurrentQuest(quest)))
     {
-        bot->AddQuest( qInfo, requester );
+        clearDivider();
+        return false;
+    }
 
-        if( bot->CanCompleteQuest( quest ) )
-            bot->CompleteQuest( quest );
+    if (!bot->CanTakeQuest(qInfo, false))
+    {
+        clearDivider();
+        if (Player* notify = requester ? requester : sharer)
+            ai->TellError(notify, BOT_TEXT("quest_cant_take"));
+        return false;
+    }
 
-        if( qInfo->GetSrcSpell() > 0 )
+    if (bot->CanAddQuest(qInfo, false))
+    {
+        // Match WorldSession::HandleQuestConfirmAccept: the real sharer is
+        // authorization proof, but nullptr avoids replaying the quest-start
+        // DB script for a PARTY_ACCEPT confirmation.
+        bot->AddQuest(qInfo, nullptr);
+
+        if (bot->CanCompleteQuest(quest))
+            bot->CompleteQuest(quest);
+
+        if (qInfo->GetSrcSpell() > 0)
         {
-            bot->CastSpell( bot, qInfo->GetSrcSpell(),
+            bot->CastSpell(bot, qInfo->GetSrcSpell(),
 #ifdef MANGOS
                     true
 #endif
@@ -210,10 +306,13 @@ bool ConfirmQuestAction::Execute(Event& event)
             );
         }
 
-        ai->TellPlayer(requester, BOT_TEXT("quest_accept"), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+        clearDivider();
+        if (Player* notify = requester ? requester : sharer)
+            ai->TellPlayer(notify, BOT_TEXT("quest_accept"), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
         return true;
     }
 
+    clearDivider();
     return false;
 }
 
@@ -232,6 +331,31 @@ bool QuestDetailsAction::Execute(Event& event)
 
     if (!qInfo)
         return false;
+
+    if (guid.IsPlayer())
+    {
+        Player* master = GetMaster();
+        bool const exactDivider = bot->GetDividerGuid() == guid &&
+            bot->GetDividerQuestId() == quest;
+
+        // Every player-giver foundation share from the real owner is accepted
+        // exclusively from the quest-bound CMSG_PUSHQUESTTOPARTY proof. A
+        // details packet can race the manager packet and therefore must not
+        // consume that token. Shares from anybody else are rejected and only
+        // their own exact token is released.
+        if (sCompanionQuestShareMgr.IsPending(ai, quest) ||
+            sCompanionQuestShareMgr.SupportsQuest(qInfo))
+        {
+            if (!master || guid != master->GetObjectGuid())
+            {
+                if (exactDivider)
+                    bot->ClearDividerGuid();
+                if (Player* sharer = ObjectAccessor::FindPlayer(guid))
+                    sharer->SendPushToPartyResponse(bot, QUEST_PARTY_MSG_CANT_TAKE_QUEST);
+            }
+            return false;
+        }
+    }
 
     quest = qInfo->GetQuestId();
     if (!bot->CanTakeQuest(qInfo, false))

@@ -121,6 +121,23 @@ void WorldSession::HandleQuestgiverAcceptQuestOpcode(WorldPacket & recv_data)
 
     DEBUG_LOG("WORLD: Received CMSG_QUESTGIVER_ACCEPT_QUEST giver = %s, quest = %u", guid.GetString().c_str(), quest);
 
+    // A player questgiver is valid only for the exact pending party-share
+    // offer. Keep an unrelated divider intact when packets arrive out of
+    // order; it still belongs to the earlier offer.
+    if (guid.IsPlayer() &&
+        (_player->GetDividerGuid() != guid || _player->GetDividerQuestId() != quest))
+    {
+        _player->PlayerTalkClass->CloseGossip();
+        return;
+    }
+    bool const playerShareOffer = guid.IsPlayer();
+    auto clearPlayerShareOffer = [&]()
+    {
+        if (playerShareOffer && _player->GetDividerGuid() == guid &&
+            _player->GetDividerQuestId() == quest)
+            _player->ClearDividerGuid();
+    };
+
     Object* pObject = _player->GetObjectByTypeMask(guid, TYPEMASK_CREATURE_GAMEOBJECT_PLAYER_OR_ITEM);
 
     // no or incorrect quest giver
@@ -130,14 +147,14 @@ void WorldSession::HandleQuestgiverAcceptQuestOpcode(WorldPacket & recv_data)
        )
     {
         _player->PlayerTalkClass->CloseGossip();
-        _player->ClearDividerGuid();
+        clearPlayerShareOffer();
         return;
     }
 
     if (!_player->CanInteractWithQuestGiver(pObject))
     {
         _player->PlayerTalkClass->CloseGossip();
-        _player->ClearDividerGuid();
+        clearPlayerShareOffer();
         return;
     }
 
@@ -148,14 +165,15 @@ void WorldSession::HandleQuestgiverAcceptQuestOpcode(WorldPacket & recv_data)
         if (!GetPlayer()->CanTakeQuest(qInfo, true))
         {
             _player->PlayerTalkClass->CloseGossip();
-            _player->ClearDividerGuid();
+            clearPlayerShareOffer();
             return;
         }
 
-        if (Player *pPlayer = ObjectAccessor::FindPlayer(_player->GetDividerGuid()))
+        if (playerShareOffer)
         {
-            pPlayer->SendPushToPartyResponse(_player, QUEST_PARTY_MSG_ACCEPT_QUEST);
-            _player->ClearDividerGuid();
+            if (Player* pPlayer = ObjectAccessor::FindPlayer(guid))
+                pPlayer->SendPushToPartyResponse(_player, QUEST_PARTY_MSG_ACCEPT_QUEST);
+            clearPlayerShareOffer();
         }
 
         if (_player->CanAddQuest(qInfo, true))
@@ -173,9 +191,16 @@ void WorldSession::HandleQuestgiverAcceptQuestOpcode(WorldPacket & recv_data)
                         if (!pPlayer || pPlayer == _player)     // not self
                             continue;
 
+                        // Do not overwrite a still-pending manual share (or
+                        // another PARTY_ACCEPT confirmation). The divider is
+                        // now quest-bound authorization, so replacing either
+                        // half would invalidate the earlier offer.
+                        if (pPlayer->GetDividerGuid())
+                            continue;
+
                         if (pPlayer->CanTakeQuest(qInfo, true))
                         {
-                            pPlayer->SetDividerGuid(_player->GetObjectGuid());
+                            pPlayer->SetDividerGuid(_player->GetObjectGuid(), quest);
 
                             //need confirmation that any gossip window will close
                             pPlayer->PlayerTalkClass->CloseGossip();
@@ -199,6 +224,7 @@ void WorldSession::HandleQuestgiverAcceptQuestOpcode(WorldPacket & recv_data)
     }
 
     _player->PlayerTalkClass->CloseGossip();
+    clearPlayerShareOffer();
 }
 
 void WorldSession::HandleQuestgiverQueryQuestOpcode(WorldPacket & recv_data)
@@ -545,44 +571,73 @@ void WorldSession::HandleQuestConfirmAccept(WorldPacket& recv_data)
 
     DEBUG_LOG("WORLD: Received CMSG_QUEST_CONFIRM_ACCEPT quest = %u", quest);
 
-    if (const Quest* pQuest = sObjectMgr.GetQuestTemplate(quest))
+    // A stale confirmation must not consume a newer offer. Once the quest id
+    // matches, however, every terminal rejection retires exactly that token so
+    // the recipient cannot remain permanently BUSY.
+    if (_player->GetDividerQuestId() != quest)
+        return;
+
+    ObjectGuid const originalPlayerGuid = _player->GetDividerGuid();
+    auto clearExactConfirmation = [&]()
     {
-        if (!pQuest->HasQuestFlag(QUEST_FLAGS_PARTY_ACCEPT))
-            return;
+        if (_player->GetDividerGuid() == originalPlayerGuid &&
+            _player->GetDividerQuestId() == quest)
+            _player->ClearDividerGuid();
+    };
 
-        Player* pOriginalPlayer = ObjectAccessor::FindPlayer(_player->GetDividerGuid());
-
-        if (!pOriginalPlayer)
-            return;
-
-        if (pQuest->IsAllowedInRaid())
-        {
-            if (!_player->IsInSameRaidWith(pOriginalPlayer))
-                return;
-        }
-        else
-        {
-            if (!_player->IsInSameGroupWith(pOriginalPlayer))
-                return;
-        }
-
-        if (Quest const* qInfo = sObjectMgr.GetQuestTemplate(quest))
-        {
-            if (qInfo->HasQuestFlag(QUEST_FLAGS_SHARABLE))
-                if (!pOriginalPlayer->IsCurrentQuest(quest))
-                    return;
-            if (!qInfo->HasQuestFlag(QuestFlags(QUEST_FLAGS_SHARABLE | QUEST_FLAGS_PARTY_ACCEPT)))
-                return;
-        }
-
-        if (!_player->CanTakeQuest(pQuest, true))
-            return;
-
-        if (_player->CanAddQuest(pQuest, true))
-            _player->AddQuest(pQuest, nullptr);                // nullptr, this prevent DB script from duplicate running
-
-        _player->ClearDividerGuid();
+    const Quest* pQuest = sObjectMgr.GetQuestTemplate(quest);
+    if (!pQuest || !pQuest->HasQuestFlag(QUEST_FLAGS_PARTY_ACCEPT))
+    {
+        clearExactConfirmation();
+        return;
     }
+
+    Player* pOriginalPlayer = ObjectAccessor::FindPlayer(originalPlayerGuid);
+    if (!pOriginalPlayer)
+    {
+        clearExactConfirmation();
+        return;
+    }
+
+    if (pQuest->IsAllowedInRaid())
+    {
+        if (!_player->IsInSameRaidWith(pOriginalPlayer))
+        {
+            clearExactConfirmation();
+            return;
+        }
+    }
+    else
+    {
+        if (!_player->IsInSameGroupWith(pOriginalPlayer))
+        {
+            clearExactConfirmation();
+            return;
+        }
+    }
+
+    if (pQuest->HasQuestFlag(QUEST_FLAGS_SHARABLE) &&
+        !pOriginalPlayer->IsCurrentQuest(quest))
+    {
+        clearExactConfirmation();
+        return;
+    }
+    if (!pQuest->HasQuestFlag(QuestFlags(QUEST_FLAGS_SHARABLE | QUEST_FLAGS_PARTY_ACCEPT)))
+    {
+        clearExactConfirmation();
+        return;
+    }
+
+    if (!_player->CanTakeQuest(pQuest, true))
+    {
+        clearExactConfirmation();
+        return;
+    }
+
+    if (_player->CanAddQuest(pQuest, true))
+        _player->AddQuest(pQuest, nullptr);                // nullptr, this prevent DB script from duplicate running
+
+    clearExactConfirmation();
 }
 
 void WorldSession::HandleQuestgiverCompleteQuest(WorldPacket& recv_data)
@@ -650,7 +705,8 @@ void WorldSession::HandlePushQuestToParty(WorldPacket& recvPacket)
                     continue;
                 }
 
-                if (!pPlayer->CanTakeQuest(pQuest, false))
+                if (!pPlayer->CanTakeQuest(pQuest, false) &&
+                    !Script_CanAcceptSharedQuest(_player, pPlayer, pQuest))
                 {
                     _player->SendPushToPartyResponse(pPlayer, QUEST_PARTY_MSG_CANT_TAKE_QUEST);
                     continue;
@@ -669,7 +725,11 @@ void WorldSession::HandlePushQuestToParty(WorldPacket& recvPacket)
                 }
 
                 pPlayer->PlayerTalkClass->SendQuestGiverQuestDetails(pQuest, _player->GetObjectGuid(), true);
-                pPlayer->SetDividerGuid(_player->GetObjectGuid());
+                // Bind the pending offer to both its sharer and quest. The
+                // recipient can receive several master packets before its AI
+                // consumes this one; the sharer GUID alone cannot prove which
+                // offer passed the core's BUSY and quest-log gates.
+                pPlayer->SetDividerGuid(_player->GetObjectGuid(), questId);
             }
         }
     }

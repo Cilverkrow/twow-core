@@ -18,6 +18,7 @@ namespace ai
             creators["cannot equip"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "cannot equip"); };
             creators["use game object"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "use game object"); };
             creators["complete quest"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "complete quest"); };
+            creators["companion quest reward"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "companion quest reward"); };
             creators["accept quest"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "accept quest"); };
             creators["confirm quest"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "confirm quest"); };
             creators["quest details"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "quest details"); };

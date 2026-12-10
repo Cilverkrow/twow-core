@@ -23,11 +23,37 @@
 #include "playerbot/RandomPlayerbotMgr.h"
 #include "playerbot/RandomPlayerbotFactory.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/CompanionQuestShareMgr.h"
 #include "playerbot/AiFactory.h"
 #include "playerbot/strategy/actions/ChangeTalentsAction.h"
 #include "ahbot/AhBot.h"
 #include "BotDiagnostics.h"
 #include "playerbot/BotSlots.h"
+
+#include <mutex>
+#include <unordered_set>
+
+namespace
+{
+std::mutex rewardSnapshotsMutex;
+std::unordered_set<uint64> unrewardedBeforeHandler;
+
+void ClearRewardSnapshots(Player* player)
+{
+    if (!player)
+        return;
+
+    uint32 const ownerGuid = player->GetGUIDLow();
+    std::lock_guard<std::mutex> guard(rewardSnapshotsMutex);
+    for (auto itr = unrewardedBeforeHandler.begin(); itr != unrewardedBeforeHandler.end();)
+    {
+        if (uint32(*itr >> 32) == ownerGuid)
+            itr = unrewardedBeforeHandler.erase(itr);
+        else
+            ++itr;
+    }
+}
+}
 
 class PlayerbotWorldScript : public WorldScript
 {
@@ -77,6 +103,46 @@ class PlayerbotServerScript : public ServerScript
     public:
         PlayerbotServerScript() : ServerScript("PlayerbotServerScript") {}
 
+        // Remember that a real player had not yet been rewarded when a reward
+        // choice packet entered the normal handler. OnPacketHandled also fires
+        // for rejected and replayed packets, so looking only at the final state
+        // would turn either into a false companion turn-in signal.
+        bool CanPacketReceive(WorldSession* session, WorldPacket const& packet) override
+        {
+            if (!session || packet.GetOpcode() != CMSG_QUESTGIVER_CHOOSE_REWARD)
+                return true;
+
+            if (packet.size() < sizeof(uint64) + 2 * sizeof(uint32))
+                return true;
+
+            Player* player = session->GetPlayer();
+            if (!player || !player->IsInWorld() || !GetBotMgr(player) ||
+                !IsRealPlayer(player))
+                return true;
+
+            WorldPacket copy(packet);
+            copy.rpos(0);
+
+            ObjectGuid questEnder;
+            uint32 questId = 0;
+            uint32 rewardIndex = 0;
+            copy >> questEnder >> questId >> rewardIndex;
+
+            Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+            if (!quest || quest->IsRepeatable() || quest->IsAutoComplete() ||
+                quest->HasQuestFlag(QUEST_FLAGS_AUTO_REWARDED))
+                return true;
+
+            uint64 const key = (uint64(player->GetGUIDLow()) << 32) | questId;
+            std::lock_guard<std::mutex> guard(rewardSnapshotsMutex);
+            if (!player->GetQuestRewardStatus(questId))
+                unrewardedBeforeHandler.insert(key);
+            else
+                unrewardedBeforeHandler.erase(key);
+
+            return true;
+        }
+
         // Was Player_DispatchBotOutgoingPacket(). Note the inverted sense: the old
         // free function returned true to suppress, CanPacketSend returns false to
         // suppress. A bot Player never reaches the network - the AI reacts to the
@@ -114,9 +180,45 @@ class PlayerbotServerScript : public ServerScript
             if (!player)
                 return;
 
+            if (packet.GetOpcode() == CMSG_QUESTGIVER_CHOOSE_REWARD)
+            {
+                if (packet.size() < sizeof(uint64) + 2 * sizeof(uint32))
+                    return;
+
+                WorldPacket copy(packet);
+                copy.rpos(0);
+
+                ObjectGuid questEnder;
+                uint32 questId = 0;
+                uint32 rewardIndex = 0;
+                copy >> questEnder >> questId >> rewardIndex;
+
+                uint64 const key = (uint64(player->GetGUIDLow()) << 32) | questId;
+                bool wasUnrewarded = false;
+                {
+                    std::lock_guard<std::mutex> guard(rewardSnapshotsMutex);
+                    wasUnrewarded = unrewardedBeforeHandler.erase(key) != 0;
+                }
+
+                // Forward only a successful, fresh player reward transition.
+                // Persist that observation for every recorded participant
+                // before the online bots receive their delivery packet.
+                if (!wasUnrewarded || !player->GetQuestRewardStatus(questId))
+                    return;
+
+                sCompanionQuestShareMgr.ObservePlayerReward(player, questId, questEnder);
+            }
+
+            // A successful handler may have initiated a transfer. Observation
+            // above is DB-only and must not lose the real quest-ender proof;
+            // packet fanout, however, must stay on the player's live map.
+            if (!player->IsInWorld())
+                return;
+
             if (PlayerbotMgr* mgr = GetBotMgr(player))
                 mgr->HandleMasterIncomingPacket(packet);
         }
+
 };
 
 class PlayerbotPlayerScript : public PlayerScript
@@ -132,6 +234,12 @@ class PlayerbotPlayerScript : public PlayerScript
         bool HasAIFollowers(Player const* player) override
         {
             return player && GetBotMgr(player) != nullptr;
+        }
+
+        bool CanAcceptSharedQuest(Player* sharer, Player* recipient, Quest const* quest) override
+        {
+            PlayerbotAI* ai = GetBotAI(recipient);
+            return ai && sCompanionQuestShareMgr.CanAccept(ai, sharer, quest);
         }
 
         // BotRoles and LFT_ROLE_* share their bit values - tank 1, healer 2,
@@ -230,7 +338,10 @@ class PlayerbotPlayerScript : public PlayerScript
 
             std::string const& addr = player->GetSession()->GetRemoteAddress();
             if (addr == "disconnected/bot" || addr == "<BOT>")
+            {
+                sCompanionQuestShareMgr.OnBotLoaded(player);
                 return;
+            }
 
             CreateBotMgr(player);
         }
@@ -238,6 +349,9 @@ class PlayerbotPlayerScript : public PlayerScript
         // Was the RemovePlayerbotAI/Mgr pair at the head of LogoutPlayer.
         void OnBeforeLogout(Player* player) override
         {
+            ClearRewardSnapshots(player);
+            if (GetBotAI(player))
+                sCompanionQuestShareMgr.OnBotLogout(player);
             RemoveBotAI(player);
             RemoveBotMgr(player);
         }
@@ -247,6 +361,7 @@ class PlayerbotPlayerScript : public PlayerScript
         // client hangs on the loading screen.
         void OnReleaseToClient(Player* player) override
         {
+            ClearRewardSnapshots(player);
             RemoveBotAI(player);
         }
 
@@ -261,8 +376,21 @@ class PlayerbotPlayerScript : public PlayerScript
             if (!player || !sPlayerbotAIConfig.enabled)
                 return;
 
+            if (IsRealPlayer(player))
+                sCompanionQuestShareMgr.UpdateOwner(player, diff);
+
             if (PlayerbotAI* ai = GetBotAI(player))
             {
+                // This hook executes on the player's owning map update. Keep
+                // every companion-share recovery here so quest, inventory and
+                // reward-source objects are never mutated from the master's
+                // (potentially different) map thread.
+                // Revalidate the cached master before the manager reads it;
+                // PlayerbotAI::UpdateAI performs the same guard for its own
+                // paths, but that would otherwise happen one call too late.
+                ai->RevalidateMasterPointer();
+                if (!ai->IsRealPlayer())
+                    sCompanionQuestShareMgr.Update(ai, diff);
                 SC_PHASE("Player::UpdatePlayerbotHooks/ai.UpdateAI", player->GetName());
                 ai->UpdateAI(diff);
             }

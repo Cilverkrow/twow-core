@@ -19,6 +19,8 @@
 #   playerbot_config_key_usage            Python source scan, no build step
 #   premade_specs_rate2                   Python unit, no DBC dependency
 #   playerbot_event_store_contract        unit, always built
+#   companion_quest_share_policy          unit, always built
+#   companion_quest_share_source_contract source scan, no build step
 #   world_thread_command_queue            unit, always built
 #   persistent_active_roster_database_tests       opt-in, needs MariaDB, no add_test
 #   playerbot_event_store_database_tests          opt-in, needs MariaDB, no add_test
@@ -230,6 +232,32 @@ add_test(NAME profession_pair_source_contract
   COMMAND "${CMAKE_COMMAND}"
     "-DPB_SOURCE_DIR=${PB_MODULE_DIR}/src/playerbot"
     -P "${PB_MODULE_DIR}/t/profession_pair_source_contract_tests.cmake")
+
+# --------------------------------------------------------------------------
+# companion_quest_share_policy_tests -- header-only domain coverage for the
+# direct-share exception and its persistent reward lifecycle. It deliberately
+# has no game, database, or module linkage so acceptance and idempotence rules
+# remain cheap and deterministic.
+# --------------------------------------------------------------------------
+
+add_executable(companion_quest_share_policy_tests
+  "${PB_MODULE_DIR}/t/companion_quest_share_policy_tests.cpp")
+
+target_include_directories(companion_quest_share_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+set_target_properties(companion_quest_share_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME companion_quest_share_policy
+  COMMAND companion_quest_share_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME companion_quest_share_source_contract
+  COMMAND "${CMAKE_COMMAND}"
+    "-DPB_MODULE_DIR=${PB_MODULE_DIR}"
+    "-DTW_CORE_ROOT=${TW_CORE_ROOT}"
+    -P "${PB_MODULE_DIR}/t/companion_quest_share_source_contract_tests.cmake")
 
 # --------------------------------------------------------------------------
 # world_thread_command_queue_tests -- the unit suite for the hand-off that

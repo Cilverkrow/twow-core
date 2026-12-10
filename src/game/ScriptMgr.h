@@ -1936,6 +1936,7 @@ class Player;
 bool Script_IsAIControlled(Player const* player);
 bool Script_IsMachineDriven(Player const* player);
 bool Script_HasAIFollowers(Player const* player);
+bool Script_CanAcceptSharedQuest(Player* sharer, Player* recipient, Quest const* quest);
 uint8 Script_GetAllowedRoles(Player const* player);
 void Script_SetForcedRole(Player* player, uint8 role);
 

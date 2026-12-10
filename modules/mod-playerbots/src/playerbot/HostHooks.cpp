@@ -17,6 +17,7 @@
 #include "playerbot/RandomPlayerbotMgr.h"
 #include "playerbot/RandomPlayerbotFactory.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/CompanionQuestShareMgr.h"
 #include "ahbot/AhBot.h"
 #include "BotDiagnostics.h"
 #include "playerbot/AiFactory.h"
@@ -40,6 +41,10 @@ void RemoveBotAI(Player* player)
     if (!ai)
         return;
 
+    // Every AI-detach path, including PlayerbotHolder::DisablePlayerBot,
+    // must drop map-thread retry state. Save uncertainty deliberately
+    // survives this reversible release and is cleared only by a real reload.
+    sCompanionQuestShareMgr.OnBotRelease(player);
     delete ai;
     SetBotAI(player, nullptr);
 }

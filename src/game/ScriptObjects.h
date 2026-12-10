@@ -144,6 +144,7 @@ enum PlayerHook
     PLAYERHOOK_IS_AI_CONTROLLED,
     PLAYERHOOK_IS_MACHINE_DRIVEN,
     PLAYERHOOK_HAS_AI_FOLLOWERS,
+    PLAYERHOOK_CAN_ACCEPT_SHARED_QUEST,
     PLAYERHOOK_GET_ALLOWED_ROLES,
     PLAYERHOOK_SET_FORCED_ROLE,
     PLAYERHOOK_ON_CHAT_COMMAND,
@@ -217,6 +218,13 @@ class PlayerScript : public ScriptObject
         // Whether this *human* player commands puppets of his own. Distinct from
         // IsAIControlled: the master is a real player, his followers are not.
         virtual bool HasAIFollowers(Player const* /*player*/) { return false; }
+
+        // A module may admit one direct party-share recipient after the core's
+        // normal CanTakeQuest check failed. Implementations must re-evaluate
+        // every gate they do not explicitly own; true suppresses only the
+        // CANT_TAKE response and lets the normal share flow continue.
+        virtual bool CanAcceptSharedQuest(Player* /*sharer*/, Player* /*recipient*/,
+                                          Quest const* /*quest*/) { return false; }
 
         // Roles the module will let this character fill, as a LFT_ROLE_* mask
         // (tank 1, healer 2, dps 4). Write into roles and return true to answer;

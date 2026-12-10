@@ -14,6 +14,7 @@ void QuestStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
     PassTroughStrategy::InitNonCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode("quest share", NextAction::array(0, new NextAction("accept quest share", relevance), NULL)));
+    triggers.push_back(new TriggerNode("companion quest reward", NextAction::array(0, new NextAction("reward companion quest", relevance), NULL)));
 };
 
 void DefaultQuestStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)

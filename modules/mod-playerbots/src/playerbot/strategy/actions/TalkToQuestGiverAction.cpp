@@ -2,14 +2,34 @@
 
 #include "playerbot/playerbot.h"
 #include "TalkToQuestGiverAction.h"
+#include "playerbot/CompanionQuestShareMgr.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
 #include "playerbot/strategy/values/QuestValues.h"
 #include "playerbot/strategy/values/GuildValues.h"
 
 using namespace ai;
 
+bool TalkToQuestGiverAction::Execute(Event& event)
+{
+    if (!event.getPacket().empty() && event.getPacket().GetOpcode() == CMSG_QUESTGIVER_COMPLETE_QUEST)
+    {
+        WorldPacket copy(event.getPacket());
+        copy.rpos(0);
+        ObjectGuid questEnder;
+        uint32 questId = 0;
+        copy >> questEnder >> questId;
+        if (sCompanionQuestShareMgr.IsPending(ai, questId))
+            return sCompanionQuestShareMgr.Reward(ai, GetMaster(), questId);
+    }
+
+    return QuestAction::Execute(event);
+}
+
 bool TalkToQuestGiverAction::ProcessQuest(Player* requester, Quest const* quest, WorldObject* questGiver)
 {
+    if (quest && sCompanionQuestShareMgr.IsPending(ai, quest->GetQuestId()))
+        return sCompanionQuestShareMgr.Reward(ai, GetMaster(), quest->GetQuestId());
+
     bool isCompleted = false;
 
     std::string outputMessage;
@@ -274,4 +294,63 @@ void TalkToQuestGiverAction::AskToSelectReward(Player* requester, Quest const* q
     args["%rewards"] = msg.str();
 
     out = BOT_TEXT2("quest_status_complete_pick_reward", args);
+}
+
+bool TalkToQuestGiverAction::RewardCompanionQuest(Quest const* quest, WorldObject* rewardSource)
+{
+    if (!quest)
+        return false;
+
+    uint32 const questId = quest->GetQuestId();
+    QuestStatusData const* status = bot->GetQuestStatusData(questId);
+    if (status && status->m_rewarded)
+    {
+        bot->SetQuestStatus(questId, QUEST_STATUS_NONE);
+        return true;
+    }
+
+    // The persisted share plus the player's successful turn-in is the
+    // qualification. Do not synthesize the companion's item, kill, cast,
+    // exploration, reputation, or money objectives. FAILED/removed quests
+    // remain fail-closed; timed participation must still be live.
+    QuestStatus const questStatus = bot->GetQuestStatus(questId);
+    if (questStatus != QUEST_STATUS_INCOMPLETE && questStatus != QUEST_STATUS_COMPLETE)
+        return false;
+    if (quest->HasSpecialFlag(QUEST_SPECIAL_FLAG_TIMED) &&
+        (!status || status->m_timer == 0))
+        return false;
+
+    uint32 rewardIndex = 0;
+    if (quest->GetRewChoiceItemsCount() > 1)
+    {
+        ItemIds const bestRewards = BestRewards(quest);
+        if (bestRewards.empty())
+            return false;
+        rewardIndex = *bestRewards.begin();
+    }
+
+    if (!bot->SatisfyQuestChallenges(quest, false) ||
+        (quest->GetRewOrReqMoney() < 0 &&
+         bot->GetMoney() < uint32(-quest->GetRewOrReqMoney())) ||
+        !bot->CanStoreQuestReward(quest, rewardIndex, false))
+        return false;
+
+    if (!rewardSource || !bot->IsInMap(rewardSource))
+        return false;
+
+    bot->RewardQuest(quest, rewardIndex, rewardSource, true);
+    status = bot->GetQuestStatusData(questId);
+    if (!status || !status->m_rewarded)
+        return false;
+
+    // NONE removes Q2 from all active-quest consumers so Q1 remains takeable;
+    // the reward bit still opens Q3. Player::SatisfyQuestStatus preserves the
+    // normal non-repeatable duplicate guard for this persisted combination.
+    bot->SetQuestStatus(questId, QUEST_STATUS_NONE);
+    BroadcastHelper::BroadcastQuestTurnedIn(ai, bot, quest);
+
+    if (quest->GetRewChoiceItemsCount() || quest->GetRewItemsCount())
+        ai->DoSpecificAction("equip upgrades");
+
+    return true;
 }

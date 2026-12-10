@@ -3270,6 +3270,18 @@ bool Script_HasAIFollowers(Player const* player)
     });
 }
 
+bool Script_CanAcceptSharedQuest(Player* sharer, Player* recipient, Quest const* quest)
+{
+    if (!sharer || !recipient || !quest)
+        return false;
+
+    return ScriptRegistry<PlayerScript>::ForEachEnabledHookWithReturn(
+        PLAYERHOOK_CAN_ACCEPT_SHARED_QUEST, [&](PlayerScript* script)
+    {
+        return script->CanAcceptSharedQuest(sharer, recipient, quest);
+    });
+}
+
 uint8 Script_GetAllowedRoles(Player const* player)
 {
     if (!player)

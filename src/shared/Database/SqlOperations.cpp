@@ -59,7 +59,8 @@ bool SqlTransaction::Execute(SqlConnection *conn)
 
     LOCK_DB_CONN(conn);
 
-    conn->BeginTransaction();
+    if (!conn->BeginTransaction())
+        return false;
 
     const int nItems = m_queue.size();
     for (int i = 0; i < nItems; ++i)
@@ -73,7 +74,12 @@ bool SqlTransaction::Execute(SqlConnection *conn)
         }
     }
 
-    return conn->CommitTransaction();
+    if (!conn->CommitTransaction())
+    {
+        conn->RollbackTransaction();
+        return false;
+    }
+    return true;
 }
 
 SqlPreparedRequest::SqlPreparedRequest(int nIndex, SqlStmtParameters * arg ) : m_nIndex(nIndex), m_param(arg)
