@@ -788,7 +788,7 @@ bool PlayerbotAIConfig::Initialize()
     rotationFollowUnstealth = config.GetIntDefault("AiPlayerbot.Rotation.FollowUnstealth", 0);   // twow-repo#630 follow-up
     if (rotationFollowUnstealth > 2)
         rotationFollowUnstealth = 0;   // an unknown mode is off (0 off, 1 all, 2 cohort B)
-    rotationFeralStealthIdleDrop = ai::feral_stealth::ClampMode(config.GetIntDefault("AiPlayerbot.Rotation.FeralStealthIdleDrop", 0));   // CLI-Deep 05911ee7
+    rotationFeralStealthIdleDrop = ai::feral_stealth::ClampMode(config.GetIntDefault("AiPlayerbot.Rotation.FeralStealthIdleDrop", 1));   // CLI-Deep 05911ee7; default 1 after the acceptance (twow-repo#602)
     {
         // twow-repo#602 ROT-01 (OB-10 05.12. (6)): only 0 or 1; any other value leaves the guard off with an error line.
         bool apGuardBad = false;

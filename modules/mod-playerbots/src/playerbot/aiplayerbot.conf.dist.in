@@ -5100,9 +5100,10 @@ AiPlayerbot.Rotation.FollowUnstealth = 0
 # there). The unstealth and Prowl triggers are unchanged. Lines: "[FeralStealthDrop] guid= level= map= zone= cohort= reason=idle"
 # (at most one per bot per 300 s) and the minute line "[FeralStealthDrop] summary mode= checks=A/B idle=A/B drops=A/B prowls=A/B
 # recast10=A/B" (trigger checks of stealthed ferals out of combat, of those with the drop facts in both cohorts, the drops of the
-# cohort it applies to, Prowl casts, and casts within 10 s of the bot's last drop; increments). Mode: 0 = off (default), 1 = every
-# bot, 2 = only cohort B (odd low guid), 3 = only cohort A (even low guid); above 3 acts like 1, below 0 like 0.
-AiPlayerbot.Rotation.FeralStealthIdleDrop = 0
+# cohort it applies to, Prowl casts, and casts within 10 s of the bot's last drop; increments). Mode: 0 = off (rollback), 1 = every
+# bot (default since the PREREG-FERAL-STEALTH v1.0 acceptance, RESULT @RESULT_SHA@, owner OK), 2 = only cohort B (odd low guid),
+# 3 = only cohort A (even low guid); above 3 acts like 1, below 0 like 0.
+AiPlayerbot.Rotation.FeralStealthIdleDrop = 1
 # twow-repo#602 ROT-01 (HARM-UPSTREAM bug fix, design v0.4 after the OB-10 review 05.12.2026): the Turtle Arcane Power (12042)
 # cannot be cancelled, drains max mana * amount / 100 per tick (effect 1) and kills its caster at a tick end below 10 % mana (core
 # spell_mage_arcane_power). With the guard a mage bot starts it (and its trigger fires) only when the mana after its cost covers
