@@ -1,7 +1,7 @@
 # Feral stealth idle (CLI-Deep 05911ee7; OB-10 go 05.12.2026, bug fix: default 0, acceptance unit, then a default-1 pair; variant
 # (a): no reach condition out of combat): AiPlayerbot.Rotation.FeralStealthIdleDrop (0 off, 1 all, 2 cohort B, 3 cohort A; > 3 = 1,
 # < 0 = 0). A free feral's non-combat engine has no "stealth" strategy, so after a fight that ended in Prowl nothing could drop it
-# while "stealthed" blocked every move. Pins: key default 0, the clamp, [ConfigEcho] sorted, the .dist entry; the pure policy (no
+# while "stealthed" blocked every move. Default 1 since the PREREG-FERAL-STEALTH v1.0 acceptance (twow-repo#602). Pins: key default 1, the clamp, [ConfigEcho] sorted, the .dist entry; the pure policy (no
 # reach condition); the wiring (trigger "feral stealth idle" on the non-combat triggers of "stealthed", firing "unstealth"); the
 # unstealth and Prowl triggers unchanged; the trigger behind the switch, master read on the own Map object, drop only in the
 # switch's cohort, log cooldown, line fields; the Prowl-cast note for the flip-flop guard; the minute summary only with the switch
@@ -55,10 +55,10 @@ set(COHORT "    c.idle[cohort].fetch_add(1, std::memory_order_relaxed);\n    if 
 function(check policy trig_h trig_cpp act_h strat_cpp ctx_cpp rpm config_h config_cpp dist tests_cmake out_var)
   set(errors "")
 
-  # 1. Key: default 0, the clamp, [ConfigEcho] sorted, .dist entry.
-  need("${dist}" "\nAiPlayerbot.Rotation.FeralStealthIdleDrop = 0\n" "dist key, default 0")
-  need("${config_h}" "    uint32 rotationFeralStealthIdleDrop = 0;" "config member, default 0")
-  need("${config_cpp}" "    rotationFeralStealthIdleDrop = ai::feral_stealth::ClampMode(config.GetIntDefault(\"AiPlayerbot.Rotation.FeralStealthIdleDrop\", 0));" "config read through the clamp")
+  # 1. Key: default 1 (acceptance, twow-repo#602), the clamp, [ConfigEcho] sorted, .dist entry.
+  need("${dist}" "\nAiPlayerbot.Rotation.FeralStealthIdleDrop = 1\n" "dist key, default 1")
+  need("${config_h}" "    uint32 rotationFeralStealthIdleDrop = 1;" "config member, default 1")
+  need("${config_cpp}" "    rotationFeralStealthIdleDrop = ai::feral_stealth::ClampMode(config.GetIntDefault(\"AiPlayerbot.Rotation.FeralStealthIdleDrop\", 1));" "config read through the clamp, default 1")
   need("${config_cpp}" "            {\"Rotation.EmergencyLadder\", Value(rotationEmergencyLadder)},\n            {\"Rotation.FeralStealthIdleDrop\", Value(rotationFeralStealthIdleDrop)},\n            {\"Rotation.FleeAway\", Value(rotationFleeAway)}," "in [ConfigEcho], sorted")
 
   # 2. The pure policy: clamp, every drop condition, no reach condition (OB-10 (a)), cooldown, recast window.
@@ -125,7 +125,8 @@ function(probe label var from to)
   math(EXPR probes "${probes} + 1")
   set(probes "${probes}" PARENT_SCOPE)
 endfunction()
-probe("default on" dist "\nAiPlayerbot.Rotation.FeralStealthIdleDrop = 0\n" "\nAiPlayerbot.Rotation.FeralStealthIdleDrop = 1\n")
+probe("default off" dist "\nAiPlayerbot.Rotation.FeralStealthIdleDrop = 1\n" "\nAiPlayerbot.Rotation.FeralStealthIdleDrop = 0\n")
+probe("member default off" config_h "    uint32 rotationFeralStealthIdleDrop = 1;" "    uint32 rotationFeralStealthIdleDrop = 0;")
 probe("above 3 off" policy "    if (value > 3)\n        return 1;\n" "    if (value > 3)\n        return 0;\n")
 probe("echo missing" config_cpp "            {\"Rotation.FeralStealthIdleDrop\", Value(rotationFeralStealthIdleDrop)},\n" "")
 probe("drop in a dungeon" policy " && !f.inDungeon" "")
