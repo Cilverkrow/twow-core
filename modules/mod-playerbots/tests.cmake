@@ -3807,3 +3807,25 @@ add_test(NAME shim_id_sets_source_contract
     "-DPB_SOURCE_DIR=${PB_MODULE_DIR}/src/playerbot"
     "-DPB_MODULE_DIR=${PB_MODULE_DIR}"
     -P "${PB_MODULE_DIR}/t/shim_id_sets_source_contract_tests.cmake")
+
+# twow-repo#640 (TELE-01, telemetry v1): switch, hook sites and sink rules.
+add_test(NAME telemetry_v1_source_contract
+  COMMAND "${CMAKE_COMMAND}"
+    "-DPB_SOURCE_DIR=${PB_MODULE_DIR}/src/playerbot"
+    -P "${PB_MODULE_DIR}/t/telemetry_v1_source_contract_tests.cmake")
+
+# twow-repo#640 (TELE-01, telemetry v1): the pure rules, counters and line formats (TelemetryPolicy.h).
+add_executable(telemetry_policy_tests
+  "${PB_MODULE_DIR}/t/telemetry_policy_tests.cpp")
+
+target_include_directories(telemetry_policy_tests PRIVATE
+  "${PB_MODULE_DIR}/src/playerbot")
+
+target_link_libraries(telemetry_policy_tests PRIVATE Threads::Threads)
+
+set_target_properties(telemetry_policy_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME telemetry_policy
+  COMMAND telemetry_policy_tests
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")

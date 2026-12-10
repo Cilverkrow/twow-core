@@ -962,6 +962,13 @@ protected:
     std::atomic<uint32> recordedCount{ 0 };
     std::atomic<uint32> createdObjectCount{ 0 };
     std::atomic<uint32> lastUpdateTime{ 0 };
+public:
+    // twow-repo#640 (telemetry v1): the last XP gain seen and the first census that saw this bot (T1 no_xp_60m / no_xp_24h, seconds), the level
+    // at the last activity sample (T2 level_ups). Written by the bot's own thread and the world thread, read by the census.
+    std::atomic<uint32> telemetryLastXp{ 0 };
+    std::atomic<uint32> telemetryFirstSeen{ 0 };
+    uint32 telemetryLastLevel = 0;
+protected:
     uint32 lastIdleLog = 0;
     void ReportIdle(uint32 idleSeconds);
     // twow-repo#601 R01 L1 (AiPlayerbot.ActivityTrace): one activity sample a minute, [BotActivity] per clock hour.

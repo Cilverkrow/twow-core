@@ -2,6 +2,7 @@
 #include "playerbot/GatherNodePolicy.h"
 #include "playerbot/PathFailPolicy.h"
 #include "playerbot/LazyRollReport.h"   // telemetry P0
+#include "playerbot/Telemetry.h"   // twow-repo#640 (TELE-01)
 #include "playerbot/strategy/actions/MovementActions.h"   // twow-repo#342 (S1): TraceTransportEdgeStallAbandon
 #include "playerbot/PathUnitlessBotPolicy.h"
 #include "playerbot/UnreachableTargetPolicy.h"
@@ -1098,6 +1099,16 @@ uint32 TravelTarget::GetMaxTravelTime() const
 }
 
 void TravelTarget::SetStatus(TravelStatus status) {
+    // twow-repo#640 (telemetry v1, T5): the stay in TRAVEL is a trip; it ends with the move to any other status.
+    if (ai::telemetry::Enabled() && ai && ai->GetBot())
+    {
+        ai::telemetry::TripResult tripResult;
+        if (ai::telemetry::TripEnds(uint8(m_status), uint8(status), tripResult) && tDestination)
+            ai::telemetry::OnTrip(ai->GetBot(), ai::telemetry::PurposeFromBits(uint32(tDestination->GetPurpose())), tripResult,
+                (WorldTimer::getMSTime() - startTime) / 1000, telemetryTripDist);
+        else if (status == TravelStatus::TRAVEL_STATUS_TRAVEL && m_status != TravelStatus::TRAVEL_STATUS_TRAVEL)
+            telemetryTripDist = uint32(std::min(Distance(ai->GetBot()), 4.0e9f));
+    }
     // twow-repo#594 / P3-b: a direct-target trip also ends where its target goes into cooldown, expires or is cleared on it
     // (destination inactive, work time out, a gathering purpose ended, a reset).
     if (ai::direct_targets::AnyBuilt())
@@ -1738,6 +1749,9 @@ bool TravelTarget::ObservePosStuck()
 
     ai::lazy_roll::ReportPosStuckSummary();
     pos_stuck::Counters& counters = pos_stuck::SharedCounters();
+    // twow-repo#640 (telemetry v1, T3): the position guard fired - park, a local unstuck to the progress anchor or the home bind
+    ai::telemetry::OnUnstuck(bot, ai::telemetry::UnstuckSource::PosStuck, step == pos_stuck::Step::Teleport ? ai::telemetry::UnstuckAction::Homebind :
+        step == pos_stuck::Step::Unstuck ? ai::telemetry::UnstuckAction::Teleport : ai::telemetry::UnstuckAction::Park);
     bool const lines = counters.Take(pos_stuck::DefaultLinesPerMinute);
     uint32 const purpose = uint32(tDestination->GetPurpose());
     if (lines)

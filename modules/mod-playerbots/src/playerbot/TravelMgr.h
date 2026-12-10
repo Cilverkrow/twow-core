@@ -509,6 +509,7 @@ namespace ai
 		TravelStatus m_status = TravelStatus::TRAVEL_STATUS_NONE;
 
 		uint32 startTime = WorldTimer::getMSTime();
+		uint32 telemetryTripDist = 0;   // twow-repo#640 (T5): the distance to the destination when the trip (status TRAVEL) began
 		uint32 statusTime = 0;
 		uint32 gapWindowEnd = 0;   // twow-repo#601 S2 / S4 R2: 0 for every target but a GrindMode 1 gap grind trip
 		uint32 bandTripEnd = 0;    // twow-repo#601 S5a: 0 for every target but a running band trip

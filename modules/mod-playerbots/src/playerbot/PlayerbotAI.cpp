@@ -87,6 +87,7 @@
 #include "strategy/values/GuildValues.h"
 #include "playerbot/GroupAiRefresh.h"   // twow-repo#628 / #627: the AI part of the world-thread group changes
 #include "playerbot/QuestGroupWorld.h"
+#include "playerbot/Telemetry.h"   // twow-repo#640 (TELE-01)
 
 using namespace ai;
 
@@ -499,6 +500,7 @@ bool PlayerbotAI::CheckReachProgress(Unit* target, float distance)
 
     uint32 const ignoreSeconds = ai::unreachable::IgnoreFor(playerMaster);
     unreachableTargets.Add(target->GetObjectGuid().GetRawValue(), now, ignoreSeconds);
+    ai::telemetry::OnUnstuck(bot, playerMaster ? ai::telemetry::UnstuckSource::ReachPlayerMaster : ai::telemetry::UnstuckSource::ReachIgnore, ai::telemetry::UnstuckAction::Ignore);   // twow-repo#640 (T3)
     reachApproach.Reset();
     if (!lastUnreachableLog || now - lastUnreachableLog >= ai::unreachable::LogSeconds)
     {
@@ -572,9 +574,36 @@ void PlayerbotAI::SampleActivity(uint32 now)
     ai::bot_activity::Kind const kind = ai::bot_activity::Classify(state);
 
     // the seconds since the last sample still belong to its hour; the line for that hour follows
-    if (uint32 const credited = activityClock.Add(kind, now))
+    uint32 const credited = activityClock.Add(kind, now);
+    if (credited && sPlayerbotAIConfig.activityTrace)
         ai::bot_activity::Global().Add(ai::bot_activity::BandOf(bot->GetLevel()), kind, credited);
-    if (activityClock.HourDone(now))
+    if (ai::telemetry::Enabled())   // twow-repo#640 (telemetry v1, T4): the same sample feeds [IdleWhy] (and levels gained since the last one)
+    {
+        using ai::telemetry::Reason;
+        uint8 travelStatus = 0;
+        if (TravelTarget* const target = aiObjectContext->GetValue<TravelTarget*>("travel target")->Get())
+            travelStatus = uint8(target->GetStatus());
+        Reason reason = Reason::Other;
+        switch (kind)
+        {
+            case ai::bot_activity::Kind::Quest: reason = travelStatus == 3 ? Reason::QuestTravel : Reason::QuestWork; break;
+            case ai::bot_activity::Kind::Grind: reason = Reason::Grind; break;
+            case ai::bot_activity::Kind::GrindIdle: reason = Reason::GrindIdle; break;
+            case ai::bot_activity::Kind::Stuck: reason = Reason::Stuck; break;
+            case ai::bot_activity::Kind::Combat: reason = Reason::Combat; break;
+            case ai::bot_activity::Kind::Idle: reason = ai::telemetry::IdleReasonOf(travelStatus, bot->GetStandState() != UNIT_STAND_STATE_STAND); break;
+            case ai::bot_activity::Kind::Dead: reason = Reason::Dead; break;
+            case ai::bot_activity::Kind::Parked: reason = Reason::Parked; break;
+            case ai::bot_activity::Kind::Group: reason = Reason::Group; break;
+            default: break;
+        }
+        if (credited)
+            ai::telemetry::OnActivity(bot, reason, credited);
+        if (telemetryLastLevel && bot->GetLevel() > telemetryLastLevel)
+            ai::telemetry::OnLevel(bot, telemetryLastLevel);
+        telemetryLastLevel = bot->GetLevel();
+    }
+    if (activityClock.HourDone(now) && sPlayerbotAIConfig.activityTrace)
     {
         sLog.outBasic("%s", ai::bot_activity::FormatLine(bot->GetGUIDLow(), bot->GetLevel(), bot->GetZoneId(), activityClock).c_str());
         activityClock.StartHour(now);
@@ -1156,7 +1185,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
 
     // twow-repo#601 R01 L1 (AiPlayerbot.ActivityTrace, owner decision D1 19.10.2026): what a roster bot does with its
     // time, one sample a minute. Off: nothing is read or written.
-    if (sPlayerbotAIConfig.activityTrace && sRandomPlayerbotMgr.IsPersistentRosterMember(bot->GetGUIDLow()) && !HasRealPlayerMaster())
+    if ((sPlayerbotAIConfig.activityTrace || ai::telemetry::Enabled()) && sRandomPlayerbotMgr.IsPersistentRosterMember(bot->GetGUIDLow()) && !HasRealPlayerMaster())
         SampleActivity(uint32(time(nullptr)));
 
     // #421 C: progress watch. Progress (level, XP, quest state) resets the
@@ -1371,6 +1400,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
                 }
                 if (step == ai::stuck_combat::Step::Stop)
                 {
+                    ai::telemetry::OnUnstuck(bot, ai::telemetry::UnstuckSource::StuckCombat, ai::telemetry::UnstuckAction::Reset);   // twow-repo#640 (T3)
                     bot->CombatStop(true);
                     bot->getHostileRefManager().deleteReferences();
                     stuckCombat.RememberStop(bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY());
@@ -1387,6 +1417,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
                         bot->GetHomebindY());
                     bot->CombatStop(true);
                     bot->getHostileRefManager().deleteReferences();
+                    ai::telemetry::OnUnstuck(bot, ai::telemetry::UnstuckSource::StuckCombat, ai::telemetry::UnstuckAction::Homebind);   // twow-repo#640 (T3)
                     bot->GetMotionMaster()->Clear();
                     bot->TeleportToHomebind(0, true);
                 }
@@ -2467,6 +2498,38 @@ void PlayerbotAI::OnDeath()
                 out << ",\"" << travelInfo << "\"";
 
                 sPlayerbotAIConfig.log("deaths.csv", out.str().c_str());
+            }
+
+            // twow-repo#640 (telemetry v1, T6): the real killer and the adds, from the same snapshot as deaths.csv - counted with the CSV off too.
+            if (ai::telemetry::Enabled())
+            {
+                Unit* const deathTarget = AI_VALUE(Unit*, "current target");
+                std::list<ObjectGuid> const deathTargets = AI_VALUE_LAZY(std::list<ObjectGuid>, "all targets");
+                std::vector<uint64> liveAttackers;
+                for (ObjectGuid const& guid : deathTargets)
+                {
+                    Unit* const unit = guid.IsCreature() ? GetUnit(guid) : nullptr;
+                    if (unit && unit->GetVictim() == bot)
+                        liveAttackers.push_back(guid.GetRawValue());
+                }
+                std::vector<uint64> const killers = ai::death_adds::MergeAdds(liveAttackers, deathAdds,
+                    ai::death_adds::Fresh(deathAdds, WorldTimer::getMSTime()), deathTarget ? deathTarget->GetObjectGuid().GetRawValue() : 0);
+                std::int64_t killerEntry = 0;
+                uint32 alive = 0;
+                for (uint64 const guid : killers)
+                {
+                    Creature* const creature = ObjectGuid(guid).IsCreature() ? GetCreature(ObjectGuid(guid)) : nullptr;
+                    if (!creature || !creature->IsAlive())
+                        continue;
+                    if (!killerEntry)
+                        killerEntry = creature->GetEntry();
+                    ++alive;
+                }
+                TravelTarget* const deathTravel = AI_VALUE(TravelTarget*, "travel target");
+                bool const deathOnRoute = deathTravel && deathTravel->GetDestination() && deathTravel->IsActiveForDeathAttribution();
+                ai::telemetry::OnDeath(bot, killerEntry, alive, deathOnRoute,
+                    deathOnRoute ? ai::telemetry::PurposeFromBits(uint32(deathTravel->GetDestination()->GetPurpose())) : ai::telemetry::TripPurpose::Other,
+                    alive ? ai::telemetry::DeathCause::Creature : (bot->IsInWater() ? ai::telemetry::DeathCause::Drown : ai::telemetry::DeathCause::Other));
             }
 
             // #307: shared danger map. Every bot death to a mob in the open

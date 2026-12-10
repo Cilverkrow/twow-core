@@ -8,6 +8,7 @@
 #include "playerbot/strategy/values/GuildValues.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/RandomPlayerbotMgr.h"
+#include "playerbot/Telemetry.h"   // twow-repo#640 (TELE-01)
 #include "Formulas.h"
 
 using namespace ai;
@@ -42,6 +43,7 @@ bool DropQuestAction::Execute(Event& event)
             bot->SetQuestStatus(entry, QUEST_STATUS_NONE);
             bot->getQuestStatusMap()[entry].m_rewarded = false;
 
+            ai::telemetry::OnQuestAbandoned(bot);   // twow-repo#640 (T2)
             dropped = true;
 
             if (link != "all")

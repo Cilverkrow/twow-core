@@ -924,6 +924,8 @@ public:
     bool pathStartZoneExactBounds = false;  // twow-repo#575 (PATH-01 #4): Blackstone / Thalassian exclusion uses the zone boxes, 0 = old boxes
     bool pathRpgTargetSnap = false;  // twow-repo#575 (PATH-01 #5): rpg moves go to the navmesh-snapped point around the target, 0 = off
     bool pathPosStuck = false;  // twow-repo#594 (OB-00 23.10.): position guard - a travel target the bot gets no closer to parks, then local unstuck, then home bind, 0 = off
+    bool telemetryEnable = false;   // twow-repo#640 (TELE-01): telemetry v1 - one dated key=value file with [Census] [Quest] [Unstuck] [IdleWhy] [Trip] [Death], 0 = off (no counters, no file)
+    std::string telemetryFile = "telemetry";   // plain file name in the logs directory; the file is "<name>-YYYY-MM-DD.log" (UTC day)
     uint32 pathPosStuckMinutes = 10;  // minutes without net progress to the travel target (fights count in), clamped 2..120
     float pathPosStuckProgress = 5.0f;  // yards closer that count as progress and restart the window, clamped 1..50
     uint32 pathPosStuckEpisodeMinutes = 30;  // an episode within this many minutes of the previous one escalates the series, clamped 5..240

@@ -61,6 +61,7 @@
 #include "playerbot/GrindPickPolicy.h"   // twow-repo#601 S2 diagnostic: [GrindPick] minute line
 #include "playerbot/BotActivityPolicy.h"   // twow-repo#601 R01 L1: [BotActivityMin] minute line
 #include "playerbot/LazyRollReport.h"   // telemetry P0: summaries of the path traces every minute, also with 0
+#include "playerbot/Telemetry.h"   // twow-repo#640 (TELE-01)
 #include "playerbot/CombatIdlePolicy.h"
 #include "playerbot/CastWaitPolicy.h"
 #include "playerbot/MeleeFleeBreakPolicy.h"
@@ -953,6 +954,9 @@ void ReportMemStores(PlayerBotMap const& bots)
 
 // twow-repo#563: one [BotInbox] line per minute - packets for bots dropped past the inbox bound
 // and the largest batch one bot handled in a single update. Both are reset per line.
+// twow-repo#640 [Census]: the roster size the world pass last saw (online or not).
+static std::atomic<uint32> s_telemetryDesired{0};
+
 void ReportBotInbox()
 {
     static uint32 lastReport = 0;
@@ -1773,6 +1777,16 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
     ReportBotInbox();     // twow-repo#563: [BotInbox] once per minute
     ReportBotUpdate();    // twow-repo#541: [BotUpdate] once per minute (AiPlayerbot.BotUpdateTrace)
     ReportBotActivity();  // twow-repo#601 R01 L1: [BotActivityMin] once per minute (AiPlayerbot.ActivityTrace)
+    if (ai::telemetry::Enabled())   // twow-repo#640 (TELE-01): [Census] and the minute lines of [Unstuck] [Death] [Quest] [Trip] [IdleWhy]
+    {
+        uint32 const telemetryNow = uint32(time(nullptr));
+        ai::telemetry::CensusInput census;
+        census.online = &GetAllBots();
+        census.desiredTotal = s_telemetryDesired.load(std::memory_order_relaxed);
+        ai::telemetry::ReportCensus(census, telemetryNow,
+            [](uint32 guid, void* self) { return static_cast<RandomPlayerbotMgr*>(self)->IsPersistentRosterMember(guid); }, this);
+        ai::telemetry::ReportMinute(telemetryNow);
+    }
     ReportParkSleep();    // twow-repo#541: core switches + [ParkSleep] once per minute (AiPlayerbot.Park.SleepGrid)
     ReportCombatIdle();   // twow-repo#541 (audit A17): [CombatIdle] once per minute (AiPlayerbot.Perf.CombatIdleYield)
     ReportCastWait();     // twow-repo#602: [CastWait] once per minute (AiPlayerbot.CastWait.Preparing)
@@ -1860,6 +1874,7 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
 
         ScaleBotActivity();
         std::list<uint32> desiredBots = GetBots();
+        s_telemetryDesired.store(uint32(desiredBots.size()), std::memory_order_relaxed);   // twow-repo#640 [Census] desired=
         if (!LoginWaves().built)
             BuildRosterLoginWaves(persistentRoster->Desired(), [this](uint32 guid) { return IsPersistentRosterMember(guid); });
         uint32 maxLogins = sPlayerbotAIConfig.randomBotsMaxLoginsPerInterval;
@@ -7352,6 +7367,7 @@ void RandomPlayerbotMgr::ProcessQuestRescues()
             bot->GetGUIDLow(), bot->GetLevel(), uint32(bot->getRace()), bot->GetMapId(), bot->GetZoneId(),
             target.mapid, target.coord_x, target.coord_y, ai->GetQuestIdleSeconds(now) / 60);
 
+        ai::telemetry::OnUnstuck(bot, ai::telemetry::UnstuckSource::QuestRescue, ai::telemetry::UnstuckAction::Teleport);   // twow-repo#640 (T3)
         bot->GetMotionMaster()->Clear();
         bot->TeleportTo(target.mapid, target.coord_x, target.coord_y, target.coord_z, target.orientation);
 

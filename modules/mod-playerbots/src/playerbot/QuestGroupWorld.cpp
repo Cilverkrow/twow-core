@@ -1,5 +1,6 @@
 #include "playerbot/playerbot.h"
 #include "playerbot/QuestGroupWorld.h"
+#include "playerbot/Telemetry.h"   // twow-repo#640 (TELE-01)
 #include "playerbot/BotGroupDiagnostics.h"
 #include "playerbot/GroupAiRefresh.h"
 #include "playerbot/GuidPosition.h"
@@ -380,6 +381,13 @@ void WorldThreadManager::DissolveGroup(std::map<std::uint32_t, Player*> const& b
             continue;
         Group* group = bot->GetGroup();
         Release(bot, m, group && group->GetId() == g.groupId);
+    }
+    if (reason == Dissolve::LeaderStuck || reason == Dissolve::NoProgress)   // twow-repo#640 (T3): the help group moved its leader on
+    {
+        Player* const leaderBot = Find(bots, g.leader);
+        ai::telemetry::OnUnstuckGuid(g.leader, leaderBot ? leaderBot->GetLevel() : 0,
+            reason == Dissolve::LeaderStuck ? ai::telemetry::UnstuckSource::S7LeaderStuck : ai::telemetry::UnstuckSource::S7NoProgress,
+            ai::telemetry::UnstuckAction::Reset);
     }
     sLog.outBasic("[QuestGroup] state=dissolved group=%u quest=%u size=%u reason=%s minutes=%u phase=%s turned_in=%u cohort=%c mixed=%u",
         g.groupId, g.questId, uint32(g.members.size()), DissolveName(reason), (now - g.formedAt) / 60, PhaseName(g.phase), turnedIn,

@@ -12,6 +12,7 @@
 #include "playerbot/SpecPathPolicy.h"
 #include "playerbot/EmergencyLadderPolicy.h"
 #include "playerbot/RestGatePolicy.h"
+#include "playerbot/Telemetry.h"   // twow-repo#640 (TELE-01)
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
@@ -839,6 +840,9 @@ bool PlayerbotAIConfig::Initialize()
     pathRouteFailDetailLinesPerMinute = ai::path_fail::ClampLinesPerMinute(config.GetIntDefault("AiPlayerbot.Path.RouteFailDetail.LinesPerMinute", 30));
     pathHonestRouteFail = config.GetBoolDefault("AiPlayerbot.Path.HonestRouteFail", false);
     pathPartialNoop = config.GetBoolDefault("AiPlayerbot.Path.PartialNoop", false);
+    telemetryEnable = config.GetBoolDefault("AiPlayerbot.Telemetry.Enable", false);
+    telemetryFile = config.GetStringDefault("AiPlayerbot.Telemetry.File", "telemetry");
+    ai::telemetry::Configure(telemetryEnable, telemetryFile);
     pathPartialNoopReach = std::min(10.0f, std::max(0.5f, config.GetFloatDefault("AiPlayerbot.Path.PartialNoop.Reach", ai::path_fail::PartialNoopDefaultReach)));
     pathPartialNoopGap = std::min(100.0f, std::max(1.0f, config.GetFloatDefault("AiPlayerbot.Path.PartialNoop.Gap", ai::path_fail::PartialNoopDefaultGap)));
     pathStartZoneExactBounds = config.GetBoolDefault("AiPlayerbot.Path.StartZoneExactBounds", false);
@@ -1593,6 +1597,8 @@ bool PlayerbotAIConfig::Initialize()
             {"DirectTargets.FreshGrindFailures", Value(directTargetsFreshGrindFailures)},
             {"Path.TaxiCancelForm", Value(pathTaxiCancelForm)},
             {"Path.PartialNoop", Value(pathPartialNoop)},
+            {"Telemetry.Enable", Value(telemetryEnable)},
+            {"Telemetry.File", Value(telemetryFile)},
             {"Path.TransportEdgeTrace", Value(pathTransportEdgeTrace)},
             {"Path.TransportDeckProbe", Value(pathTransportDeckProbe)},
             {"Path.TransportWaitTimeoutMin", Value(pathTransportWaitTimeoutMin)},
@@ -1986,6 +1992,8 @@ void PlayerbotAIConfig::logf(std::string fileName, const char* format, ...)
 
 void PlayerbotAIConfig::logEvent(PlayerbotAI* ai, std::string eventName, std::string info1, std::string info2)
 {
+    ai::telemetry::OnBotEvent(ai, eventName, info1, info2);   // twow-repo#640 (T2): counted with the CSV off too
+
     if (hasLog("bot_events.csv"))
     {
         Player* bot = ai->GetBot();
