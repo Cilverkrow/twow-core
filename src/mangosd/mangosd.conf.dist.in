@@ -1754,6 +1754,10 @@ Rate.Drop.Item.Epic = 1
 Rate.Drop.Item.Legendary = 1
 Rate.Drop.Item.Artifact = 1
 Rate.Drop.Item.Referenced = 1
+# Rate.Drop.Item.Recipe. Multiplier for ordinary non-guaranteed, non-quest,
+# non-reference recipe rows. Grouped selections retain their existing semantics.
+# Values outside [0, 1] fail safe to 1. Default: 1 (unchanged).
+Rate.Drop.Item.Recipe = 1
 Rate.Drop.Money = 1
 
 # Rate.XP. XP rates (player's favorite, haha)

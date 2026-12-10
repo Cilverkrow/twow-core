@@ -20,6 +20,7 @@
  */
 
 #include "LootMgr.h"
+#include "LootRecipeRatePolicy.h"
 #include "Log.h"
 #include "ObjectMgr.h"
 #include "World.h"
@@ -301,7 +302,10 @@ bool LootStoreItem::Roll(bool rate, Player const* lootOwner) const
 
     float qualityModifier = pProto && rate ? sWorld.getConfig(qualityToRate[pProto->Quality]) : 1.0f;
 
-    return roll_chance_f(chance * qualityModifier * (100.0f + GetGatheringItemChanceMod(lootOwner, itemid)) / 100.0f);
+    float const finalChance = chance * qualityModifier * (100.0f + GetGatheringItemChanceMod(lootOwner, itemid)) / 100.0f;
+    float const recipeMultiplier = rate ? sWorld.getConfig(CONFIG_FLOAT_RATE_DROP_ITEM_RECIPE) : 1.0f;
+    return roll_chance_f(LootRecipeRatePolicy::Apply(finalChance, pProto && pProto->Class == ITEM_CLASS_RECIPE,
+        needs_quest, mincountOrRef < 0, group != 0, recipeMultiplier));
 }
 
 // Checks correctness of values

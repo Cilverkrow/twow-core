@@ -963,6 +963,20 @@ if(BUILD_TESTING AND CMAKE_SOURCE_DIR STREQUAL TW_CORE_ROOT)
       "-DTW_CORE_ROOT=${TW_CORE_ROOT}"
       -P "${TW_CORE_ROOT}/t/check_leech_core_absent.cmake")
 
+  add_executable(loot_recipe_rate_policy_tests
+    "${TW_CORE_ROOT}/t/loot_recipe_rate_policy_tests.cpp")
+  target_include_directories(loot_recipe_rate_policy_tests PRIVATE
+    "${TW_CORE_ROOT}/src/game")
+  set_target_properties(loot_recipe_rate_policy_tests PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+  add_test(NAME loot_recipe_rate_policy
+    COMMAND loot_recipe_rate_policy_tests
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+  add_test(NAME loot_recipe_rate_policy_source_contract
+    COMMAND "${CMAKE_COMMAND}"
+      "-DTW_CORE_ROOT=${TW_CORE_ROOT}"
+      -P "${TW_CORE_ROOT}/t/check_loot_recipe_rate_policy.cmake")
+
   include("${TW_CORE_ROOT}/modules/mod-playerbots/tests.cmake")
   # mod-dungeon-clear's suites, here for the same reason: its own .cmake is
   # skipped for a disabled module and read twice per configure otherwise.
